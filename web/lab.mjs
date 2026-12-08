@@ -46,26 +46,30 @@ function input() {
   ]);
 }
 function tick() {
-  if (replay && frame >= replay.frames.length || scenario !== null && frame >= scenarios[scenario][2]) {
-    playing = false;
-    $('play').textContent = 'Play';
-    $('message').textContent = 'Replay finished.';
-    if (session?.rows.length) {
-      render({ ...session, termination_reason: 'trace ended' });
-      session = null;
-    }
-    return;
-  }
-  if (trace.length >= limit) {
-    playing = false;
-    $('play').textContent = 'Play';
-    $('message').textContent = 'Trace capacity reached. Export and reset to start another trace.';
-    return;
-  }
+  const replayEnded = (replay && frame >= replay.frames.length) ||
+    (scenario !== null && frame >= scenarios[scenario][2]);
+  const traceFull = trace.length >= limit;
+  const playbackBlocked = replayEnded || traceFull;
+  const safetyCommand = (action & 12) !== 0;
   const synthetic = replay || scenario !== null;
-  let values = replay ? replay.frames[frame] : scenario !== null ? scenarioFrame(scenario, frame) : input();
-  if (synthetic && (action & 12)) values = values.map((v, i) => i === 9 ? action : v);
-  trace.push(values);
+  if (playbackBlocked) {
+    playing = false;
+    $('play').textContent = 'Play';
+    if (!safetyCommand || !current?.[18]) {
+      $('message').textContent = replayEnded ? 'Replay finished.' :
+        'Trace capacity reached. Export and reset to start another trace.';
+      if (session?.rows.length)
+        render({ ...session, termination_reason: replayEnded ? 'trace ended' : 'trace capacity reached' });
+      action = 0;
+      return;
+    }
+  }
+  // After the last input frame, reuse the previous sensor values for the safety tick.
+  let values = playbackBlocked ? trace.at(-1) :
+    replay ? replay.frames[frame] : scenario !== null ? scenarioFrame(scenario, frame) : input();
+  if ((synthetic || playbackBlocked) && safetyCommand)
+    values = values.map((v, i) => i === 9 ? action : v);
+  if (!traceFull) trace.push(values);
   action = 0;
   frame++;
   engine.HEAPF64.set(values, buffer);

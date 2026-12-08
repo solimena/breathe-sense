@@ -181,7 +181,7 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
     if (config_.adaptive && valid) {
         out.error = wrap(in.phase.value - phase_);
         if (locked && std::abs(out.error) > config_.phaseTolerance) {
-            locked = false;
+            locked = dwelling_ = false;
             recovering_ = true;
             valid_ = now;
             recoveryCycles_ = in.cycles;

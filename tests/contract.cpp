@@ -163,6 +163,41 @@ void convergence() {
     std::cout << "S02 bounded convergence to 12 across two authorized sessions (absolute deadline respected)\n";
 }
 
+void dwellAfterUnlock() {
+    SessionController controller(true);
+    Config cfg;
+    cfg.pace = 14;
+    cfg.adaptive = true;
+    Input in;
+    in.presence = Presence::Present;
+    in.rate = {cfg.pace, Quality::Valid};
+    uint64_t lockedAt = 0, recoveredAt = 0;
+    double phase = 0;
+    constexpr uint64_t unlockAt = 40000;
+    constexpr uint64_t tickMs = 20;
+    for (uint64_t t = 0; t <= 100000; t += tickMs) {
+        in.start = in.consent = t == 0;
+        in.comfort = true;
+        phase += t ? tau * cfg.pace * tickMs / 60000 : 0;
+        in.cycles = static_cast<uint32_t>(phase / tau);
+        in.phase = {wrap(phase + (t == unlockAt ? pi / 2 : 0)), Quality::Valid};
+        const auto out = controller.step(in, cfg, t);
+        if (t == unlockAt) {
+            CHECK(lockedAt && t - lockedAt < cfg.dwell);
+            CHECK(out.reason == Reason::Unlocked && !out.closedLoop);
+        }
+        if (out.closedLoop && !lockedAt) lockedAt = t;
+        if (t > unlockAt && out.closedLoop && !recoveredAt) recoveredAt = t;
+        if (out.reason == Reason::Step) {
+            CHECK(recoveredAt && t - recoveredAt >= cfg.dwell);
+            CHECK(out.target == cfg.pace - cfg.step);
+            return;
+        }
+        CHECK(out.target == cfg.pace);
+    }
+    CHECK(false); // Stable lock and comfort must eventually authorize a step.
+}
+
 void synthetic() {
     using M = Mode;
     Config cfg;
@@ -259,6 +294,7 @@ int main() {
     radar();
     supervisor();
     convergence();
+    dwellAfterUnlock();
     synthetic();
     randomized();
     constexpr auto free = StoragePolicy::samples + StoragePolicy::raw + StoragePolicy::beats + StoragePolicy::reserve;

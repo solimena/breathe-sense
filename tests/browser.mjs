@@ -45,6 +45,29 @@ try {
   const [trace] = await Promise.all([mobile.waitForEvent('download'), mobile.locator('#trace').click()]);
   await mobile.locator('#import-trace').setInputFiles(await trace.path());
   await mobile.waitForFunction(() => document.getElementById('message').textContent.includes('Replay finished'));
+  // A trace can end with an authorized session still active.
+  const sessionFrame = [14, 75, 5, 0, 0, 0, 40, 3, 1, 3, 14, 12, .5, 600000, 0, 0, 0];
+  for (const [command, reason, length] of [['stop', 'Stop', 1], ['discomfort', 'Discomfort', 24000]]) {
+    if (length > 1) {
+      await mobile.locator('#speed').evaluate(select => {
+        select.add(new Option('Regression test batch', '24001', true, true));
+      });
+    }
+    const frames = Array(length - 1).fill(sessionFrame.map((value, i) => i === 9 ? 0 : value));
+    frames.push(sessionFrame);
+    await mobile.locator('#import-trace').setInputFiles({
+      name: 'active-session.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ schema_version: 1, simulated: true, seed: 713, recording: true, frames }))
+    });
+    await mobile.waitForFunction(() => document.getElementById('message').textContent === 'Replay finished.' &&
+      document.getElementById('state').textContent === 'Manual');
+    await mobile.locator('#' + command).click();
+    assert.equal(await mobile.locator('#state').textContent(), 'Idle');
+    assert.equal(await mobile.locator('#reason').textContent(), reason);
+    assert.equal(await mobile.locator('#light').evaluate(el => el.style.backgroundColor), 'rgb(0, 0, 0)');
+    assert.match(await mobile.locator('#report-body').textContent(), new RegExp(` · ${reason}`));
+  }
   await noOverflow(mobile);
   const desktop = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
   errors(desktop);
