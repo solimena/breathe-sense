@@ -2,7 +2,7 @@
 
 [English](USER_GUIDE.en.md) · [Italiano](USER_GUIDE.it.md) · [Deutsch](USER_GUIDE.de.md) · [Français](USER_GUIDE.fr.md) · [Español](USER_GUIDE.es.md)
 
-**Forschungsprototyp C1, kein Medizinprodukt oder Notfallmonitor.** Geplant ist die Nutzung im Sitzen mit einem kleinen Gerät auf dem Tisch und sanftem Licht. Eine Montage über dem Bett ist dafür nicht vorgesehen. Messungen im Sitzen sind noch nicht validiert; der Hersteller warnt vor Messfehlern am Schreibtisch. Bis zur technischen Überprüfung der Stopp-Funktion nur [Simulator](https://solimena.github.io/breathe-sense/) oder Prüfstand nutzen. Die adaptive Funktion am realen Gerät ist deaktiviert. Erste Teilnehmende: einwilligende Erwachsene in Ruhe, nicht bei akuter Panik, Sport, Minderjährigen oder vulnerablen/klinischen Gruppen ohne fachliche Prüfung.
+**Aktueller Stand: Forschungsprototyp C1, noch nicht für Verkauf oder klinische Nutzung freigegeben.** Ziel ist eine einfache freiwillige Atemführung für Erwachsene in Ruhe, mit sanftem Licht und ohne notwendiges Wearable. Bis zur physischen Stopp-Prüfung nur [Simulator](https://solimena.github.io/breathe-sense/) oder Prüfstand nutzen. Adaptive Führung am realen Gerät ist deaktiviert. Nicht bei akuter Panik, Sport oder bei Minderjährigen oder vulnerablen/klinischen Gruppen ohne fachliche Prüfung einsetzen.
 
 ## 1. Das Gerät kennenlernen
 
@@ -10,17 +10,26 @@
 
 Seeed Studio MR60BHA2-Kit (SKU 114993387). Das Radar schätzt Brustkorbbewegungen, die LED gibt einen Rhythmus vor, der Lichtsensor passt die Helligkeit an. Smartphone oder PC dienen der lokalen Bedienung. Ein kompatibler Brustgurt oder Wearable ist optional. [Fotos, Quellen und Bauteile](../../hardware/HARDWARE_PHOTOS.md). [M1, P1]
 
-## 2. Vor sich aufstellen
+## 2. Eine bequeme Position wählen
 
-![Eine sitzende Person vor dem stabilen Radar, auf Brusthöhe, beispielhaft 0,8–1 m](../../assets/placement-seated.svg)
+![Drei Positionen: sitzend, liegend, stehend; Messvalidierung offen](../../assets/placement-positions.svg)
 
-Für den **Versuch im Sitzen** bequem sitzen, Rücken abstützen, Füße auf den Boden stellen. Radar ungefähr auf Brusthöhe zum Brustkorb ausrichten, zunächst in 0,8–1 m Abstand. Vorderseite freihalten; Licht ohne Überstrecken des Halses sichtbar machen. Nur eine Person im Messbereich; bewegte Gegenstände, reflektierende Hindernisse und Erschütterungen vermeiden. Während der Erfassung normal atmen; das Datenblatt nennt ungefähr eine Minute als typische Erfassungszeit, ohne Garantie. Bei fehlenden Werten weder Haltung noch Atmung erzwingen. [M1–M2, S1, P2]
+| Position | Gerät aufstellen | Messstatus |
+|---|---|---|
+| Sitzen | Stabiler Tisch, zum Brustkorb ausgerichtet, zunächst 0,8–1 m. | Geplanter Alltagseinsatz; Beta-Datenblatt zeigt Sitzen, aktuelle Wiki warnt vor Fehlern am Schreibtisch. Validierung offen. |
+| Liegen | Sichere Ablage, zum Brustkorb ausgerichtet; Licht bequem sichtbar. | Herstellergeometrie für Schlaf als Referenz; andere Winkel und wache Nutzung zu prüfen. |
+| Ruhig stehen | Stabile Ablage auf Brusthöhe, zum Körper ausgerichtet. Nicht in der Hand halten. | Experimentell, keine positionsspezifische Validierung. Bei Unsicherheit hinsetzen. |
+| Gehen, Sport, mehrere Personen im Messbereich | Radarwerte nicht zur Führung oder Beurteilung verwenden. | Außerhalb der vorgesehenen Messbedingungen. |
 
-## 3. Anschließen und starten (aktueller Prototyp)
+In jeder Position nur eine Person im Messbereich, Gerät stabil, Brustkorb zum Radar. Neuere Firmware-Dokumentation nennt 0,5–1,5 m Kernbereich; Versuche bei 0,8–1 m beginnen. Erfassung abwarten (Beta-Datenblatt: typisch etwa eine Minute). Reflektierende Hindernisse, Ventilatoren, bewegte Objekte und Erschütterungen vermeiden. Fehlenden, eingefrorenen oder instabilen Werten nicht nachjagen. Hals und Haltung nicht erzwingen, bei Schwindel nicht stehen bleiben. Die geneigte Montage über dem Bett ist eine spezielle Schlafreferenz, keine Voraussetzung für alltägliche Lichtführung. Festes Tempo und gültige Messungen sind getrennt. [M1–M3, S1–S2, P2]
 
-Eine Fachperson muss C1 installieren, die Originalfirmware sichern und die Stopp-Funktion prüfen. Den vorgesehenen 5-V-USB-Eingang und ein geeignetes 5-V/1-A-Netzteil nutzen. Beim Einschalten bleibt die LED aus. Bei C1 aktiviert die Fachperson das isolierte WLAN über die USB-Konsole (`enable`). Smartphone mit dem angezeigten Netzwerk verbinden, auch ohne Internet verbunden bleiben, [http://192.168.4.1](http://192.168.4.1) öffnen und den separaten Zugangscode aus der Konsole eingeben. Code nicht weitergeben. Dies ist die Einrichtung eines Prototyps, nicht das angestrebte Alltagserlebnis. [Installation und Prüfungen](../../C1_HARDWARE.md).
+## 3. Erste Inbetriebnahme
 
-Nach verifiziertem Stopp in der lokalen Oberfläche ein bereits angenehmes Tempo wählen, Sitzung autorisieren und Start drücken. Aufzeichnung ist freiwillig und erfordert gesonderte Einwilligung. Nicht langsamer atmen, nur um eine Zahl zu erreichen. [P1, P3, S2–S3]
+**Bereits konfiguriertes BreatheSense (geplante Kaufoption).** Sobald ein freigegebenes, geprüftes Gerät verfügbar ist, sind weder Softwareinstallation noch Fachperson erforderlich. Beiliegende Verbindungsanleitung befolgen, USB-Strom anschließen, bequeme Position wählen und Sitzung bewusst starten. Die endgültige Einrichtung für den Verkauf ist noch nicht implementiert oder festgelegt. C1 ist kein verkaufsfertiges Produkt.
+
+**Seeed-Kit selbst gekauft?** BreatheSense lässt sich anhand des öffentlichen Projekts selbst aufbauen. Kit 114993387 prüfen, Computer und USB-Datenkabel bereithalten, passendes Firmwarepaket herunterladen, Originalsoftware sichern, vier geprüfte Images installieren und Stopp-Prüfungen am Prüfstand abschließen. [DIY-Anleitung](../../hardware/DIY_SETUP.md), vollständige Befehle und Wiederherstellung im [technischen Handbuch](../../C1_HARDWARE.md). Keine Fachperson zwingend nötig; wenn sichere Prüfungen nicht möglich sind, Simulator nutzen.
+
+**C1 heute:** geeignetes 5-V/1-A-Netzteil am vorgesehenen USB-Eingang anschließen; LED bleibt zunächst aus. Bei jedem Start mit benötigtem Zugang USB-Konsole mit 115200 Baud öffnen, `enable` eingeben, angezeigtes WLAN verbinden, [http://192.168.4.1](http://192.168.4.1) öffnen, separaten Zugangscode eingeben. Zugangsdaten privat halten. Die Konsole ist eine Prototypgrenze, nicht das geplante Kauferlebnis. Nach verifiziertem Stopp angenehmes Tempo wählen, autorisieren und Start drücken. Aufzeichnung braucht gesonderte Einwilligung. [P1, P3, S2–S3]
 
 ## 4. Dem Licht nur folgen, wenn es angenehm ist
 
@@ -45,14 +54,14 @@ Atemzüge/min sind vollständige Atemzyklen, Herzfrequenz (bpm) Herzschläge pro
 | Wearable fehlt | HRS und autorisierte Verbindung prüfen; ohne Wearable weiter möglich. |
 | Unwohlsein/Schwindel | Stoppen, normal atmen; bei neuen oder schweren Beschwerden medizinische Hilfe suchen. |
 
-Stop in der Oberfläche, `stop` in der USB-Konsole oder USB-Strom trennen. Kein automatischer Neustart nach Reset. Neue schwere Atemnot, Brustschmerz oder Ohnmacht erfordern dringende medizinische Abklärung; nicht auf das Gerät verlassen. [M1–M2, S1–S3, P1–P4]
+Stop in der Oberfläche, `stop` in der USB-Konsole oder USB-Strom trennen. Kein automatischer Neustart nach Reset. Neue schwere Atemnot, Brustschmerz oder Ohnmacht erfordern dringende medizinische Abklärung; nicht auf das Gerät verlassen. [M1–M3, S1–S3, P1–P4]
 
 ## 7. Bericht und Simulation ohne Hardware
 
 Bei erlaubter Aufzeichnung Bericht nach der Sitzung ansehen, Quellen getrennt betrachten. Lokal exportieren oder löschen; exportierte Dateien separat löschen. Keine echten physiologischen Daten auf GitHub oder im öffentlichen Simulator hochladen.
 
-[Virtual Lab öffnen](https://solimena.github.io/breathe-sense/): unter Replay ein Szenario wählen und Run scenario drücken. Nur synthetische Daten, keine Körpermessung. [Simulator-Anleitung](../../simulation/VIRTUAL_LAB_GUIDE.md). [P1, P4]
+[Virtual Lab öffnen](https://solimena.github.io/breathe-sense/): Signal loss wählen und Run example drücken. Nur synthetische Daten, keine Körpermessung. [Simulator-Anleitung](../../simulation/VIRTUAL_LAB_GUIDE.md). [P1, P4]
 
 ## Warum diese Hinweise?
 
-[Quellen und Begründungen M1–M2, S1–S3, P1–P4](../USAGE_RATIONALE.md). [Aufstellung und widersprüchliche Herstellerangaben](../../hardware/PLACEMENT_GUIDE.md).
+[Quellen und Begründungen M1–M3, S1–S3, P1–P4](../USAGE_RATIONALE.md). [Aufstellung und widersprüchliche Herstellerangaben](../../hardware/PLACEMENT_GUIDE.md).

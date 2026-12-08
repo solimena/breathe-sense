@@ -1,8 +1,21 @@
-# Placement: one device, one seated person
+# Placement: one device, one person at rest
 
 The intended BreatheSense product fits on a desk or small table, without a wearable or bed installation. **Seated operation is a research hypothesis until G1.** Do not present the following test geometry as validated manufacturer advice.
 
 ![Seated experimental layout](../assets/placement-seated.svg)
+
+## Position options and measurement limits
+
+![Seated, lying and standing placement schematics](../assets/placement-positions.svg)
+
+| Position | Evidence and validation status |
+|---|---|
+| Seated | Priority product scenario; beta datasheet illustration, newer Wiki warning. Validate chest-height tabletop geometry. |
+| Supine / lying | Vendor sleep mounting is reference geometry, not evidence of awake guidance accuracy; validate awake lying and other angles separately. Secure the unit; do not require overhead mounting for light-only guidance. |
+| Standing still | Chest-height geometry is a hypothesis; no posture-specific approval found for MR60BHA2. Test separately only under reviewed safe protocol, no standing if dizzy or unstable. |
+| Moving, exercise, multiple people | Not intended for vital measurements. |
+
+[M3: Seeed firmware reporting documentation v1.6.12 and later](https://wiki.seeedstudio.com/ha_with_mr60bha2/#explanation-of-radar-sensor-data-reporting-mechanism-for-v1612-and-later) describes a single stationary target, stable radar and 0.5–1.5 m core zone. Out-of-range readings may remain at their last value; no target can produce zero and environmental motion can produce spurious HR. Do not interpret frozen or zero readings as physiology. The older beta specification lists 0.4–1.5 m; use the newer core zone as the conservative test boundary, verify exact firmware. Fixed manual guidance does not require a valid radar estimate; physical use still requires the verified stop and protocol gates.
 
 ## A practical starting geometry for G1
 
@@ -24,6 +37,6 @@ The intended BreatheSense product fits on a desk or small table, without a weara
 
 ## Verification rather than instructions to the user
 
-Use [C1 hardware runbook](../C1_HARDWARE.md) and [validation plan](../validation/VALIDATION_PLAN.md). Record exact kit and radar firmware revision, distance, orientation, seating/supine condition, movement, acquisition time and coverage. Compare respiratory rate AND phase to an independent reference, and HR against a suitable independent cardiac reference. Include failure windows and compare across conditions; do not substitute presence range for vital range. Preserve original hardware and firmware backup. If the seated signal fails, keep adaptive locked and investigate measurement limitations; no new hardware purchase is required by this document.
+Use [C1 hardware runbook](../C1_HARDWARE.md) and [validation plan](../validation/VALIDATION_PLAN.md). Record exact kit and radar firmware revision, distance, orientation, seated, awake supine and separately approved standing condition, movement, acquisition time and coverage. Compare respiratory rate AND phase to an independent reference, and HR against a suitable independent cardiac reference. Include failure windows and compare across conditions; do not substitute presence range for vital range. Preserve original hardware and firmware backup. If the seated signal fails, keep adaptive locked and investigate measurement limitations; no new hardware purchase is required by this document.
 
 Original schematic drawings are illustrative, not mechanical drawings or RF coverage maps. [Source rationale](../product/USAGE_RATIONALE.md).
