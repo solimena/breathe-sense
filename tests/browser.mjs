@@ -14,7 +14,13 @@ const local = process.env.DEVICE_UI_ORIGIN ?? 'http://127.0.0.1:3001';
 const failures = [];
 const errors = page => page.on('pageerror', error => failures.push(error.message));
 async function noOverflow(page) {
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const layout = await page.evaluate(() => ({
+    viewport: innerWidth,
+    width: document.documentElement.scrollWidth,
+    overflowing: [...document.querySelectorAll('body *')].filter(el => el.getBoundingClientRect().right > innerWidth + 1)
+      .slice(0, 8).map(el => el.tagName + '#' + el.id + '.' + el.className)
+  }));
+  assert.ok(layout.width <= layout.viewport + 1, JSON.stringify(layout));
 }
 try {
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,

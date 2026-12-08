@@ -36,13 +36,6 @@ jobs:
           tools/build-web.sh
           node tests/parity.mjs
           node tests/report.mjs
-      - name: Browser smoke
-        run: |
-          npm install --prefix /tmp/breathe-browser playwright@1.57.0
-          /tmp/breathe-browser/node_modules/.bin/playwright install --with-deps chromium
-          python -m http.server 3000 --bind 127.0.0.1 --directory build/preview &
-          python -m http.server 3001 --bind 127.0.0.1 --directory build/device-web &
-          BROWSER_MODULE=/tmp/breathe-browser/node_modules/playwright/index.mjs node tests/browser.mjs
       - name: Compile ESP32-C6 and package
         run: |
           export PATH="$HOME/.platformio/tools/toolchain-riscv32-esp/bin:$PATH"
@@ -61,3 +54,13 @@ jobs:
           path: build/preview/
           include-hidden-files: true
           if-no-files-found: error
+      - name: Browser smoke
+        run: |
+          npm install --prefix /tmp/breathe-browser playwright@1.57.0
+          /tmp/breathe-browser/node_modules/.bin/playwright install --with-deps --only-shell chromium
+          python -m http.server 3000 --bind 127.0.0.1 --directory build/preview &
+          preview_pid=$!
+          python -m http.server 3001 --bind 127.0.0.1 --directory build/device-web &
+          device_pid=$!
+          trap 'kill "$preview_pid" "$device_pid" 2>/dev/null || true' EXIT
+          BROWSER_MODULE=/tmp/breathe-browser/node_modules/playwright/index.mjs node tests/browser.mjs
