@@ -90,6 +90,8 @@ try {
     });
     await mobile.waitForFunction(() => document.getElementById('message').textContent === 'Replay finished.' &&
       document.getElementById('state').textContent === 'Fixed pace');
+    assert.ok(await mobile.locator('#play').isDisabled());
+    assert.match(await mobile.locator('#phase-label').textContent(), /^Paused/);
     await mobile.locator('#' + command).click();
     assert.equal(await mobile.locator('#state').textContent(), 'Idle');
     assert.equal(await mobile.locator('#reason').textContent(), reason);

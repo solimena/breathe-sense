@@ -96,6 +96,8 @@ function reset(nextSeed = 713) {
   $('reason').textContent = '';
   $('experiment-mode').textContent = 'Interactive';
   $('message').textContent = '';
+  $('play').disabled = false;
+  $('play').textContent = playing ? 'Pause' : 'Resume';
   lastWall = performance.now();
   pending = 0;
 }
@@ -122,6 +124,8 @@ function tick() {
   const synthetic = replay || scenario !== null;
   if (blocked) {
     setPlaying(false);
+    $('play').disabled = true;
+    $('play').textContent = replayEnded ? 'Replay ended' : 'Trace full';
     if (!safetyCommand || !current?.[18]) {
       $('message').textContent = replayEnded ? 'Replay finished.' :
         'Trace capacity reached. Export and reset to start another trace.';
@@ -195,9 +199,10 @@ function refresh() {
   if (document.hidden) return;
   const row = current ?? [];
   put('state', states[row[1] ?? 0]);
-  const phase = !Number.isFinite(row[4]) ? 'Light off' :
-    row[4] < 2 * Math.PI * (activeConfig?.ratio ?? .5) ? 'Light rising · breathe in' : 'Light fading · breathe out';
-  put('phase-label', phase);
+  const inhaling = row[4] < 2 * Math.PI * (activeConfig?.ratio ?? .5);
+  const phase = inhaling ? 'Inhale phase' : 'Exhale phase';
+  put('phase-label', !Number.isFinite(row[4]) ? 'Light off' :
+    playing ? phase + (inhaling ? ' · light rising' : ' · light fading') : 'Paused · ' + phase.toLowerCase());
   const notes = ['Choose an example or start a test.', 'The baseline light stays off.',
     'Blue · a steady rhythm.', 'Blue · looking for the breathing rhythm.', 'Green · synchronized guidance.',
     'Green · synchronized guidance.', 'Blue · holding the last accepted pace.',
@@ -248,7 +253,7 @@ $('stop').onclick = () => { setPlaying(false); command(4); };
 $('discomfort').onclick = () => { setPlaying(false); command(8); };
 $('previous').onclick = () => command(64);
 $('comfort').onclick = () => command(16);
-$('play').onclick = () => { setPlaying(!playing); paintLight(false); };
+$('play').onclick = () => { setPlaying(!playing); paintLight(false); refresh(); };
 $('step').onclick = () => { setPlaying(false); command(0); };
 $('speed').onchange = () => { setPlaying(playing); paintLight(false); };
 $('led-mode').onchange = () => paintLight(false);
