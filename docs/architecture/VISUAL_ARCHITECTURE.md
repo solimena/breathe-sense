@@ -21,3 +21,7 @@ Green is restricted to validated adaptive mode with phase lock, after hardware g
 ![Synthetic report example with missing measurements](../assets/session-report-example.svg)
 
 Read [reporting formulas](../reporting/REPORTING_SPEC.md), [privacy](../telemetry/PRIVACY_SPEC.md), [simulation](../simulation/SIMULATION_SPEC.md) and [validation](../validation/VALIDATION_PLAN.md). Figures are explanatory and do not imply implemented or validated functionality.
+
+## Vendor-neutral physiological integration (future extension)
+![Physiological integration layer](../assets/physiological-integration.svg)
+[Integration design and capability matrix](PHYSIOLOGICAL_INTEGRATION.md) distinguishes current HRS from future waveform/ECG adapters, local companion and observation provenance. C1 scope unchanged.
