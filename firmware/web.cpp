@@ -43,7 +43,7 @@ String row(const Snapshot& s) {
         double(s.guide.rgb[0]), double(s.guide.rgb[1]), double(s.guide.rgb[2]),
         double(s.guide.closedLoop), double(s.guide.active), double(s.guide.stage),
         double(s.phase.quality), double(s.bleHeart.quality), missing(), missing(),
-        double(s.guide.previousMode), s.guide.previousTarget, missing(),
+        double(s.guide.previousMode), s.guide.previousTarget, double(s.distance.quality),
         double(s.sequence), double(s.rate.quality), double(s.radarHeart.quality),
         double(s.presence), s.lux, double(s.dropped), double(s.rawDropped),
         double(s.malformed), double(s.gaps), double(s.duplicates), s.distance.value,

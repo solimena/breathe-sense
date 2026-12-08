@@ -112,7 +112,7 @@ export function reportPanel(syntheticOnly) {
   const buttons = [
     save('Print / PDF', () => window.print()),
     save('CSV', session => download(`${session.session_id}.csv`, csv(session), 'text/csv')),
-    save('JSON', session => download(`${session.session_id}.json`, JSON.stringify(session))),
+    save('JSON', session => download(`${session.session_id}.json`, JSON.stringify({ ...session, report: summarize(session) }))),
     save('NDJSON', session => {
       const { rows, ...metadata } = session;
       download(`${session.session_id}.ndjson`, [metadata, ...samples(session)].map(x => JSON.stringify(x)).join('\n') + '\n',

@@ -10,7 +10,7 @@ const fields = [
   [10, 'radar', 'vendor_phase_raw', 'vendor_units'], [11, 'radar', 'filtered_displacement', 'relative'],
   [12, 'guide', 'phase_error', 'rad'], [13, 'guide', 'brightness', 'fraction'],
   [22, 'ble_hrs', 'rr_interval_ms', 'ms'], [23, 'radar', 'respiratory_cycle', 's'],
-  [30, 'radar', 'presence', 'enum'], [31, 'bh1750', 'lux', 'lux'], [37, 'radar', 'distance', 'vendor_units', 29],
+  [30, 'radar', 'presence', 'enum'], [31, 'bh1750', 'lux', 'lux'], [37, 'radar', 'distance', 'vendor_units', 26],
   [38, 'radar', 'estimated_rr_bpm', 'breaths/min', 20]
 ];
 export const show = (value, digits = 1) => finite(value) ? value.toFixed(digits) : '—';
