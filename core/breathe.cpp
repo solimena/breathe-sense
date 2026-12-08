@@ -222,6 +222,7 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
     const double ambient = std::isfinite(in.lux) && in.lux >= 0 ? in.lux : 10;
     lux_ += (ambient - lux_) * -std::expm1(-dt / 8);
     const double cap = std::clamp(.07 + .027 * std::log1p(lux_), .07, .45);
+    out.brightnessCap = cap;
     out.brightness = cap * std::pow(envelope(phase_, config_.q), 2.2);
     constexpr int blue[] = {155, 191, 221};
     constexpr int green[] = {158, 217, 180};

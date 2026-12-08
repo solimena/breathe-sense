@@ -10,3 +10,7 @@ Keep labels in English, include text alternatives in Markdown, preserve evidence
 
 ## Multilingual manual illustrations
 placement-seated.svg, placement-interference.svg and light-guide.svg are original schematic diagrams with numeric/symbolic labels only, shared by all five translations. The black enclosure symbol is not a product photograph or exact mechanical/RF drawing. The genuine manufacturer photograph is embedded from the original source in the manuals, attributed through HARDWARE_PHOTOS.md. The all-rights-reserved beta datasheet drawing is linked, not reproduced. See the placement guide and evidence IDs.
+
+## Virtual Lab browser captures
+
+`virtual-lab/` contains Chromium captures from the baseline and revised synthetic Virtual Lab, with the same 14 breaths/min, 40 lux fixture. Desktop captures use 1440 × 900 and mobile emulation uses 390 × 844. See the [Virtual Lab guide](../simulation/VIRTUAL_LAB_GUIDE.md#browser-screenshots) for the comparison.

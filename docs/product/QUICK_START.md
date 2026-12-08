@@ -15,3 +15,7 @@ Do not use for emergencies, acute panic or exercise. New or severe symptoms requ
 
 ## Full user manual
 [Choose your language](manual/README.md). [Experimental tabletop placement](../hardware/PLACEMENT_GUIDE.md) and [source rationale](USAGE_RATIONALE.md). The older six-panel illustration is English and conceptual; use the new shared diagrams for placement.
+
+## Try the synthetic example first
+
+Open the [Virtual Lab](https://solimena.github.io/breathe-sense/) and press **Run example** next to **Signal loss**. The light and the two charts appear together. The breathing chart shows how closely the estimated breathing rate follows the guide. The heart chart shows the synthetic radar and wearable sources separately. **Stop** is at the top. Use **Save a report for this run** before starting to make results available for local export. The [Virtual Lab guide](../simulation/VIRTUAL_LAB_GUIDE.md) explains the test presets and research context.

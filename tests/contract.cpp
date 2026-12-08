@@ -198,6 +198,54 @@ void dwellAfterUnlock() {
     CHECK(false); // Stable lock and comfort must eventually authorize a step.
 }
 
+void nominalLedTiming() {
+    constexpr double nominalRates[]{6, 8, 12, 14, 20};
+    constexpr double ratios[]{.5, .4};
+    constexpr double lightLevels[]{0, 40, 20000};
+    constexpr uint64_t tickMs = 20;
+    for (double lux : lightLevels) {
+        for (double pace : nominalRates) {
+            for (double ratio : ratios) {
+                SessionController controller(false);
+                Config cfg;
+                cfg.pace = pace;
+                cfg.q = ratio;
+                cfg.exhaleOptIn = ratio == .4;
+                Input in;
+                in.lux = lux;
+                auto period = 60000 / pace;
+                uint64_t lastCrossing = 0, firstPeak = 0;
+                unsigned measuredCycles = 0;
+                double previousPhase = 0, peakError = 1;
+                for (uint64_t t = 0; t < 6 * period; t += tickMs) {
+                    in.start = in.consent = t == 0;
+                    const auto out = controller.step(in, cfg, t);
+                    CHECK(out.mode == Mode::Manual && out.brightness <= out.brightnessCap);
+                    if (out.phase < previousPhase) {
+                        if (lastCrossing) {
+                            CHECK(std::abs(double(t - lastCrossing) - period) <= tickMs + 1e-7);
+                            ++measuredCycles;
+                        }
+                        lastCrossing = t;
+                    }
+                    if (previousPhase < tau * ratio && out.phase >= tau * ratio) {
+                        if (!firstPeak) firstPeak = t;
+                        peakError = std::min(peakError, std::abs(out.brightnessCap - out.brightness));
+                        CHECK(out.rgb[2] > out.rgb[1]); // blue at the inhale/exhale boundary
+                    }
+                    previousPhase = out.phase;
+                }
+                CHECK(measuredCycles >= 4);
+                CHECK(std::abs(double(firstPeak) - period * ratio) <= tickMs + 1e-7);
+                CHECK(peakError < .001);
+                in.stop = true;
+                const auto off = controller.step(in, cfg, uint64_t(6 * period));
+                CHECK(!off.active && off.brightness == 0 && off.brightnessCap == 0);
+            }
+        }
+    }
+}
+
 void synthetic() {
     using M = Mode;
     Config cfg;
@@ -218,12 +266,15 @@ void synthetic() {
     CHECK(out[18]);
     in.control = {};
     unsigned locked = 0;
+    bool green = false;
     for (unsigned i = 0; i < 420; ++i) {
         out = lab.tick(in, cfg, 100);
         locked += out[17] != 0;
+        green |= out[17] && out[15] > out[16];
         CHECK(out[5] == 14);
     }
     CHECK(locked > 100);
+    CHECK(green);
     // Dropout during inhale, transient recovery, then stable reacquisition.
     while (out[4] > 1.2 || out[4] < .4) out = lab.tick(in, cfg, 100);
     double previous = out[4];
@@ -295,6 +346,7 @@ int main() {
     supervisor();
     convergence();
     dwellAfterUnlock();
+    nominalLedTiming();
     synthetic();
     randomized();
     constexpr auto free = StoragePolicy::samples + StoragePolicy::raw + StoragePolicy::beats + StoragePolicy::reserve;
