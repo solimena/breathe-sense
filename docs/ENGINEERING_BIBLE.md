@@ -19,3 +19,11 @@ M0 normative proposal, pending owner review. Consolidates v1.0.1, ADR-001 v1.1.0
 
 ## Release gates
 H0 hardware identity, pinout, original firmware and recovery. G1 physiological measurement validity, including seated rest, phase and confounders. G2 technical integration, stop and privacy. G3 clinical/benefit study separate from software release. H0/G1 + stop verification + approved protocol mandatory before real adaptive use; G2 before standalone release. No automatic approval. Manual guidance is voluntary and subject to verified stop. C1 builds and simulates all V1 capabilities; C2 physical validation and correction; C3 only as needed. Three cycles is a target, not a guarantee.
+
+## Companion visual documentation (informative)
+- [Visual architecture](architecture/VISUAL_ARCHITECTURE.md)
+- [Actual hardware and manufacturer photos](hardware/HARDWARE_PHOTOS.md)
+- [Illustrated quick start](product/QUICK_START.md)
+- [Research references and visual evidence](science/RESEARCH_REFERENCES.md)
+
+These guides explain the baseline; they do not change any normative requirement.
