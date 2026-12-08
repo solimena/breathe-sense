@@ -7,3 +7,6 @@ Keep labels in English, include text alternatives in Markdown, preserve evidence
 ## Cardiac extension figures
 - physiological-integration.svg: original architecture diagram, dashed lines indicate proposed future integration.
 - radar-evidence.svg: original redraw from Liebetruth et al., Sensors 2024, 24(3), 1003, Figure 3 / §3, [article](https://doi.org/10.3390/s24031003), CC BY 4.0. Rounded percentages from published data, not new measurements. See [cardiac evidence](../science/CARDIAC_EVIDENCE.md).
+
+## Multilingual manual illustrations
+placement-seated.svg, placement-interference.svg and light-guide.svg are original schematic diagrams with numeric/symbolic labels only, shared by all five translations. The black enclosure symbol is not a product photograph or exact mechanical/RF drawing. The genuine manufacturer photograph is embedded from the original source in the manuals, attributed through HARDWARE_PHOTOS.md. The all-rights-reserved beta datasheet drawing is linked, not reproduced. See the placement guide and evidence IDs.

@@ -29,3 +29,6 @@ The manufacturer quotes up to 1.5 m for vital sensing and up to 6 m for static p
 - [Seeed mmWave library](https://github.com/Seeed-Projects/Seeed-mmWave-library)
 
 The manufacturer images are referenced directly to preserve attribution and avoid storing misleading substitute renders. External image availability depends on the publisher. Replace or supplement with owner-supplied photographs of the purchased revision after H0.
+
+## Placement evidence
+[Placement guide](PLACEMENT_GUIDE.md) compares the beta datasheet's chest-height seated diagram with the current Wiki's sleep-only recommendation and explains the proposed tabletop experiment.
