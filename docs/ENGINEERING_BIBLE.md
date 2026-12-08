@@ -35,3 +35,6 @@ These guides explain the baseline; they do not change any normative requirement.
 - [Proposed ADR-003](adr/ADR-003_PHYSIOLOGICAL_PLATFORM.md)
 
 No change to the running C1 issue or release gates.
+
+## Public manuals (informative)
+[Five language user manuals](product/manual/README.md), [placement guide](hardware/PLACEMENT_GUIDE.md) and [instruction rationale](product/USAGE_RATIONALE.md) explain existing requirements and validation boundaries. No normative change.

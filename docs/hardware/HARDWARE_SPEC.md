@@ -4,3 +4,6 @@ Sources: [kit wiki](https://wiki.seeedstudio.com/getting_started_with_mr60bha2_m
 
 ## Visual companion
 [Official photographs, component labels and source attribution](HARDWARE_PHOTOS.md).
+
+## Placement evidence (informative)
+[Placement guide](PLACEMENT_GUIDE.md) documents the conflict between datasheet and kit Wiki. No change to HW05 or G1 gates.
