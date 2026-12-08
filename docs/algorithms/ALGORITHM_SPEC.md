@@ -11,5 +11,30 @@ At cycle boundaries, if R and phase valid, user explicitly confirmed comfort for
 Simulation candidate constants: target 12/min, initial fallback 12/min only if selected, bounds 6–30/min, step 0.5/min per >=30s stable dwell, E<=1/min, phase error <= pi/4, quality bad for 2s triggers fallback (invalid input freezes adaptation immediately), recovery >=3 valid cycles and 10s, phase slew <=0.1 cycle/cycle, color fade 2s, normal fade 10s, stop target <=250ms. These are synthetic engineering test settings, not approved human protocol. No automatic progression to 6/min. Configurable after G1 and safety review. All state transitions log reason, timestamp, previous/new values, protocol, quality. HR and HRV observational only. Individual resonance research deferred.
 
 ## Visual companion
-![Guidance states and recovery](../assets/controller-states.svg)
+```mermaid
+flowchart TD
+ I["Idle / observe: LED off"] -->|Explicit start| A["Manual / acquire: blue"]
+ A -->|Valid phase lock, adaptive authorized| G["Adapt / hold: green"]
+ G -->|Invalid or stale signal| F["Fallback: blue, last accepted pace"]
+ A -->|Signal unreliable| F
+ F -->|Stable valid cycles| R["Recover: blue, bounded phase correction"]
+ R -->|Valid phase lock| G
+ R -->|Signal lost| F
+ G -->|Step conditions not met| G
+ S["STOP: LED off, no auto restart"]
+ I -.-> S
+ A -.-> S
+ G -.-> S
+ F -.-> S
+ R -.-> S
+ classDef blue fill:#e0eefb,stroke:#487ca1,color:#183b55
+ classDef green fill:#e2f2e8,stroke:#42866d,color:#214f3b
+ classDef stop fill:#fce8e6,stroke:#b25450,color:#692a28
+ class A,F,R blue
+ class G green
+ class S stop
+```
 The diagram is informative; this specification governs the controller.
+
+## Proposed future timing research (informative only)
+[Adaptive exhalation research controller](ADAPTIVE_EXHALATION_RESEARCH.md) describes quality-gated changes from individual reference and consent-based smooth timing transitions, with explicit return/autonomy. Existing C1 static q, HR observational-only policy and safety gates remain binding. No automatic anxiety inference or new behavior authorized.

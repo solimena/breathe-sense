@@ -6,7 +6,23 @@ Evidence register, not a systematic review. The [normative evidence limits](SCIE
 
 Fincham GW, Strauss C, Montero-Marin J, Cavanagh K (2023). *Effect of breathwork on stress and mental health: A meta-analysis of randomised-controlled trials.* Scientific Reports 13, 432. [DOI](https://doi.org/10.1038/s41598-022-27247-y) · [Full text and Figure 3](https://pmc.ncbi.nlm.nih.gov/articles/PMC9828383/) · [Original Figure 3](https://www.nature.com/articles/s41598-022-27247-y/figures/3).
 
-![Redrawn pooled effect estimate, −0.35 with 95% confidence interval −0.55 to −0.14](../assets/evidence-effect-size.svg)
+```mermaid
+flowchart LR
+ L["Lower 95% CI: -0.55"] --- G["Pooled Hedges g: -0.35"]
+ G --- U["Upper 95% CI: -0.14"]
+ U --- Z["No effect: 0"]
+ classDef estimate fill:#dceee9,stroke:#478674,color:#21493f
+ class G estimate
+```
+
+| Estimate | Hedges' g |
+|---|---:|
+| Lower 95% CI | −0.55 |
+| Pooled | −0.35 |
+| Upper 95% CI | −0.14 |
+| No effect | 0 |
+
+Mermaid interval schematic (not to scale); table preserves the exact reported interval. Negative favors breathwork. The linked original forest plot is the reference for scaled confidence intervals.
 
 Redrawn from reported Figure 3 summary statistic (12 trials, Hedges' g −0.35, 95% CI −0.55 to −0.14). Original authors credited above; article [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: pooled estimate only, new axis and layout; individual trial estimates not reproduced. Heterogeneity and study quality limit inference. No effect size for BreatheSense can be inferred.
 
@@ -65,3 +81,6 @@ Visual policy: link original figures at the publisher, use explicitly credited r
 **Measured software results.** Tests compute full cycles at fixed guide rates and validate the simulated clock, caps and rendering. These results quantify the fixture and UI only. See the [C1.1 verification record](../simulation/C1_1_VERIFICATION.md).
 
 **Unvalidated hypotheses.** This simulation cannot establish device visibility, accessible pacing in use, any benefit from individualized adaptation, or a relationship between a signal and anxiety. Comfort, depth, ventilation, context and individual variation matter.
+
+## Variable timing and physiological changes (R1–R10)
+[Adaptive exhalation evidence](ADAPTIVE_EXHALATION_EVIDENCE.md) distinguishes controlled timing comparisons, applied training protocols and product-owner experience. Bae et al. directly included balanced timing after longer exhalation; no study validates automatic switching based on our radar. See proposed ADR-004.
