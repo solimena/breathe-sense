@@ -18,7 +18,7 @@ The public site follows the latest successful main-branch [Pages deployment](htt
 
 [English](docs/product/manual/USER_GUIDE.en.md) · [Italiano](docs/product/manual/USER_GUIDE.it.md) · [Deutsch](docs/product/manual/USER_GUIDE.de.md) · [Français](docs/product/manual/USER_GUIDE.fr.md) · [Español](docs/product/manual/USER_GUIDE.es.md)
 
-[Placement guide](docs/hardware/PLACEMENT_GUIDE.md) · [Why these instructions? Sources and evidence](docs/product/USAGE_RATIONALE.md). Intended tabletop use is still experimental; no bed installation is required by the product design.
+[Placement guide](docs/hardware/PLACEMENT_GUIDE.md) · [Why these instructions? Sources and evidence](docs/product/USAGE_RATIONALE.md). Choose a comfortable resting position; measurement validity is posture-dependent and still under investigation. [Build your own kit (DIY)](docs/hardware/DIY_SETUP.md) · [Planned preconfigured product and release requirements](docs/product/PRODUCT_RELEASE_PATH.md).
 
 ## The actual hardware
 

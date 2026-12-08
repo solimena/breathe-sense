@@ -2,7 +2,7 @@
 
 [English](USER_GUIDE.en.md) · [Italiano](USER_GUIDE.it.md) · [Deutsch](USER_GUIDE.de.md) · [Français](USER_GUIDE.fr.md) · [Español](USER_GUIDE.es.md)
 
-**Research prototype C1 · not a medical device or emergency monitor.** The intended experience is seated, with one small device on a table and a gentle light. No bed installation is required for the intended design. Seated radar measurement remains unvalidated and the manufacturer cautions against desk use. Until technical stop checks are complete, use the [Virtual Lab](https://solimena.github.io/breathe-sense/) or bench testing only. Physical adaptive mode is disabled. Initial participant scope is consenting adults at rest; not acute panic, exercise, children or vulnerable/clinical populations without professional review.
+**Current status: C1 research prototype, not yet released for sale or clinical use.** The product goal is simple, voluntary breathing guidance for adults at rest, with a small light and no required wearable. Use the [Virtual Lab](https://solimena.github.io/breathe-sense/) or bench tests until the physical stop checks are complete. Physical adaptive guidance is disabled. Do not use during acute panic, exercise, or for children or vulnerable/clinical populations without professional review.
 
 ## 1. Get to know the device
 
@@ -10,17 +10,26 @@
 
 Seeed Studio MR60BHA2 kit (SKU 114993387). The radar estimates chest motion; the RGB light suggests a rhythm; the ambient light sensor adjusts output. A phone or computer opens the local controls. A compatible heart-rate strap or wearable is optional. [Photo attribution and hardware details](../../hardware/HARDWARE_PHOTOS.md). [M1, P1]
 
-## 2. Place it in front of you
+## 2. Choose a comfortable position
 
-![One seated person facing a stable tabletop radar, chest level, example 0.8–1 m](../../assets/placement-seated.svg)
+![Three placement options: sitting, lying and standing; measurement validation pending](../../assets/placement-positions.svg)
 
-For the **planned seated experiment**, sit comfortably with supported back and feet resting on the floor. Aim the sensor toward the chest, roughly at chest height, at an initial distance of 0.8–1 m. Keep the front unobstructed and the light visible without stretching your neck. One person in the sensing area; avoid moving objects, reflective barriers and vibration. Breathe normally while the device acquires readings; the module datasheet gives about one minute as a typical acquisition time, not a guarantee. If readings remain unavailable, do not force your posture or breathing. [M1–M2, S1, P2]
+| Position | How to place the device | Measurement status |
+|---|---|---|
+| Sitting | On a stable table facing your chest, initially 0.8–1 m away. | Intended everyday use; beta datasheet illustrates sitting, but current kit Wiki warns against desk measurements. Pending validation. |
+| Lying down | On a secure support pointing at your chest; keep the light visible naturally. | Manufacturer's sleep geometry is the reference; other angles and awake use require validation. |
+| Standing still | Stable support at chest height, facing you. Do not hold the device. | Experimental only, no posture-specific validation. Prefer sitting if unsteady. |
+| Walking, exercise, several people in the sensing area | Do not use radar readings to guide or assess yourself. | Outside intended measurement conditions. |
 
-## 3. Connect and start (current prototype)
+For every position, keep one person in the sensing area, the device steady and the chest in view of the radar. The recent firmware documentation describes a 0.5–1.5 m core zone; start around 0.8–1 m for experiments. Give readings time to settle (about a minute is typical in the beta datasheet). Avoid reflective barriers, fans, moving objects and vibration. If readings are missing, frozen or unstable, do not chase them. Never strain your neck, change posture forcibly or stand if dizzy. Lying down does not mean the device must be above your bed; the manufacturer's inclined mount is one specific sleep reference, not a requirement for everyday light guidance. Fixed guidance and valid radar measurements are separate. [M1–M3, S1–S2, P2]
 
-A technician must first install C1, preserve the original firmware, and verify safe STOP. Use the kit's designated 5 V USB input and a suitable 5 V/1 A supply. Power-on should leave the LED off. In C1 a technician activates the isolated Wi-Fi via USB console (`enable`); connect your phone to the displayed network, keep the connection even if there is no internet, open [http://192.168.4.1](http://192.168.4.1) and enter the separate access code from the console. Do not share the code. This is a prototype setup, not the target everyday experience. [Installation and bench checks](../../C1_HARDWARE.md).
+## 3. Getting started
 
-After the stop gate is verified, choose an already comfortable pace in the local dashboard, authorize the session and select Start. Recording is optional and requires separate consent. Do not choose a slower pace simply to reach a number. [P1, P3, S2–S3]
+**Already configured BreatheSense (planned retail option).** Once a released, tested device is available, no software installation or technician should be needed. Follow the included connection instructions, plug it into USB power, choose a comfortable position and start the session explicitly. The final onboarding method is not yet implemented or specified for a retail release. Do not assume C1 is a retail-ready device.
+
+**Bought the Seeed kit yourself?** You can build BreatheSense independently using the public project. Check the exact kit (114993387), use a data-capable USB cable and computer, download the matching firmware bundle, back up the original software, install the four verified images and complete the bench STOP checks before a participant session. Follow the [step-by-step DIY setup](../../hardware/DIY_SETUP.md); the full commands and recovery procedure are in the [hardware runbook](../../C1_HARDWARE.md). No professional installer is mandatory, but if you cannot complete the checks safely, use the simulator instead.
+
+**Using C1 today:** connect a suitable 5 V/1 A supply to the kit's designated USB input; the LED starts dark. For each boot requiring access, use the USB console at 115200 baud, type `enable`, join the displayed Wi-Fi network, open [http://192.168.4.1](http://192.168.4.1) and enter the separate access code. Keep credentials private. This console step is a prototype limitation, not the planned retail experience. After verified STOP, choose a comfortable pace, authorize and press Start. Recording requires separate consent. [P1, P3, S2–S3]
 
 ## 4. Follow the light only if comfortable
 
@@ -45,14 +54,14 @@ Breaths/min counts complete breathing cycles. Heart rate (bpm) counts beats per 
 | Wearable missing | Confirm compatible HRS and authorized pairing; continue without it if desired. |
 | Uncomfortable or dizzy | Stop, breathe normally; seek appropriate medical help for new or severe symptoms. |
 
-Use the dashboard Stop, USB console `stop` or disconnect USB power. Do not resume automatically after a reset. New severe breathlessness, chest pain or fainting requires urgent medical assessment; do not rely on the device. [M1–M2, S1–S3, P1–P4]
+Use the dashboard Stop, USB console `stop` or disconnect USB power. Do not resume automatically after a reset. New severe breathlessness, chest pain or fainting requires urgent medical assessment; do not rely on the device. [M1–M3, S1–S3, P1–P4]
 
 ## 7. Review or try without hardware
 
 If recording was authorized, review the report after the session, keeping sensor sources separate. Export/delete local recordings if desired; exported files need separate deletion. No real physiological records should be uploaded to GitHub or the public simulator.
 
-[Open the Virtual Lab](https://solimena.github.io/breathe-sense/) in a browser: choose a Replay scenario and Run scenario. It uses synthetic data and does not connect to your body. [Simulator guide](../../simulation/VIRTUAL_LAB_GUIDE.md). [P1, P4]
+[Open the Virtual Lab](https://solimena.github.io/breathe-sense/) in a browser: choose Signal loss and Run example. It uses synthetic data and does not connect to your body. [Simulator guide](../../simulation/VIRTUAL_LAB_GUIDE.md). [P1, P4]
 
 ## Why these instructions?
 
-[M1–M2, S1–S3, P1–P4: evidence and rationale](../USAGE_RATIONALE.md). [Placement guide and conflicting manufacturer guidance](../../hardware/PLACEMENT_GUIDE.md).
+[M1–M3, S1–S3, P1–P4: evidence and rationale](../USAGE_RATIONALE.md). [Placement guide and conflicting manufacturer guidance](../../hardware/PLACEMENT_GUIDE.md).

@@ -14,3 +14,5 @@ placement-seated.svg, placement-interference.svg and light-guide.svg are origina
 ## Virtual Lab browser captures
 
 `virtual-lab/` contains Chromium captures from the baseline and revised synthetic Virtual Lab, with the same 14 breaths/min, 40 lux fixture. Desktop captures use 1440 × 900 and mobile emulation uses 390 × 844. See the [Virtual Lab guide](../simulation/VIRTUAL_LAB_GUIDE.md#browser-screenshots) for the comparison.
+
+placement-positions.svg is an original language-neutral schematic of seated, lying and stationary standing geometries; it is not a tested setup, RF map or reproduction of a vendor diagram. Refer to the localized posture tables for evidence status.

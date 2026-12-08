@@ -2,7 +2,7 @@
 
 [English](USER_GUIDE.en.md) · [Italiano](USER_GUIDE.it.md) · [Deutsch](USER_GUIDE.de.md) · [Français](USER_GUIDE.fr.md) · [Español](USER_GUIDE.es.md)
 
-**Prototipo di ricerca C1, non dispositivo medico né sistema di emergenza.** L'uso previsto è da seduti, con un piccolo dispositivo sul tavolo e una luce delicata. Non è prevista un'installazione sopra il letto per questo caso d'uso. Le misure da seduti non sono ancora validate e il produttore avverte del rischio di errori alla scrivania. Prima della verifica tecnica dell'arresto, usare soltanto il [simulatore](https://solimena.github.io/breathe-sense/) o prove al banco. L'adattamento fisico è disabilitato. Prima fase: adulti consenzienti a riposo; non durante panico acuto, esercizio, né per minori o persone vulnerabili/cliniche senza valutazione professionale.
+**Stato attuale: prototipo di ricerca C1, non ancora rilasciato per la vendita o l'uso clinico.** L'obiettivo è una guida respiratoria semplice e volontaria per adulti a riposo, con una piccola luce e senza wearable obbligatorio. Prima della verifica fisica dell'arresto usa il [Virtual Lab](https://solimena.github.io/breathe-sense/) o fai prove al banco. L'adattamento fisico è disabilitato. Non usare durante panico acuto, esercizio, né per minori o persone vulnerabili/cliniche senza valutazione professionale.
 
 ## 1. Conosci il dispositivo
 
@@ -10,17 +10,26 @@
 
 Kit Seeed Studio MR60BHA2 (SKU 114993387). Il radar stima i movimenti del torace, il LED suggerisce il ritmo e il sensore ambientale regola la luminosità. Smartphone o PC per i controlli locali. Fascia cardio o wearable compatibile facoltativi. [Foto, attribuzione e componenti](../../hardware/HARDWARE_PHOTOS.md). [M1, P1]
 
-## 2. Posizionalo davanti a te
+## 2. Scegli una posizione comoda
 
-![Una persona seduta, radar stabile sul tavolo orientato al torace, esempio 0,8–1 m](../../assets/placement-seated.svg)
+![Tre posizioni: seduto, sdraiato, in piedi; misurazioni da validare](../../assets/placement-positions.svg)
 
-Per la **prova sperimentale da seduti**, accomodati con schiena sostenuta e piedi appoggiati a terra. Orienta il radar verso il torace, circa alla sua altezza, partendo da 0,8–1 m. Lascia libera la parte anteriore e visibile la luce senza allungare il collo. Una sola persona nell'area; evita oggetti in movimento, barriere riflettenti e vibrazioni. Respira normalmente durante l'acquisizione: il datasheet indica circa un minuto come tempo tipico, non garantito. Se mancano ancora i dati, non forzare postura o respiro. [M1–M2, S1, P2]
+| Posizione | Dove mettere il dispositivo | Stato della misurazione |
+|---|---|---|
+| Seduto | Su un tavolo stabile, verso il torace, inizialmente a 0,8–1 m. | Uso quotidiano previsto; illustrato nel datasheet beta, ma la Wiki attuale avverte del rischio di errori alla scrivania. Da validare. |
+| Sdraiato | Su un supporto sicuro orientato al torace, con luce visibile naturalmente. | Geometria per il sonno indicata da Seeed; altri angoli e uso da svegli da validare. |
+| In piedi, fermo | Su un supporto stabile all'altezza del torace, rivolto verso di te. Non tenerlo in mano. | Sperimentale, senza validazione specifica. Se sei instabile, siediti. |
+| Camminando, facendo sport, con più persone nell'area | Non usare le letture radar per guidarti o valutarti. | Fuori dalle condizioni previste per le misure. |
 
-## 3. Collega e avvia (prototipo attuale)
+In ogni posizione, una sola persona nell'area, dispositivo fermo e torace rivolto al radar. La documentazione del firmware recente indica una zona utile di 0,5–1,5 m; nelle prove parti da 0,8–1 m. Attendi che il segnale si stabilizzi (circa un minuto è il tempo tipico nel datasheet beta). Evita barriere riflettenti, ventilatori, oggetti mobili e vibrazioni. Se i dati mancano, restano congelati o sono instabili, non inseguirli. Non sforzare il collo, non imporre la postura e non restare in piedi se hai capogiri. Sdraiarsi non significa dover installare il dispositivo sopra il letto: l'installazione inclinata Seeed è uno specifico riferimento per il sonno, non un requisito della guida luminosa quotidiana. Guida fissa e validità delle misure sono due aspetti distinti. [M1–M3, S1–S2, P2]
 
-Un tecnico deve prima installare C1, conservare il firmware originale e verificare l'arresto sicuro. Usa l'ingresso USB 5 V previsto dal kit e un alimentatore idoneo da 5 V/1 A. All'accensione il LED deve rimanere spento. In C1 il tecnico attiva la rete Wi-Fi isolata dalla console USB (`enable`); collega lo smartphone alla rete indicata, mantieni la connessione anche senza Internet, apri [http://192.168.4.1](http://192.168.4.1) e inserisci il codice separato mostrato in console. Non condividerlo. Questa è una procedura da prototipo, non l'esperienza quotidiana desiderata. [Installazione e prove](../../C1_HARDWARE.md).
+## 3. Prima accensione
 
-Dopo la verifica dell'arresto, scegli nella pagina locale un ritmo già confortevole, autorizza la sessione e premi Start. Registrare è facoltativo e richiede consenso separato. Non rallentare solo per raggiungere un numero. [P1, P3, S2–S3]
+**Hai acquistato BreatheSense già configurato? (Opzione commerciale prevista.)** Quando sarà disponibile un dispositivo rilasciato e verificato, non dovrai installare software né chiamare un tecnico. Segui le istruzioni di collegamento incluse, collega l'alimentazione USB, mettiti comodo e avvia volontariamente la sessione. La modalità di prima configurazione commerciale non è ancora definita o implementata: C1 non è un prodotto pronto alla vendita.
+
+**Hai acquistato autonomamente il kit Seeed?** Puoi costruire BreatheSense in autonomia grazie al progetto pubblico. Verifica il kit (114993387), prepara un computer e un cavo USB dati, scarica il pacchetto firmware corrispondente, salva il software originale, installa le quattro immagini verificate e completa i controlli di arresto al banco prima di una sessione con una persona. Segui la [guida di configurazione fai da te](../../hardware/DIY_SETUP.md); comandi completi e ripristino nel [manuale tecnico](../../C1_HARDWARE.md). Non è obbligatorio un tecnico; se non riesci a completare i controlli in sicurezza, usa il simulatore.
+
+**Per usare C1 oggi:** collega un alimentatore idoneo da 5 V/1 A all'ingresso USB previsto: il LED parte spento. A ogni accensione in cui serve l'accesso, usa la console USB a 115200 baud, digita `enable`, collegati alla rete Wi-Fi indicata, apri [http://192.168.4.1](http://192.168.4.1) e inserisci il codice separato. Mantieni private le credenziali. La console è un limite del prototipo, non dell'esperienza commerciale prevista. Dopo la verifica dell'arresto, scegli un ritmo confortevole, autorizza e premi Start. La registrazione richiede consenso separato. [P1, P3, S2–S3]
 
 ## 4. Segui la luce solo se ti è confortevole
 
@@ -45,14 +54,14 @@ Respiri/min = cicli completi; bpm cardiaci = battiti/min. Radar e wearable sono 
 | Wearable assente | Verifica HRS e associazione autorizzata; puoi continuare senza. |
 | Disagio o capogiri | Interrompi, respira normalmente; per sintomi nuovi o gravi cerca assistenza medica appropriata. |
 
-Premi Stop nella pagina, usa `stop` nella console USB o scollega l'alimentazione. Nessuna ripresa automatica dopo reset. Grave mancanza d'aria, dolore toracico o svenimento nuovi richiedono valutazione medica urgente: non affidarti al dispositivo. [M1–M2, S1–S3, P1–P4]
+Premi Stop nella pagina, usa `stop` nella console USB o scollega l'alimentazione. Nessuna ripresa automatica dopo reset. Grave mancanza d'aria, dolore toracico o svenimento nuovi richiedono valutazione medica urgente: non affidarti al dispositivo. [M1–M3, S1–S3, P1–P4]
 
 ## 7. Report e simulazione senza hardware
 
 Se hai autorizzato la registrazione, consulta il report dopo la sessione distinguendo le sorgenti. Esporta o elimina i dati locali; i file esportati vanno cancellati separatamente. Non caricare dati fisiologici reali su GitHub o nel simulatore pubblico.
 
-[Apri il Virtual Lab](https://solimena.github.io/breathe-sense/): scegli uno scenario in Replay e premi Run scenario. Usa solo dati sintetici, non misura il tuo corpo. [Guida simulatore](../../simulation/VIRTUAL_LAB_GUIDE.md). [P1, P4]
+[Apri il Virtual Lab](https://solimena.github.io/breathe-sense/): scegli Signal loss e premi Run example. Usa solo dati sintetici, non misura il tuo corpo. [Guida simulatore](../../simulation/VIRTUAL_LAB_GUIDE.md). [P1, P4]
 
 ## Perché queste istruzioni?
 
-[Fonti e motivazioni M1–M2, S1–S3, P1–P4](../USAGE_RATIONALE.md). [Posizionamento e indicazioni contrastanti del produttore](../../hardware/PLACEMENT_GUIDE.md).
+[Fonti e motivazioni M1–M3, S1–S3, P1–P4](../USAGE_RATIONALE.md). [Posizionamento e indicazioni contrastanti del produttore](../../hardware/PLACEMENT_GUIDE.md).
