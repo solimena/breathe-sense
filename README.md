@@ -51,6 +51,35 @@ The participant chooses to start. The light provides a gentle rhythm. When valid
 
 [Illustrated quick start](docs/product/QUICK_START.md) · [Actual hardware and photos](docs/hardware/HARDWARE_PHOTOS.md) · [Visual architecture](docs/architecture/VISUAL_ARCHITECTURE.md)
 
+### Product direction: power on, breathe naturally, unplug to stop
+
+The intended preconfigured device has no user buttons, screen or mandatory phone. Deliberately connecting USB power should initiate a voluntary session, with a gentle green light and no technical setup. Measurement acquisition starts immediately; actual pacing must respect validated signal quality, supported rates and participant comfort. The participant is free to ignore the light or unplug at any time. This is a proposed product experience, **not the current C1 firmware behavior**: C1 boots dark and requires explicit session authorization. Safe power-return behavior and physical validation remain prerequisites.
+
+```mermaid
+flowchart TD
+ A["Deliberate USB connection"] --> B["Initialize and observe"]
+ B --> C{"Reliable, supported respiratory signal?"}
+ C -->|No| D["Observe; do not impose an unvalidated pace"]
+ C -->|Yes| E{"Stable spontaneous rhythm?"}
+ E -->|Yes| F["Respect rhythm: no further slowing"]
+ E -->|Change or uncertainty| G["Consider authorized, validated gentle guidance"]
+ G --> H["Hold or return to autonomy"]
+ F --> H
+ D --> B
+ S["Unplug, stop, deadline or fatal fault: dark"] -.-> B
+ S -.-> F
+ S -.-> G
+ S -.-> H
+```
+
+A stable respiratory rate is not a diagnosis of relaxation. If a person naturally breathes at 4/min, do not force a different rate or target 2/min. The current synthetic model can represent 4/min but its estimator cannot yet validate it; physical guidance at that rate is not approved. Report the limitation, not a fabricated calm state.
+
+### Why a gentle green light?
+
+A systematic review by [Jonauskaite and Mohr (2025)](https://doi.org/10.3758/s13423-024-02615-z), covering 132 publications and 42,266 participants, found that green, blue-green, blue and white are often associated with positive, lower-arousal emotions. [Wilms and Oberfeld (2018)](https://doi.org/10.1007/s00426-017-0880-8), in an LED-display experiment with 62 participants, found that hue, brightness and saturation jointly influence arousal. These findings support investigating a soft green cue, not a clinically proven calming color or a universally optimal RGB value.
+
+The proposed visual reference is **`#8FD9AA` (sRGB 143, 217, 170)**. Use a constant hue with smooth intensity changes, ambient-light compensation and a physically validated comfort cap. This is a design choice; sRGB values are not calibrated LED drive values. No color encodes anxiety, calm or medical safety. See the [product proposal and evidence](docs/product/POWER_ON_GREEN_GUIDANCE.md). The existing hardware gate and diagnostic color behavior remain binding until reviewed and implemented.
+
 ## Science and transparent evaluation
 
 **What the literature supports, what remains uncertain, and what we still need to demonstrate.**
