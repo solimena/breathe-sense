@@ -32,6 +32,13 @@ try {
   const page = await open(origin);
   await page.locator('#start-form button[type=submit]').click();
   assert.match(await page.locator('#message').textContent(), /Authorize/);
+  await page.locator('#consent').check();
+  await page.locator('#target').evaluate(el => { el.value = '5'; });
+  await page.locator('#start-form button[type=submit]').click();
+  assert.match(await page.locator('#message').textContent(), /endpoint/);
+  assert.ok(await page.locator('#advanced').evaluate(el => el.open));
+  await page.locator('#target').fill('12');
+  await page.locator('#advanced summary').click();
   for (const [index, [id, , frames]] of scenarios.entries()) {
     await run(page, index);
     const first = Array.from({ length: frames }, (_, i) => i).find(i => scenarioFrame(index, i)[9] & 1);

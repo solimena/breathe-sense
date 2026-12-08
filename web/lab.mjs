@@ -345,7 +345,12 @@ $('start-form').addEventListener('invalid', event => {
     'Check the starting pace and endpoint (6–30 breaths/min).';
   refresh();
 }, true);
-$('target').addEventListener('invalid', () => { $('advanced').open = true; });
+$('target').addEventListener('invalid', () => {
+  $('advanced').open = true;
+  lifecycle = 'Rejected';
+  $('message').textContent = 'Check the test endpoint (6–30 breaths/min).';
+  refresh();
+});
 $('pace').oninput = () => { $('preset').value = 'custom'; updateTiming(); };
 $('preset').onchange = () => {
   if ($('preset').value !== 'custom') {
