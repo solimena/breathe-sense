@@ -1,6 +1,6 @@
 # Third-party notices and distribution review
 
-This is a versioned preliminary dependency and attribution register, not a completed SBOM or legal clearance. The root [LICENSE](LICENSE) applies only to covered original BreatheSense material. The following upstream terms remain independent. The inventory reflects the inspected source configuration at commit cc9795ea92adad491bce167cf52cc5cfa3dd4868; revalidate against the actual output for every release.
+This is a versioned preliminary dependency and attribution register, not a completed SBOM or legal clearance. The root [LICENSE.md](LICENSE.md) applies only to covered original BreatheSense material. The following upstream terms remain independent. The inventory reflects the inspected source configuration at commit cc9795ea92adad491bce167cf52cc5cfa3dd4868; revalidate against the actual output for every release.
 
 ## Runtime / firmware and WebAssembly
 
