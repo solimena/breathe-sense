@@ -7,7 +7,18 @@ BreatheSense is an experimental cardiorespiratory biofeedback platform, not only
 ## E8 — Evidence for radar measurement
 Liebetruth M, Kehe K, Steinritz D, Sammito S (2024). *Systematic Literature Review Regarding Heart Rate and Respiratory Rate Measurement by Means of Radar Technology*. Sensors 24(3), 1003. [DOI](https://doi.org/10.3390/s24031003) · [Full text, §3 and Figure 3](https://www.mdpi.com/1424-8220/24/3/1003).
 
-![Redrawn percentages of studies within reported maximum deviation thresholds for HR and respiration](../assets/radar-evidence.svg)
+```mermaid
+xychart-beta
+ title "Proportion of studies by maximum deviation threshold"
+ x-axis ["HR <5%","HR <10%","Resp <5%","Resp <10%"]
+ y-axis "Studies (%)" 0 --> 100
+ bar [48,87,37,85]
+```
+
+| Metric | Studies reporting deviation | Below 5% | Below 10% |
+|---|---:|---:|---:|
+| HR | 39 | 48% | 87% |
+| Respiratory rate | 27 | 37% | 85% |
 
 131 articles included qualitatively; 114 contained experimental work. Among the 39 studies reporting percentage HR deviation, 48% and 87% reported maximum deviations below 5% and 10%, respectively. For respiratory rate (27 studies), the corresponding proportions were 37% and 85%. These are proportions of heterogeneous studies, NOT measurement accuracy percentages for a device, participants, or all radar observations. The review identifies movement and interference as unresolved challenges and limited comparability. Original Figure 3 is available in the article. Redraw uses its reported rounded values; CC BY 4.0; credit to original authors. No extrapolation to the MR60BHA2.
 

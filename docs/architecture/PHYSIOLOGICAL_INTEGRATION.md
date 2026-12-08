@@ -4,7 +4,26 @@
 
 BreatheSense should be an open, vendor-neutral cardiorespiratory research platform: one contactless device is sufficient for the baseline experience, optional external sources enrich evidence and can improve measurement agreement/coverage if independently validated. The long-term aim is to approach more rigorous physiological measurement, not to claim medical-grade accuracy, diagnosis or treatment. This architecture is an extension design, not a claim that all adapters exist. The current [BLE specification](BLE_SPEC.md), [data contract](../telemetry/DATA_MODEL.md) and [controller](../algorithms/ALGORITHM_SPEC.md) remain authoritative for C1. Heart rate and HRV remain observational in V1.
 
-![Multisensor integration architecture with embedded and companion paths](../assets/physiological-integration.svg)
+```mermaid
+flowchart TD
+ R["MR60BHA2: motion, breath and HR"] --> U["Embedded UART adapter"]
+ H["Compatible wearable: standard HRS"] --> B["Embedded BLE HRS adapter"]
+ W["Watch via iPhone HRS bridge, if compatible"] --> B
+ E["Saved Watch ECG / HealthKit"] -.-> G["Optional local companion / gateway"]
+ P["Polar H10 SDK / ECG"] -.-> G
+ O["Other research sensors"] -.-> G
+ U --> N["Normalized observations: source, units, time, quality, gaps"]
+ B --> N
+ G -.-> N
+ G -.-> F["Local waveform store"]
+ N -->|Validated respiratory inputs only| C["Shared C++ controller: consent, safety, light"]
+ N --> L["Local reports: separate HR, coverage and agreement"]
+ F -.-> L
+ classDef core fill:#dceee9,stroke:#478674,color:#21493f
+ classDef future fill:#e8eff7,stroke:#7389a5,color:#243f58,stroke-dasharray:5 4
+ class C,N core
+ class E,P,O,G,F future
+```
 
 ## Architectural boundary
 
@@ -68,3 +87,5 @@ ESP32-C6 keeps time-critical acquisition, safety, LED and the shared C++ control
 ## Privacy, acceptance and future delivery
 
 All extensions opt-in, local-first, source-specific authorization, separate recording permission, deletion and export; minimize identifiers, encrypted transport where feasible, protected local network, bounded buffers. No personal recordings or clinical claims in repository. Test capability discovery, unsupported fields, stale/late/out-of-order packets, clocks, unit conversion, same-subject association, source disagreement, connection loss, storage limits, unauthorized import, replay and deterministic reports. No effect on physical guidance until independent validity, safety and protocol review. See [cardiac evidence](../science/CARDIAC_EVIDENCE.md) and [extension roadmap](../roadmap/SENSOR_RESEARCH_ROADMAP.md).
+
+Solid paths represent C1 target capabilities; dashed paths are proposed extensions. Hardware compatibility remains to be verified. HR/HRV cannot drive guidance in V1.

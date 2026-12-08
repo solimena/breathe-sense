@@ -30,7 +30,22 @@ One kit: XIAO ESP32-C6, 60 GHz radar, RGB LED, ambient light sensor, optional BL
 
 ## How it is intended to work
 
-![System context](docs/assets/system-context.svg)
+```mermaid
+flowchart TD
+ U["Adult at rest: voluntary session"] -->|Chest motion| R["MR60BHA2 radar"]
+ H["Optional compatible HRS wearable"] -->|BLE| C
+ P["USB-C 5 V supply"] --> C
+ R -->|UART| C["XIAO ESP32-C6: acquisition, quality, safety and controller"]
+ L["BH1750: ambient light"] --> C
+ C -->|RGB| G["Light: fixed or validated adaptive guidance"]
+ C <-->|Authorized local Wi-Fi| B["Phone / PC: start, stop, live data, reports"]
+ C --> S["Bounded local session storage"]
+ T["STOP: global priority; no restart"] -.-> C
+ classDef core fill:#dceee9,stroke:#478674,color:#21493f
+ classDef safe fill:#fbe7e4,stroke:#b25450,color:#692a28
+ class C core
+ class T safe
+```
 
 The participant chooses to start. The light provides a gentle rhythm. When validated signal quality is temporarily lost, fixed guidance can continue in blue while the radar keeps searching; green returns only after verified synchronization. Stop always overrides guidance. Neither color represents anxiety or a medical state.
 
@@ -42,9 +57,30 @@ The participant chooses to start. The light provides a gentle rhythm. When valid
 
 Research motivates the project but does not establish its efficacy. We aim to measure signal coverage, synchronization, comfort and autonomy, with local session reports and reproducible simulation. Heart-rate changes alone do not establish benefit.
 
+[Variable exhalation timing: evidence and proposed research](docs/science/ADAPTIVE_EXHALATION_EVIDENCE.md) · [Proposed research controller](docs/algorithms/ADAPTIVE_EXHALATION_RESEARCH.md). Current device behavior is unchanged.
+
 ## Beyond respiration: an extensible physiological platform
 
-![Vendor-neutral physiological integration layer](docs/assets/physiological-integration.svg)
+```mermaid
+flowchart TD
+ R["MR60BHA2: motion, breath and HR"] --> U["Embedded UART adapter"]
+ H["Compatible wearable: standard HRS"] --> B["Embedded BLE HRS adapter"]
+ W["Watch via iPhone HRS bridge, if compatible"] --> B
+ E["Saved Watch ECG / HealthKit"] -.-> G["Optional local companion / gateway"]
+ P["Polar H10 SDK / ECG"] -.-> G
+ O["Other research sensors"] -.-> G
+ U --> N["Normalized observations: source, units, time, quality, gaps"]
+ B --> N
+ G -.-> N
+ G -.-> F["Local waveform store"]
+ N -->|Validated respiratory inputs only| C["Shared C++ controller: consent, safety, light"]
+ N --> L["Local reports: separate HR, coverage and agreement"]
+ F -.-> L
+ classDef core fill:#dceee9,stroke:#478674,color:#21493f
+ classDef future fill:#e8eff7,stroke:#7389a5,color:#243f58,stroke-dasharray:5 4
+ class C,N core
+ class E,P,O,G,F future
+```
 
 BreatheSense aims to study both respiratory and cardiovascular responses with the minimum contactless hardware, and to improve measurement fidelity through optional, independently validated sources. The existing V1 target uses radar HR and standard BLE heart-rate data (optional beat intervals). Future adapters may add ECG recordings from supported Apple Watches through HealthKit, ECG streams from Polar H10 via its SDK, and other documented physiological sensors through a local companion. Not all devices expose all metrics; raw ECG is not standard HRS. No medical-grade accuracy is claimed and HR/HRV do not control V1 pacing.
 
