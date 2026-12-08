@@ -13,3 +13,6 @@ Simulation candidate constants: target 12/min, initial fallback 12/min only if s
 ## Visual companion
 ![Guidance states and recovery](../assets/controller-states.svg)
 The diagram is informative; this specification governs the controller.
+
+## Proposed future timing research (informative only)
+[Adaptive exhalation research controller](ADAPTIVE_EXHALATION_RESEARCH.md) describes quality-gated changes from individual reference and consent-based smooth timing transitions, with explicit return/autonomy. Existing C1 static q, HR observational-only policy and safety gates remain binding. No automatic anxiety inference or new behavior authorized.

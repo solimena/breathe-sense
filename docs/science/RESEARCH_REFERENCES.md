@@ -65,3 +65,6 @@ Visual policy: link original figures at the publisher, use explicitly credited r
 **Measured software results.** Tests compute full cycles at fixed guide rates and validate the simulated clock, caps and rendering. These results quantify the fixture and UI only. See the [C1.1 verification record](../simulation/C1_1_VERIFICATION.md).
 
 **Unvalidated hypotheses.** This simulation cannot establish device visibility, accessible pacing in use, any benefit from individualized adaptation, or a relationship between a signal and anxiety. Comfort, depth, ventilation, context and individual variation matter.
+
+## Variable timing and physiological changes (R1–R10)
+[Adaptive exhalation evidence](ADAPTIVE_EXHALATION_EVIDENCE.md) distinguishes controlled timing comparisons, applied training protocols and product-owner experience. Bae et al. directly included balanced timing after longer exhalation; no study validates automatic switching based on our radar. See proposed ADR-004.

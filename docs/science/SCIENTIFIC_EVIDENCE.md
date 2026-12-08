@@ -4,3 +4,6 @@ Resting adult respiration often 12–20/min, HR often 60–100/min, not threshol
 
 ## Visual and bibliographic companion
 [Full research references, original figure links and credited redraw](RESEARCH_REFERENCES.md). No change to claim limits.
+
+## Proposed research extension
+[Variable exhalation evidence](ADAPTIVE_EXHALATION_EVIDENCE.md): physiological change is not anxiety detection; natural calm does not imply 1:1. Controlled timing comparisons and applied protocols motivate a voluntary switching hypothesis, not a validated dose or control trigger. [ADR-004](../adr/ADR-004_ADAPTIVE_EXHALATION_RESEARCH.md) is non-normative until approved.

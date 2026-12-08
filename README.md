@@ -42,6 +42,8 @@ The participant chooses to start. The light provides a gentle rhythm. When valid
 
 Research motivates the project but does not establish its efficacy. We aim to measure signal coverage, synchronization, comfort and autonomy, with local session reports and reproducible simulation. Heart-rate changes alone do not establish benefit.
 
+[Variable exhalation timing: evidence and proposed research](docs/science/ADAPTIVE_EXHALATION_EVIDENCE.md) · [Proposed research controller](docs/algorithms/ADAPTIVE_EXHALATION_RESEARCH.md). Current device behavior is unchanged.
+
 ## Beyond respiration: an extensible physiological platform
 
 ![Vendor-neutral physiological integration layer](docs/assets/physiological-integration.svg)
