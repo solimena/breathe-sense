@@ -27,3 +27,11 @@ H0 hardware identity, pinout, original firmware and recovery. G1 physiological m
 - [Research references and visual evidence](science/RESEARCH_REFERENCES.md)
 
 These guides explain the baseline; they do not change any normative requirement.
+
+## Cardiorespiratory extension documentation (informative)
+- [Cardiac evidence](science/CARDIAC_EVIDENCE.md)
+- [Physiological Integration Layer](architecture/PHYSIOLOGICAL_INTEGRATION.md)
+- [Sensor research roadmap](roadmap/SENSOR_RESEARCH_ROADMAP.md)
+- [Proposed ADR-003](adr/ADR-003_PHYSIOLOGICAL_PLATFORM.md)
+
+No change to the running C1 issue or release gates.

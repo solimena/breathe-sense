@@ -2,7 +2,7 @@
 
 **A small device. A gentle light. A question we can test.**
 
-BreatheSense is an experimental, contactless respiratory biofeedback project intended to explore accessible, voluntary breathing guidance for adults at rest. The goal is a low-cost, local-first platform that engineers and researchers can inspect, simulate and eventually help improve.
+BreatheSense is an experimental, contactless cardiorespiratory biofeedback project intended to explore accessible, voluntary breathing guidance for adults at rest. The goal is a low-cost, local-first platform that engineers and researchers can inspect, simulate and eventually help improve.
 
 > Research prototype only. Not validated for diagnosis, treatment, emergency detection or clinical use. Physical adaptive guidance is locked until validation and protocol approval.
 
@@ -27,6 +27,14 @@ The participant chooses to start. The light provides a gentle rhythm. When valid
 [Scientific references and figures](docs/science/RESEARCH_REFERENCES.md) · [Evidence limits](docs/science/SCIENTIFIC_EVIDENCE.md) · [Validation plan](docs/validation/VALIDATION_PLAN.md)
 
 Research motivates the project but does not establish its efficacy. We aim to measure signal coverage, synchronization, comfort and autonomy, with local session reports and reproducible simulation. Heart-rate changes alone do not establish benefit.
+
+## Beyond respiration: an extensible physiological platform
+
+![Vendor-neutral physiological integration layer](docs/assets/physiological-integration.svg)
+
+BreatheSense aims to study both respiratory and cardiovascular responses with the minimum contactless hardware, and to improve measurement fidelity through optional, independently validated sources. The existing V1 target uses radar HR and standard BLE heart-rate data (optional beat intervals). Future adapters may add ECG recordings from supported Apple Watches through HealthKit, ECG streams from Polar H10 via its SDK, and other documented physiological sensors through a local companion. Not all devices expose all metrics; raw ECG is not standard HRS. No medical-grade accuracy is claimed and HR/HRV do not control V1 pacing.
+
+[Cardiac scientific evidence](docs/science/CARDIAC_EVIDENCE.md) · [Physiological integration layer](docs/architecture/PHYSIOLOGICAL_INTEGRATION.md) · [Sensor research roadmap](docs/roadmap/SENSOR_RESEARCH_ROADMAP.md)
 
 ## Engineering and contributions
 

@@ -46,3 +46,6 @@ Yilmaz Balban et al. (2023). *Brief structured respiration practices enhance moo
 - No diagnosis, emergency detection, treatment or clinical benefit claim from software or before/after trends alone.
 
 Visual policy: link original figures at the publisher, use explicitly credited redraws only when the underlying numbers and rights are clear, label synthetic examples, never invent clinical data. See [asset provenance](../assets/README.md).
+
+## Cardiac measurement and external physiological sources (E8–E11)
+[Cardiac sensing and cardiorespiratory research](CARDIAC_EVIDENCE.md) adds radar validation literature, a credited quantitative redraw, HRV measurement standards, ECG comparator literature and official Apple/Polar API references.
