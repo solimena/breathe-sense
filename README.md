@@ -6,6 +6,14 @@ BreatheSense is an experimental, contactless cardiorespiratory biofeedback proje
 
 > Research prototype only. Not validated for diagnosis, treatment, emergency detection or clinical use. Physical adaptive guidance is locked until validation and protocol approval.
 
+## Try the Virtual Lab — no installation
+
+[**Launch BreatheSense Virtual Lab**](https://solimena.github.io/breathe-sense/)
+
+The public browser simulator runs the shared C++ engine in WebAssembly on desktop and mobile. No kit, account, app or download is required. It uses synthetic data only. Select a scenario under **Replay**, then press **Run scenario**, or authorize a simulated session and press **Start**. See the [step-by-step usage guide](docs/simulation/VIRTUAL_LAB_GUIDE.md) for fallback, recovery and reports.
+
+The link becomes active after the first successful [Pages deployment](https://github.com/solimena/breathe-sense/actions/workflows/pages.yml). A 404 before deployment does not indicate a simulator failure. Never import real participant data into the public demo.
+
 ## The actual hardware
 
 ![Seeed Studio MR60BHA2 black enclosure, SKU 114993387](https://files.seeedstudio.com/wiki/mmwave-for-xiao/mr60/mr60bha2.jpg)
@@ -46,7 +54,7 @@ BreatheSense aims to study both respiratory and cardiovascular responses with th
 
 Status: C1 prototype implemented. Hardware and benefit gates remain open. No personal physiological data belongs in this repository. Public repository; project license decision pending, no open-source license granted yet.
 
-## Virtual Lab
+## Developer: build the Virtual Lab locally
 
 Install CMake, Node.js and the [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html) at version **4.0.23**. Activate the SDK in your shell.
 
@@ -55,7 +63,7 @@ tools/build-web.sh
 python -m http.server 3000 --bind 127.0.0.1 --directory build/preview
 ```
 
-Open `http://127.0.0.1:3000/`. The Lab uses the same C++17 sensing and controller implementation as native tests and the embedded build. Try 1×, 10× or single step, or load S01–S18 from Replay. Record explicitly to obtain a session report, or export an input trace to replay it. The preview accepts synthetic data. Static hosts can serve the contents of `build/preview/` at any base path, with `.wasm` served as `application/wasm`. For GitHub Pages, select GitHub Actions as the Pages source and deploy this generated directory with the Pages artifact actions after owner approval of the repository deployment.
+Open `http://127.0.0.1:3000/`. The Lab uses the same C++17 sensing and controller implementation as native tests and the embedded build. Try 1×, 10× or single step, or load S01–S18 from Replay. Record explicitly to obtain a session report, or export an input trace to replay it. The preview accepts synthetic data. Static hosts can serve the contents of `build/preview/` at any base path, with `.wasm` served as `application/wasm`. For GitHub Pages deployment, see the [maintainer guide](docs/simulation/VIRTUAL_LAB_GUIDE.md#maintainers-one-time-setup-and-deployment).
 
 ## Firmware and verification
 

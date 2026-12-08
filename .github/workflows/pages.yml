@@ -1,0 +1,66 @@
+name: Deploy Virtual Lab
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: virtual-lab-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Install pinned compiler tools
+        run: |
+          python -m pip install cmake==3.31.6
+          git clone --branch 4.0.23 --depth 1 https://github.com/emscripten-core/emsdk.git /tmp/breathe-emsdk
+          /tmp/breathe-emsdk/emsdk install 4.0.23
+          /tmp/breathe-emsdk/emsdk activate 4.0.23
+      - name: Build and verify synthetic preview
+        run: |
+          cmake -S . -B build/native -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/native -j 4
+          ctest --test-dir build/native --output-on-failure
+          source /tmp/breathe-emsdk/emsdk_env.sh
+          tools/build-web.sh
+          node tests/parity.mjs
+          node tests/report.mjs
+          test -s build/preview/index.html
+          test -s build/preview/breathe-lab.wasm
+          test -f build/preview/.nojekyll
+          test ! -e build/preview/device.html
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+      - name: Upload synthetic site only
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: build/preview
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish Virtual Lab
+        id: deployment
+        uses: actions/deploy-pages@v4
