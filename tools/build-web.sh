@@ -10,4 +10,7 @@ cmake --build build/wasm -j 4
 cp web/{style.css,report.mjs,app.mjs,lab.mjs,lab-view.mjs,lab.css,scenarios.mjs} build/preview/
 cp web/lab.html build/preview/index.html
 cp build/wasm/breathe-lab.{mjs,wasm} build/preview/
+cp LICENSE NOTICE LICENSING.md THIRD_PARTY_NOTICES.md build/preview/
+mkdir -p build/preview/licenses
+cp -R licenses/third-party build/preview/licenses/
 touch build/preview/.nojekyll

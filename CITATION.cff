@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use BreatheSense in your research, please cite the project and the exact commit or release used."
+title: "BreatheSense"
+type: software
+authors:
+  - family-names: "solimena"
+    alias: "GitHub project owner and initiator"
+repository-code: "https://github.com/solimena/breathe-sense"
+url: "https://solimena.github.io/breathe-sense/"
+license: "PolyForm-Noncommercial-1.0.0"
+abstract: "Experimental contactless cardiorespiratory biofeedback research platform with a shared C++ controller, ESP32 firmware and synthetic WebAssembly Virtual Lab. Not a validated medical device."
+keywords:
+  - respiratory biofeedback
+  - contactless radar
+  - reproducible research
+  - embedded systems
+  - WebAssembly
