@@ -86,6 +86,10 @@ BreatheSense aims to study both respiratory and cardiovascular responses with th
 
 [Cardiac scientific evidence](docs/science/CARDIAC_EVIDENCE.md) · [Physiological integration layer](docs/architecture/PHYSIOLOGICAL_INTEGRATION.md) · [Sensor research roadmap](docs/roadmap/SENSOR_RESEARCH_ROADMAP.md)
 
+## Licensing and scientific collaboration
+
+BreatheSense welcomes personal DIY, eligible research, educational use and noncommercial improvements under its [license](LICENSE). Commercial uses outside the license require separate permission. Researchers can cite the exact release or commit using [CITATION.cff](CITATION.cff). Contributions intended for inclusion require the adopted [CLA](CLA.md), including institutional rights-holder approval where applicable. See [contributing](CONTRIBUTING.md) and [licensing details](LICENSING.md). The license is not clinical or product approval.
+
 ## Engineering and contributions
 
 - [Engineering Bible v2.0](docs/ENGINEERING_BIBLE.md) — normative specifications and release gates.
@@ -94,7 +98,7 @@ BreatheSense aims to study both respiratory and cardiovascular responses with th
 - [Contributing](CONTRIBUTING.md) and [agent contract](AGENTS.md).
 - [C1 implementation issue](https://github.com/solimena/breathe-sense/issues/2).
 
-Status: C1 prototype implemented. Hardware and benefit gates remain open. No personal physiological data belongs in this repository. Public repository; project license decision pending, no open-source license granted yet.
+Status: C1 prototype implemented. Hardware and benefit gates remain open. No personal physiological data belongs in this repository. Public, source-available project. The owner adopts the [PolyForm Noncommercial 1.0.0 license](LICENSE) through the approved licensing PR; see [licensing and commercial permissions](LICENSING.md), [contributor agreement](CLA.md), [third-party notices](THIRD_PARTY_NOTICES.md) and [citation metadata](CITATION.cff). No claim of OSI-approved open source.
 
 ## Developer: build the Virtual Lab locally
 
