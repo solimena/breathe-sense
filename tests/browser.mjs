@@ -59,8 +59,8 @@ try {
   await mobile.locator('#stop').click();
   assert.equal(await mobile.locator('#light-halo').evaluate(el => el.style.background), 'none');
   await mobile.locator('#results summary').click();
-  await mobile.getByRole('button', { name: 'Print / PDF' }).waitFor();
-  assert.ok(await mobile.getByRole('button', { name: 'Print / PDF' }).isEnabled());
+  await mobile.waitForFunction(() =>
+    document.getElementById('report-body').textContent.includes(' · Stop'));
   await mobile.evaluate(() => { window.print = () => { window.printed = true; }; });
   await mobile.getByRole('button', { name: 'Print / PDF' }).click();
   assert.ok(await mobile.evaluate(() => window.printed));
