@@ -55,6 +55,11 @@ try {
   const enhanced = await mobile.locator('#light').evaluate(el => el.style.backgroundColor);
   await mobile.locator('#led-mode').selectOption('raw');
   assert.notEqual(await mobile.locator('#light').evaluate(el => el.style.backgroundColor), enhanced);
+    await mobile.waitForFunction(() =>
+    /ambient cap/.test(
+      document.getElementById('led-diagnostics').textContent
+    )
+  );
   assert.match(await mobile.locator('#led-diagnostics').textContent(), /ambient cap/);
   await mobile.locator('#stop').click();
   assert.equal(await mobile.locator('#light-halo').evaluate(el => el.style.background), 'none');
