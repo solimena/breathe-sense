@@ -1,6 +1,6 @@
 # Contributing to BreatheSense
 
-Our aim is to investigate accessible, low-cost, voluntary contactless breathing guidance, and share reproducible engineering work with researchers and contributors. BreatheSense is source available under the adopted [PolyForm Noncommercial License 1.0.0](LICENSE), subject to the scope and adoption conditions in [LICENSING.md]. Third-party terms remain independent. Check rights before submitting code or assets.
+Our aim is to investigate accessible, low-cost, voluntary contactless breathing guidance, and share reproducible engineering work with researchers and contributors. BreatheSense is source available under the adopted [PolyForm Noncommercial License 1.0.0](LICENSE.md), subject to the scope and adoption conditions in [LICENSING.md]. Third-party terms remain independent. Check rights before submitting code or assets.
 
 ## Where help is useful
 - Embedded and radar engineers: inspect hardware revisions, improve signal quality, document timing and reproducibility.
