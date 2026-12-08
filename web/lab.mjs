@@ -1,13 +1,14 @@
 import createEngine from './breathe-lab.mjs';
 import { $, download, node, reportPanel } from './app.mjs';
 import { qualities, reasons, show } from './report.mjs';
-import { scenarios, scenarioFrame, scenarioHelp } from './scenarios.mjs';
+import { LabObservation } from './lab-observation.mjs';
+import { scenarios, scenarioFrame, scenarioHelp, scriptedState } from './scenarios.mjs';
 import { advanceClock, cycleTiming, drawSignal, lightFrame, stepMs } from './lab-view.mjs';
 
 const states = ['Idle', 'Baseline', 'Fixed pace', 'Finding rhythm', 'Adjusting pace', 'Holding pace',
   'Fixed pace during signal loss', 'Checking recovered signal', 'Observation'];
 const settings = [
-  ['rate', 'Spontaneous rate', 'number', 5, 35, 1, 14, '5–35 breaths/min. The simulated person’s own rhythm.'],
+  ['rate', 'Spontaneous rate', 'number', 4, 35, .5, 14, '4–35 breaths/min. The simulated person’s own rhythm.'],
   ['heart', 'Heart rate', 'number', 20, 250, 1, 75, '20–250 bpm. A simulated heart rate independent of the guide.'],
   ['lag', 'Following delay', 'number', .2, 60, .1, 8, '0.2–60 seconds. How gradually the simulated person follows a change.'],
   ['motion', 'Movement', 'range', 0, 1, .01, 0, '0–1 relative amount. Adds movement interference to the signal.'],
@@ -62,22 +63,29 @@ $('results').addEventListener('toggle', () => {
   if ($('results').open && pendingReport) showReport(pendingReport);
 });
 const options = scenarios.map(([id], i) => new Option(scenarioHelp[i][0] + ' · ' + id, i));
-$('scenario').replaceChildren(...options);
-$('scenario').value = '16';
+for (const [label, entries] of [['Experiential examples', options.slice(18)], ['Regression examples', options.slice(0, 18)]]) {
+  const group = node('optgroup');
+  group.label = label;
+  group.append(...entries);
+  $('scenario').append(group);
+}
+$('scenario').value = '18';
 function describeScenario() {
   $('scenario-description').textContent = scenarioHelp[+$('scenario').value][1];
 }
 $('scenario').onchange = describeScenario;
 describeScenario();
 
-const limit = 24000, reportFields = 27, frameFields = 28;
+const limit = 24000, reportFields = 27, frameFields = 31;
 const engine = await createEngine().catch(error => {
   $('state').textContent = 'Engine could not load';
-  $('message').textContent = error.message;
+  $('message').textContent = 'Engine could not load. Reload to try again.';
+  $('run-state').textContent = 'Error';
   throw error;
 });
 const buffer = engine._lab_input() / 8;
 let seed, frame, action, trace, history, session, replay, scenario, current, previous, activeConfig, count;
+let terminated = false, lifecycle = 'Ready', firstStart, observation, events, lastEvent;
 let playing = true, recording = false, pending = 0, lastWall = performance.now(), lastChart = -Infinity;
 function setPlaying(next) {
   playing = next;
@@ -93,10 +101,17 @@ function reset(nextSeed = 713) {
   history = [];
   replay = scenario = session = current = previous = activeConfig = null;
   recording = false;
+  terminated = false;
+  lifecycle = 'Ready';
+  firstStart = null;
+  observation = new LabObservation();
+  events = [];
+  lastEvent = '';
+  $('events').replaceChildren();
   $('reason').textContent = '';
   $('experiment-mode').textContent = 'Interactive';
   $('message').textContent = '';
-  $('play').disabled = false;
+  $('play').disabled = $('step').disabled = false;
   $('play').textContent = playing ? 'Pause' : 'Resume';
   lastWall = performance.now();
   pending = 0;
@@ -116,6 +131,7 @@ function input() {
   ]);
 }
 function tick() {
+  if (terminated) return;
   const replayEnded = (replay && frame >= replay.frames.length) ||
     (scenario !== null && frame >= scenarios[scenario][2]);
   const traceFull = trace.length >= limit;
@@ -127,6 +143,7 @@ function tick() {
     $('play').disabled = true;
     $('play').textContent = replayEnded ? 'Replay ended' : 'Trace full';
     if (!safetyCommand || !current?.[18]) {
+      lifecycle = 'Completed';
       $('message').textContent = replayEnded ? 'Replay finished.' :
         'Trace capacity reached. Export and reset to start another trace.';
       if (session?.rows.length)
@@ -147,8 +164,10 @@ function tick() {
   previous = current;
   current = Array.from(engine.HEAPF64.subarray(pointer, pointer + frameFields), n => Number.isFinite(n) ? n : null);
   history.push(current);
-  if (history.length > 501) history.shift();
+
   if (current[2] === 1) {
+    lifecycle = 'Running';
+    $('message').textContent = 'Start accepted by the engine.';
     activeConfig = { ratio: values[12], target: values[16] ? values[11] : null };
     if (recording) {
       session = { schema_version: 1, session_id: `synthetic-${seed}-${++count}`, build_id: 'c1',
@@ -160,6 +179,12 @@ function tick() {
   }
   if (session) {
     session.rows.push(current.slice(0, reportFields));
+    if (Number.isFinite(current[30])) {
+      const timing = [current[28], current[29], current[30]];
+      const last = session.timing_events?.at(-1);
+      if (!last || timing.some((value, i) => last[i + 1] !== value))
+        (session.timing_events ??= []).push([current[0], ...timing]);
+    }
     if (!current[18]) {
       showReport({ ...session, end_ms: current[0], termination_reason: current[2] });
       session = null;
@@ -168,7 +193,10 @@ function tick() {
   if (current[2]) {
     $('reason').textContent = reasons[current[2]];
     if (current[2] === 8 || current[2] === 9) $('message').textContent = 'Guidance stopped.';
-    if (current[2] === 15) $('message').textContent = 'Start refused. Check the test pace and endpoint.';
+    if (current[2] === 15) {
+      lifecycle = 'Rejected';
+      $('message').textContent = 'Start refused. Check the test pace and endpoint.';
+    }
   }
 }
 
@@ -180,7 +208,13 @@ function paintLight(interpolate = true) {
     'Light animation paused at 10×. Use 1× to see the breathing cycle.' :
     'Light animation is paused by your reduced-motion setting.');
   const { rgb, halo } = lightFrame(interpolate ? previous : null, muted ? null : current,
-    interpolate ? pending / stepMs : 1, $('led-mode').value === 'enhanced');
+    interpolate ? pending / stepMs : 1, $('led-mode').value !== 'raw');
+  if (muted && Number.isFinite(current?.[4])) {
+    if ($('led-mode').value === 'participant') [50, 76, 62].forEach((value, index) => { rgb[index] = value; });
+    else rgb.fill(70);
+  }
+  else if ($('led-mode').value === 'participant')
+    [158, 217, 180].forEach((value, index) => { rgb[index] = value * halo; });
   const color = rgb.map(Math.round).join(' ');
   $('light').style.backgroundColor = `rgb(${color})`;
   $('light-halo').style.background = halo > 0 ?
@@ -192,22 +226,49 @@ function put(id, value) {
 }
 function updateTiming() {
   const timing = cycleTiming(current?.[3] ?? $('pace').valueAsNumber,
-    current?.[18] ? activeConfig?.ratio ?? .5 : checked('long-exhale') ? .4 : .5);
+    current?.[18] ? current[28] ?? activeConfig?.ratio ?? .5 : checked('long-exhale') ? .4 : .5);
   put('cycle-time', timing ? `${show(timing.total, 2)} s · in ${show(timing.inhale, 2)} · out ${show(timing.exhale, 2)}` : '—');
 }
 function refresh() {
   if (document.hidden) return;
   const row = current ?? [];
   put('state', states[row[1] ?? 0]);
-  const inhaling = row[4] < 2 * Math.PI * (activeConfig?.ratio ?? .5);
+  const inhaling = row[4] < 2 * Math.PI * (row[28] ?? activeConfig?.ratio ?? .5);
   const phase = inhaling ? 'Inhale phase' : 'Exhale phase';
   put('phase-label', !Number.isFinite(row[4]) ? 'Light off' :
-    playing ? phase + (inhaling ? ' · light rising' : ' · light fading') : 'Paused · ' + phase.toLowerCase());
+    !playing ? 'Paused · ' + phase.toLowerCase() :
+    (+$('speed').value > 1 || reducedMotion.matches) ? phase + ' · static preview' : phase + (inhaling ? ' · light rising' : ' · light fading'));
   const notes = ['Choose an example or start a test.', 'The baseline light stays off.',
     'Blue · a steady rhythm.', 'Blue · looking for the breathing rhythm.', 'Green · synchronized guidance.',
     'Green · synchronized guidance.', 'Blue · holding the last accepted pace.',
     'Blue · checking that the rhythm is stable again.', 'The light is off during observation.'];
-  put('mode-help', notes[row[1] ?? 0]);
+  put('mode-help', scenario === 0 || scenario === 21 ? 'Observing synthetic breathing — light intentionally off.' :
+    notes[row[1] ?? 0].replace(/^(Blue|Green) · /, ''));
+  const duration = scenario !== null ? scenarios[scenario][2] * stepMs : replay ? replay.frames.length * stepMs : null;
+  const waiting = firstStart !== null && row[0] < firstStart ? firstStart - row[0] : 0;
+  put('run-state', [lifecycle, scenario !== null ? scenarios[scenario][0] + ' ' + scenarioHelp[scenario][0] : '',
+    duration ? show(100 * Math.min(row[0] / duration, 1), 0) + '% complete' : '',
+    waiting ? 'guide in ' + show(waiting / 1000, 0) + ' s' :
+      !Number.isFinite(row[6]) && !terminated ? (row[26] < 5 ? 'model below the estimate range' :
+        'acquiring readings · at least three complete cycles after initial crossing') : '']
+    .filter(Boolean).join(' · '));
+  put('model-rate', show(row[26]));
+  const subject = scriptedState(scenario, row[0]);
+  put('scripted-state', 'Scripted state: ' + subject);
+  const comparison = observation.update(history, [18,20].includes(scenario) && row[0] < 45000 ||
+    scenario === null && !replay && !!row[18] && row[19] === 0);
+  put('observation', `${comparison.state} · reference ${show(comparison.reference)} · recent ${show(comparison.rate)} breaths/min · coverage ${show(100 * comparison.coverage, 0)}% · cycle variability (MAD) ${show(comparison.intervalMad, 2)} s`);
+  const timing = cycleTiming(row[3], row[28] ?? .5);
+  const timingLabel = timing ? `Guide: inhale ${show(timing.inhale, 2)} s, exhale ${show(timing.exhale, 2)} s` : 'No active guide timing';
+  put('active-timing', timingLabel + (Number.isFinite(row[30]) ?
+    ` · requested inhale share ${show(row[29] * 100, 0)}%, accepted ${show(row[30] * 100, 0)}%` : ''));
+  const event = [subject, comparison.state, states[row[1] ?? 0], row[28]?.toFixed(2)].filter(Boolean).join(' · ');
+  if (lastEvent !== event && events.length < 250) {
+    lastEvent = event;
+    const stamp = [row[0] ?? 0, event];
+    events.push(stamp);
+    $('events').append(node('li', show(stamp[0] / 1000) + ' s · ' + event));
+  }
   put('elapsed', `${show((row[0] ?? 0) / 1000)} s`);
   put('measured', show(row[6]));
   put('guide', show(row[3]));
@@ -218,13 +279,18 @@ function refresh() {
   put('active-target', show(target));
   $('comfort').disabled = !Number.isFinite(row[3]);
   updateTiming();
-  drawSignal($('breathing-chart'), history, { series: [6, 3], min: 0, max: 40, target });
-  drawSignal($('heart-chart'), history, { series: [8, 9], min: 20, max: 260 });
+  const chartRows = checked('full-trend') ? history : history.slice(-501);
+  const chartOptions = { full: !!checked('full-trend'), markers: events };
+  const extent = chartOptions.full ? 'full synthetic run' : 'recent 50 synthetic seconds';
+  $('breathing-chart').setAttribute('aria-label', 'Breathing — measured vs guide, with model rate (breaths/min), ' + extent);
+  $('heart-chart').setAttribute('aria-label', 'Heart rate — radar vs wearable (bpm), ' + extent);
+  drawSignal($('breathing-chart'), chartRows, { ...chartOptions, series: [6, 3, 26], min: 0, max: 40, target });
+  drawSignal($('heart-chart'), chartRows, { ...chartOptions, series: [8, 9], min: 20, max: 260 });
   if ($('advanced').open) {
     put('led-diagnostics', `RGB ${row.slice(14, 17).join(', ') || '0, 0, 0'} · drive ${show(100 * (row[13] ?? 0))}% · ambient cap ${row[27] ? show(100 * row[27]) + '%' : '—'}`);
     put('diagnostic-summary', `Model’s actual breathing rate ${show(row[26])} breaths/min · phase ${qualities[row[20]] ?? 'Missing'} · wearable ${qualities[row[21]] ?? 'Missing'} · heart-rate difference ${Number.isFinite(row[8]) && Number.isFinite(row[9]) ? row[9] - row[8] + ' bpm' : '—'} · synchronization ${row[17] ? 'locked' : 'not locked'}.`);
-    drawSignal($('displacement-chart'), history, { series: [10, 11], includeZero: true });
-    drawSignal($('phase-chart'), history, { series: [7, 4], min: -3.2, max: 6.4 });
+    drawSignal($('displacement-chart'), history.slice(-501), { series: [10, 11], includeZero: true });
+    drawSignal($('phase-chart'), history.slice(-501), { series: [7, 4], min: -3.2, max: 6.4 });
   }
   lastChart = performance.now();
 }
@@ -243,23 +309,51 @@ function beginCapture() {
 }
 $('start-form').onsubmit = event => {
   event.preventDefault();
-  if (scenario !== null || replay) reset();
+  if (current?.[18] && !terminated && lifecycle !== 'Completed') {
+    $('message').textContent = 'A session is active. Stop before starting another.';
+    return;
+  }
+  if (scenario !== null || replay || terminated || trace.length >= limit) reset();
   beginCapture();
   setPlaying(true);
   command(3);
   $('consent').checked = false;
 };
-$('stop').onclick = () => { setPlaying(false); command(4); };
-$('discomfort').onclick = () => { setPlaying(false); command(8); };
+function stopRun(which) {
+  if (terminated) return;
+  const active = current?.[18];
+  setPlaying(false);
+  command(which);
+  terminated = true;
+  lifecycle = 'Stopped';
+  $('play').disabled = $('step').disabled = true;
+  $('consent').checked = $('record').checked = false;
+  $('message').textContent = active ? 'Guidance stopped.' : 'Run stopped. No session was active.';
+  refresh();
+}
+$('stop').onclick = () => stopRun(4);
+$('discomfort').onclick = () => stopRun(8);
 $('previous').onclick = () => command(64);
 $('comfort').onclick = () => command(16);
-$('play').onclick = () => { setPlaying(!playing); paintLight(false); refresh(); };
-$('step').onclick = () => { setPlaying(false); command(0); };
+$('play').onclick = () => { setPlaying(!playing); lifecycle = playing ? 'Running' : 'Paused'; paintLight(false); refresh(); };
+$('step').onclick = () => { setPlaying(false); lifecycle = 'Paused'; command(0); };
 $('speed').onchange = () => { setPlaying(playing); paintLight(false); };
 $('led-mode').onchange = () => paintLight(false);
 $('advanced').addEventListener('toggle', refresh);
 $('long-exhale').onchange = updateTiming;
-$('target').addEventListener('invalid', () => { $('advanced').open = true; });
+$('full-trend').onchange = refresh;
+$('start-form').addEventListener('invalid', event => {
+  lifecycle = 'Rejected';
+  $('message').textContent = event.target.id === 'consent' ? 'Authorize simulated guidance before starting.' :
+    'Check the starting pace and endpoint (6–30 breaths/min).';
+  refresh();
+}, true);
+$('target').addEventListener('invalid', () => {
+  $('advanced').open = true;
+  lifecycle = 'Rejected';
+  $('message').textContent = 'Check the test endpoint (6–30 breaths/min).';
+  refresh();
+});
 $('pace').oninput = () => { $('preset').value = 'custom'; updateTiming(); };
 $('preset').onchange = () => {
   if ($('preset').value !== 'custom') {
@@ -269,16 +363,26 @@ $('preset').onchange = () => {
   }
 };
 $('run-scenario').onclick = () => {
+  if (current?.[18] && !terminated && lifecycle !== 'Completed') {
+    $('message').textContent = 'A session is active. Stop before running another example.';
+    return;
+  }
+  if (session?.rows.length) showReport({ ...session, termination_reason: 'trace ended' });
   reset();
   beginCapture();
   $('consent').checked = false;
   scenario = +$('scenario').value;
+  lifecycle = 'Running';
+  const first = Array.from({ length: scenarios[scenario][2] }, (_, i) => i)
+    .find(i => scenarioFrame(scenario, i)[9] & 1);
+  firstStart = first == null ? null : (first + 1) * stepMs + (scenario === 18 ? 55000 : 0);
   $('experiment-mode').textContent = 'Example replay';
   $('message').textContent = scenarioHelp[scenario][1];
   setPlaying(true);
   command(0);
 };
 $('reset').onclick = () => {
+  if (session?.rows.length) stopRun(4);
   reset();
   $('consent').checked = false;
   command(0);
@@ -297,13 +401,15 @@ $('import-trace').onchange = async event => {
         !Array.isArray(draft.frames) || !draft.frames.length || draft.frames.length > limit ||
         !draft.frames.every(row => Array.isArray(row) && row.length === 17 &&
           row.every(v => Number.isFinite(v) && Math.abs(v) <= 600000) &&
-          row[0] >= 5 && row[0] <= 35 && row[1] >= 20 && row[1] <= 250 &&
+          row[0] >= 4 && row[0] <= 35 && row[1] >= 20 && row[1] <= 250 &&
           row[2] >= .2 && row[7] >= 0 && row[7] <= 127 && row[8] >= 0 && row[8] <= 2 &&
-          row[9] >= 0 && row[9] <= 127 && row.slice(13, 16).every(v => v >= 0)))
+          row[9] >= 0 && row[9] <= 1023 && row.slice(13, 16).every(v => v >= 0)))
       throw new Error('Unsupported synthetic trace');
+    if (current?.[18] && !terminated && lifecycle !== 'Completed') throw new Error('Stop the active session before importing.');
     reset(draft.seed);
     beginCapture();
     replay = draft;
+    lifecycle = 'Running';
     $('experiment-mode').textContent = 'Imported replay';
     $('message').textContent = 'Replaying imported synthetic trace.';
     setPlaying(true);

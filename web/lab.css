@@ -79,3 +79,11 @@ body[data-mode=synthetic]{background:var(--lab-bg);color:var(--lab-ink);font-fam
   .lab-main #results{display:block!important}
   #results>summary,#report>p:first-child{display:none!important}
 }
+.key.model::before{border-color:#d6adf2;border-top-style:dotted}
+#run-state{font-weight:650}
+#message{color:var(--lab-ink)}
+@media(max-width:760px){
+  .light-stage{min-height:86px}
+  .live-chart canvas{height:64px}
+  .light-panel #run-state{font-size:.73rem}
+}

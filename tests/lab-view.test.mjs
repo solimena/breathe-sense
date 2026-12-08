@@ -64,3 +64,24 @@ test('live charts break missing series independently and skip hidden work', () =
   canvas.getContext = () => { throw new Error('Hidden chart accessed'); };
   drawSignal(canvas, rows, { series: [1, 2], min: 20, max: 260 });
 });
+
+test('descriptive comparison needs a reference and gates lost measurements', async () => {
+  const { LabObservation } = await import('../web/lab-observation.mjs');
+  const observer = new LabObservation();
+  const window = (rate, time) => Array.from({length:250}, (_, i) =>
+    Object.assign([], {0: time - (249 - i)*100, 6: rate, 23: i % 40 === 0 ? 4 : null}));
+  assert.equal(observer.update(window(14,25000), false).state, 'Insufficient reference');
+  observer.update(window(14,25000), true);
+  assert.equal(observer.update(window(14,30000), false).state, 'Within individual reference');
+  observer.update(window(19,65000), false);
+  assert.equal(observer.update(window(19,70000), false).state, 'Sustained change');
+  observer.update(window(17,75000), false);
+  assert.equal(observer.update(window(17,80000), false).state, 'Returning toward reference');
+  assert.equal(observer.update(window(null,85000), false).state, 'Unreliable or missing readings');
+  const recovering = new LabObservation();
+  recovering.update(window(14,25000), true);
+  recovering.update(window(14,30000), false);
+  recovering.update(window(null,55000), false);
+  recovering.update(window(15.5,80000), false);
+  assert.equal(recovering.update(window(15.5,85000), false).state, 'Within individual reference');
+});

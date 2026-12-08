@@ -32,7 +32,7 @@ export function cycleTiming(pace, inhaleFraction) {
   return { total, inhale: total * inhaleFraction, exhale: total * (1 - inhaleFraction) };
 }
 
-export function drawSignal(canvas, rows, { series, min, max, target, includeZero = false }) {
+export function drawSignal(canvas, rows, { series, min, max, target, includeZero = false, full = false, markers = [] }) {
   if (!canvas.getClientRects().length || document.hidden) return;
   const width = canvas.clientWidth, height = canvas.clientHeight;
   if (!width || !height) return;
@@ -54,8 +54,8 @@ export function drawSignal(canvas, rows, { series, min, max, target, includeZero
   }
   const left = 29, right = width - 8, top = 8, bottom = height - 17;
   const end = rows.at(-1)?.[0] ?? 0;
-  const start = end - windowMs;
-  const x = t => left + (t - start) / windowMs * (right - left);
+  const start = full ? 0 : end - windowMs;
+  const x = t => left + (t - start) / Math.max(1, end - start) * (right - left);
   const y = v => bottom - (v - min) / (max - min) * (bottom - top);
   ctx.font = '10px system-ui';
   ctx.fillStyle = '#adbec7';
@@ -72,7 +72,7 @@ export function drawSignal(canvas, rows, { series, min, max, target, includeZero
     ctx.fillText(String(Math.round(value * 10) / 10), 0, yy);
   }
   ctx.textBaseline = 'alphabetic';
-  ctx.fillText('−50 s', left, height - 3);
+  ctx.fillText(full ? 'Start' : '−50 s', left, height - 3);
   ctx.textAlign = 'right';
   ctx.fillText('now', right, height - 3);
   ctx.textAlign = 'left';
@@ -88,10 +88,21 @@ export function drawSignal(canvas, rows, { series, min, max, target, includeZero
     ctx.lineTo(right, y(target));
     ctx.stroke();
   }
+  if (markers.length) {
+    ctx.strokeStyle = '#617982';
+    ctx.setLineDash([1, 5]);
+    ctx.beginPath();
+    for (const [time] of markers) {
+      if (time < start || time > end) continue;
+      ctx.moveTo(x(time), top);
+      ctx.lineTo(x(time), bottom);
+    }
+    ctx.stroke();
+  }
   for (const [i, column] of series.entries()) {
-    ctx.strokeStyle = i ? blue : green;
+    ctx.strokeStyle = [green, blue, '#d6adf2'][i];
     ctx.lineWidth = 1.7;
-    ctx.setLineDash(i ? [5, 3] : []);
+    ctx.setLineDash(i === 2 ? [2, 3] : i ? [5, 3] : []);
     ctx.beginPath();
     let last = null;
     for (const row of rows) {

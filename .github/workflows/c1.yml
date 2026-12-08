@@ -34,7 +34,7 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         if: steps.scope.outputs.build == 'true'
         with:
-          node-version: '22.16.0'
+          node-version: '24.23.0'
       - name: Install pinned toolchains
         if: steps.scope.outputs.build == 'true'
         run: |
@@ -90,3 +90,4 @@ jobs:
           device_pid=$!
           trap 'kill "$preview_pid" "$device_pid" 2>/dev/null || true' EXIT
           BROWSER_MODULE=/tmp/breathe-browser/node_modules/playwright/index.mjs node tests/browser.mjs
+          BROWSER_MODULE=/tmp/breathe-browser/node_modules/playwright/index.mjs node tests/browser-scenarios.mjs

@@ -1,6 +1,6 @@
 # Proposed adaptive exhalation research controller
 
-Status: proposal, not implemented. Requires separate review, simulation, reference-based validation and protocol approval before physical use. Existing C1.2 issue #11 retains static ratio choice; no HR-based pacing or automatic anxiety diagnosis.
+Status: implemented for deterministic synthetic replay only. Physical use requires separate review, reference-based validation and protocol approval. Existing C1.2 issue #11 retains static ratio choice; no HR-based pacing or automatic anxiety diagnosis.
 
 ## Inputs and uncertainty
 

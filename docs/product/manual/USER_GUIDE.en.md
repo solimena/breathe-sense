@@ -60,7 +60,7 @@ Use the dashboard Stop, USB console `stop` or disconnect USB power. Do not resum
 
 If recording was authorized, review the report after the session, keeping sensor sources separate. Export/delete local recordings if desired; exported files need separate deletion. No real physiological records should be uploaded to GitHub or the public simulator.
 
-[Open the Virtual Lab](https://solimena.github.io/breathe-sense/) in a browser: choose Signal loss and Run example. It uses synthetic data and does not connect to your body. [Simulator guide](../../simulation/VIRTUAL_LAB_GUIDE.md). [P1, P4]
+[Open the Virtual Lab](https://solimena.github.io/breathe-sense/) in a browser: choose Baseline to recovery and Run example. It uses synthetic data and does not connect to your body. [Simulator guide](../../simulation/VIRTUAL_LAB_GUIDE.md). [P1, P4]
 
 ## Why these instructions?
 

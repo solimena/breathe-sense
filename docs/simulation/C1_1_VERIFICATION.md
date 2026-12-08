@@ -51,7 +51,7 @@ For the [viewport captures](VIRTUAL_LAB_GUIDE.md#browser-screenshots), serve a b
 
 ## Maintained workflow stack
 
-The action runtime is Node 24. The application test runtime remains Node 22.16.0. The official release notes and immutable `action.yml` files were checked. The Pages composite includes an immutable transitive upload-artifact revision.
+The action runtime is Node 24. Both workflows pin the test runtime to Node 24.23.0 LTS. The official release notes and immutable `action.yml` files were checked. The Pages composite includes an immutable transitive upload-artifact revision.
 
 | Action | Official release | Pinned revision |
 |---|---|---|

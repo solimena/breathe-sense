@@ -39,7 +39,7 @@ try {
   assert.match(await mobile.locator('#heart-chart').getAttribute('aria-label'), /radar vs wearable/i);
   assert.match(await mobile.locator('#breathing-chart').getAttribute('aria-label'), /measured vs guide/i);
   assert.equal(await mobile.locator('#run-scenario').isVisible(), true);
-  assert.equal(await mobile.locator('#scenario option').count(), 18);
+  assert.equal(await mobile.locator('#scenario option').count(), 22);
   assert.equal(await mobile.locator('#wearable-heart').textContent(), '—');
   assert.match(await mobile.locator('#cycle-time').textContent(), /4\.29 s/);
   await mobile.locator('#consent').check();

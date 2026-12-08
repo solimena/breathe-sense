@@ -2,7 +2,7 @@
 #include "breathe.hpp"
 
 namespace bs {
-constexpr unsigned labFields = 28;
+constexpr unsigned labFields = 31;
 struct LabInput {
     double rate = 14, heart = 75, lag = 8, noise = .015, motion = 0, drift = .02;
     double lux = 40;
@@ -23,7 +23,7 @@ private:
     bool wasBle_ = false, first_ = true;
     HeartRateProvider hrs_;
     RespiratoryEstimator estimator_;
-    SessionController controller_{true};
+    SessionController controller_{true, true};
     Output output_;
     std::array<double, labFields> values_{};
 };

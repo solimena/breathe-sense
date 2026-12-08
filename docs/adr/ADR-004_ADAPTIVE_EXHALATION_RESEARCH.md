@@ -1,6 +1,6 @@
 # ADR-004 — Variable exhalation timing research
 
-Status: proposed, owner/research review required; not an implementation authorization. Current normative C1/C1.2 behavior is unchanged.
+Status: synthetic Virtual Lab research authorized by the owner in issue #11. Physical implementation remains a separate proposal subject to H0/G1 and protocol review.
 
 Context: the owner observes that longer exhalation may feel helpful during agitation and balanced timing may feel natural afterwards. Published experiments manipulate timing (Bae et al. includes a return to 1:1), and applied protocols such as iPREP use 2:3 with individual comfort. Evidence is mixed; there is no validated MR60BHA2 anxiety detector or demonstrated superiority of automatic ratio switching.
 

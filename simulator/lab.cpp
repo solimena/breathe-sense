@@ -19,7 +19,7 @@ const double* Lab::tick(const LabInput& ctl, const Config& config, uint32_t delt
         first_ = false;
     }
     const double target = ctl.follows && std::isfinite(output_.pace) ? output_.pace : ctl.rate;
-    rate_ = std::clamp(rate_ + (target - rate_) * -std::expm1(-dt / std::max(.2, ctl.lag)), 5.0, 35.0);
+    rate_ = std::clamp(rate_ + (target - rate_) * -std::expm1(-dt / std::max(.2, ctl.lag)), 4.0, 35.0);
     phase_ = wrap(phase_ + tau * rate_ * dt / 60);
     const double interference = ctl.multibody ? .65 * std::sin(seconds * 2.23) : 0;
     const double raw = (ctl.invert ? -1 : 1) * std::sin(phase_) + ctl.drift * seconds +
@@ -57,7 +57,8 @@ const double* Lab::tick(const LabInput& ctl, const Config& config, uint32_t delt
         double(output_.rgb[2]), double(output_.closedLoop), double(output_.active),
         double(output_.stage), double(estimate.phase.quality), double(hr.quality),
         hrs_.fresh(now_) && hrs_.measurement().count ? HrsMeasurement::rrMs(hrs_.measurement().rr[0]) : missing(),
-        estimate.cycleSeconds, double(output_.previousMode), output_.previousTarget, rate_, output_.brightnessCap
+        estimate.cycleSeconds, double(output_.previousMode), output_.previousTarget, rate_, output_.brightnessCap, output_.inhaleFraction,
+        output_.requestedTiming, output_.acceptedTiming
     };
     return values_.data();
 }
