@@ -60,7 +60,7 @@ Premi Stop nella pagina, usa `stop` nella console USB o scollega l'alimentazione
 
 Se hai autorizzato la registrazione, consulta il report dopo la sessione distinguendo le sorgenti. Esporta o elimina i dati locali; i file esportati vanno cancellati separatamente. Non caricare dati fisiologici reali su GitHub o nel simulatore pubblico.
 
-[Apri il Virtual Lab](https://solimena.github.io/breathe-sense/): scegli Signal loss e premi Run example. Usa solo dati sintetici, non misura il tuo corpo. [Guida simulatore](../../simulation/VIRTUAL_LAB_GUIDE.md). [P1, P4]
+[Apri il Virtual Lab](https://solimena.github.io/breathe-sense/): scegli Baseline to recovery e premi Run example. Usa solo dati sintetici, non misura il tuo corpo. [Guida simulatore](../../simulation/VIRTUAL_LAB_GUIDE.md). [P1, P4]
 
 ## Perché queste istruzioni?
 

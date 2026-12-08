@@ -113,6 +113,8 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
             return out;
         }
         config_ = cfg;
+        timingResearch_ = researchAllowed_ && cfg.adaptive && in.timingResearch;
+        timing_ = requestedTiming_ = lastTimingRequest_ = cfg.q;
         active_ = true;
         start_ = now;
         phase_ = color_ = 0;
@@ -174,6 +176,8 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
         }
     }
 
+    if (timingResearch_ && in.comfort && (in.timingRequest == .4 || in.timingRequest == .5))
+        lastTimingRequest_ = in.timingRequest;
     const double oldPhase = phase_;
     pace_ += std::clamp(goal_ - pace_, -dt * .25, dt * .25);
     const double advance = dt * pace_ * tau / 60;
@@ -210,12 +214,26 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
             dwell_ = now;
         }
         mode_ = Mode::Hold;
-        if (stable && boundary && comfort_ && now - dwell_ >= config_.dwell && goal_ > config_.target) {
+        if (timingResearch_ && stable && now - dwell_ >= config_.dwell && in.comfort &&
+            (in.timingRequest == .4 || in.timingRequest == .5)) {
+            requestedTiming_ = in.timingRequest;
+            out.reason = Reason::Comfort;
+        }
+        if (timingResearch_ && !stable) requestedTiming_ = timing_;
+        if (timingResearch_ && stable && boundary)
+            timing_ += std::clamp(requestedTiming_ - timing_, -.02, .02);
+        if (!timingResearch_ && stable && boundary && comfort_ && now - dwell_ >= config_.dwell && goal_ > config_.target) {
             goal_ = std::max({config_.min, config_.target, goal_ - config_.step});
             comfort_ = dwelling_ = false;
             mode_ = Mode::Adapt;
             out.reason = Reason::Step;
         }
+    }
+    if (timingResearch_ && !locked) requestedTiming_ = timing_;
+    out.inhaleFraction = timing_;
+    if (timingResearch_) {
+        out.requestedTiming = lastTimingRequest_;
+        out.acceptedTiming = requestedTiming_;
     }
     // Invalid phase immediately selects blue. Fade to green only after validated lock.
     color_ = locked ? std::min(1.0, color_ + dt / 2) : 0;
@@ -223,7 +241,7 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
     lux_ += (ambient - lux_) * -std::expm1(-dt / 8);
     const double cap = std::clamp(.07 + .027 * std::log1p(lux_), .07, .45);
     out.brightnessCap = cap;
-    out.brightness = cap * std::pow(envelope(phase_, config_.q), 2.2);
+    out.brightness = cap * std::pow(envelope(phase_, timing_), 2.2);
     constexpr int blue[] = {155, 191, 221};
     constexpr int green[] = {158, 217, 180};
     for (size_t channel = 0; channel < 3; ++channel) {

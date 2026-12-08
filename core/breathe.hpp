@@ -54,6 +54,8 @@ struct Config {
 };
 
 struct Input {
+    bool timingResearch = false;
+    double timingRequest = missing();
     Metric rate, phase;
     Presence presence = Presence::Unknown;
     uint32_t cycles = 0;
@@ -69,6 +71,7 @@ struct Output {
     double pace = missing(), phase = missing(), target = missing();
     double previousTarget = missing(), error = missing(), brightness = 0;
     double brightnessCap = 0;
+    double inhaleFraction = missing(), requestedTiming = missing(), acceptedTiming = missing();
     std::array<uint8_t, 3> rgb{};
     bool active = false, closedLoop = false;
     // Stage values match the data contract: before, during, after.
@@ -79,10 +82,13 @@ double envelope(double phase, double q);
 
 class SessionController {
 public:
-    explicit SessionController(bool adaptiveAllowed) : adaptiveAllowed_(adaptiveAllowed) {}
+    explicit SessionController(bool adaptiveAllowed, bool researchAllowed = false)
+        : adaptiveAllowed_(adaptiveAllowed), researchAllowed_(researchAllowed) {}
     Output step(const Input& input, const Config& config, uint64_t now);
 private:
-    const bool adaptiveAllowed_;
+    const bool adaptiveAllowed_, researchAllowed_;
+    bool timingResearch_ = false;
+    double timing_ = .5, requestedTiming_ = .5, lastTimingRequest_ = .5;
     Config config_;
     Mode mode_ = Mode::Idle;
     uint64_t last_ = 0, start_ = 0, absent_ = 0, valid_ = 0, invalid_ = 0, dwell_ = 0;

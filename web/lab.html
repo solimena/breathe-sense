@@ -27,7 +27,7 @@
       </div>
       <strong id="phase-label">Light off</strong>
       <p id="light-help">Brighter: breathe in. Dimmer: breathe out.</p>
-      <p id="mode-help">Choose an example or start an interactive session.</p>
+      <p id="run-state" role="status">Loading engine…</p><p id="message" role="status"></p><p id="mode-help">Choose an example or start an interactive session.</p>
       <p id="speed-notice" hidden>Light animation paused at 10×. Use 1× to see the breathing cycle.</p>
       <div class="row time-controls">
         <button id="play" aria-describedby="time-help">Pause</button>
@@ -40,7 +40,7 @@
       <article class="panel live-chart">
         <h2>Breathing <span>breaths/min</span></h2>
         <div class="chart-key" id="breath-key">
-          <span class="key first">Measured <strong id="measured">—</strong></span>
+          <span class="key model">Model <strong id="model-rate">—</strong></span><span class="key first">Measured <strong id="measured">—</strong></span>
           <span class="key second">Guide <strong id="guide">—</strong></span>
           <span class="key target" id="target-key" hidden>Test target <strong id="active-target">—</strong></span>
         </div>
@@ -58,6 +58,13 @@
       </article>
     </div>
   </section>
+  <section class="panel" aria-labelledby="research-title">
+    <h2 id="research-title">Synthetic research observations · not a medical assessment</h2>
+    <p id="scripted-state"></p><p id="observation"></p><p id="active-timing"></p>
+    <label><input id="full-trend" type="checkbox"> Show full-run trends</label>
+    <details><summary>Observation and timing events</summary><ol id="events"></ol></details>
+    <small>Only breathing estimates enter the 25-second comparison. Three complete cycles and 80% coverage are needed. The simulator uses five seconds of persistence, with a 2 breaths/min change threshold and a 1 breaths/min return band. Heart rate is context.</small>
+  </section>
   <section class="panel experiment">
     <div class="row between"><h2>Run your own test</h2><span id="experiment-mode">Interactive</span></div>
     <form id="start-form">
@@ -69,7 +76,7 @@
         </select><small id="preset-help">Preset rates are for testing the simulation.</small></label>
         <label>Starting guide (breaths/min) <input id="pace" type="number" min="6" max="30" step=".5" value="14" required>
           <small>6–30. Sets the light’s starting rhythm.</small></label>
-        <div class="cycle"><span>Cycle at guide pace</span><output id="cycle-time">—</output><small>Seconds for one complete breath, with no hold.</small></div>
+        <label><span><input id="long-exhale" type="checkbox"> Gentle longer exhale (2:3)</span><small>Unchecked uses equal inhale and exhale. Applies to the next run.</small></label><div class="cycle"><span>Cycle at guide pace</span><output id="cycle-time">—</output><small>Seconds for one complete breath, with no hold.</small></div>
       </div>
       <div class="checks run-checks">
         <label><input id="consent" type="checkbox" required> Authorize simulated guidance</label>
@@ -82,7 +89,7 @@
       </div>
       <p id="comfort-help">Confirmation allows a later change only if the test is synchronized and stable. Discomfort stops guidance. Reset clears the current run.</p>
     </form>
-    <p id="message" role="status"></p>
+
   </section>
 
   <details class="panel lab-details" id="results">
@@ -96,7 +103,7 @@
   <details class="panel lab-details" id="advanced">
     <summary>Advanced diagnostics</summary>
     <div class="fields">
-      <label>Light preview <select id="led-mode"><option value="enhanced">Enhanced preview</option><option value="raw">Raw RGB</option></select>
+      <label>Light preview <select id="led-mode"><option value="participant">Participant view · gentle green</option><option value="enhanced">Enhanced controller RGB</option><option value="raw">Raw RGB</option></select>
         <small>Enhanced shows the same signal relative to its current ambient limit. Raw applies the emitted numbers directly to the display color.</small></label>
       <div><strong>Simulated LED output</strong><output id="led-diagnostics">RGB 0, 0, 0 · drive 0%</output>
         <small>Drive is controller output. The ambient cap is its current upper limit, independent of the preview setting.</small></div>
@@ -109,7 +116,7 @@
       <div class="fields">
         <label>Test endpoint (breaths/min) <input id="target" form="start-form" type="number" min="6" max="30" step=".5" value="12" required><small>6–30. This is the endpoint used in adaptive tests.</small></label>
         <label><span><input id="adaptive" type="checkbox" checked> Adaptive test</span><small>Allows bounded changes after stable phase alignment and explicit confirmation.</small></label>
-        <label><span><input id="long-exhale" type="checkbox"> Longer exhale (2:3)</span><small>Inhale takes 40% of the cycle instead of 50%.</small></label>
+
         <label><span><input id="evaluation" type="checkbox"> Evaluation protocol</span><small>Runs 2 min baseline, 6 min guidance and 2 min observation in synthetic time.</small></label>
       </div>
     </fieldset>

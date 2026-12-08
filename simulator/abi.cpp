@@ -35,6 +35,9 @@ const double* lab_step(unsigned delta) {
     in.control.comfort = command & 16;
     in.control.fault = command & 32;
     in.control.previousPace = command & 64;
+    in.control.timingResearch = command & 128;
+    if ((command & 768) == 256) in.control.timingRequest = .4;
+    if ((command & 768) == 512) in.control.timingRequest = .5;
     cfg.pace = input[10];
     cfg.target = input[11];
     cfg.q = input[12];
