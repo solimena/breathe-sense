@@ -12,3 +12,7 @@
 6. Stop anytime, including if uncomfortable. Use the authorized local stop or disconnect power. If recorded, view/export the report locally.
 
 Do not use for emergencies, acute panic or exercise. New or severe symptoms require appropriate medical assessment. See the normative [user guide](USER_GUIDE.md). Actual local address, firmware behavior and ports must be verified; no invented hostname is shown.
+
+## Try the synthetic example first
+
+Open the [Virtual Lab](https://solimena.github.io/breathe-sense/) and press **Run example** next to **Signal loss**. The light and the two charts appear together. The breathing chart shows how closely the estimated breathing rate follows the guide. The heart chart shows the synthetic radar and wearable sources separately. **Stop** is at the top. Use **Save a report for this run** before starting to make results available for local export. The [Virtual Lab guide](../simulation/VIRTUAL_LAB_GUIDE.md) explains the test presets and research context.

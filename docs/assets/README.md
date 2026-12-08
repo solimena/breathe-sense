@@ -7,3 +7,7 @@ Keep labels in English, include text alternatives in Markdown, preserve evidence
 ## Cardiac extension figures
 - physiological-integration.svg: original architecture diagram, dashed lines indicate proposed future integration.
 - radar-evidence.svg: original redraw from Liebetruth et al., Sensors 2024, 24(3), 1003, Figure 3 / §3, [article](https://doi.org/10.3390/s24031003), CC BY 4.0. Rounded percentages from published data, not new measurements. See [cardiac evidence](../science/CARDIAC_EVIDENCE.md).
+
+## Virtual Lab browser captures
+
+`virtual-lab/` contains Chromium captures from the baseline and revised synthetic Virtual Lab, with the same 14 breaths/min, 40 lux fixture. Desktop captures use 1440 × 900 and mobile emulation uses 390 × 844. See the [Virtual Lab guide](../simulation/VIRTUAL_LAB_GUIDE.md#browser-screenshots) for the comparison.

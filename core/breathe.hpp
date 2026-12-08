@@ -68,6 +68,7 @@ struct Output {
     Reason reason = Reason::None;
     double pace = missing(), phase = missing(), target = missing();
     double previousTarget = missing(), error = missing(), brightness = 0;
+    double brightnessCap = 0;
     std::array<uint8_t, 3> rgb{};
     bool active = false, closedLoop = false;
     // Stage values match the data contract: before, during, after.

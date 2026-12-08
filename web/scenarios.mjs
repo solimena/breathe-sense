@@ -26,3 +26,24 @@ export const scenarios = [
 export function scenarioFrame(index, i) {
   return Object.assign([...base], scenarios[index][3](i));
 }
+
+export const scenarioHelp = [
+  ['Quiet baseline', 'Watch the simulated readings while the light stays off.'],
+  ['Changing pace', 'The simulated person starts at 22 breaths/min. The controller works toward a test endpoint of 12 when conditions are met.'],
+  ['Faster heartbeat', 'A high synthetic heart rate does not change the breathing pace.'],
+  ['Different rhythm', 'The simulated person keeps their own rhythm and the controller waits.'],
+  ['Signal loss', 'Watch the light hold its rhythm when the breathing signal drops out.'],
+  ['Start without a reading', 'The explicitly authorized fixed rhythm can guide while the sensor looks for a usable signal.'],
+  ['Signal returns', 'Watch fixed blue guidance while the controller checks whether measured breathing and the light line up again.'],
+  ['Unsteady signal', 'Measurements come and go. Watch the light hold a fixed rhythm.'],
+  ['Person leaves', 'An uncertain reading is different from confirmed absence, which ends the run.'],
+  ['Session runs out of time', 'The light goes off at the session limit even while the signal is missing.'],
+  ['Wearable disconnects', 'The wearable line stops while radar heart rate remains visible.'],
+  ['Wearable sends unusable data', 'The simulated receiver rejects incomplete heart-rate messages.'],
+  ['Updates are interrupted', 'Playback includes a stop after an interruption in downstream updates.'],
+  ['Cycle position is unverified', 'The estimate cannot authorize synchronized guidance without valid cycle position.'],
+  ['Invalid starting pace', 'The controller refuses to start without a valid pace.'],
+  ['Movement and signal drift', 'Movement, a changing baseline and reversed cycle position interfere with measurement.'],
+  ['Fixed rhythm', 'See a steady light with a longer exhale in this 2:3 test cycle.'],
+  ['Report with gaps', 'Save a report to see the baseline, guidance and observation phases with missing readings.']
+];

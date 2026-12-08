@@ -49,3 +49,19 @@ Visual policy: link original figures at the publisher, use explicitly credited r
 
 ## Cardiac measurement and external physiological sources (E8–E11)
 [Cardiac sensing and cardiorespiratory research](CARDIAC_EVIDENCE.md) adds radar validation literature, a credited quantitative redraw, HRV measurement standards, ECG comparator literature and official Apple/Polar API references.
+
+## Virtual Lab pace and evidence
+
+| Source | Population and protocol | Finding and design limit |
+|---|---|---|
+| [Fincham et al. 2023](https://doi.org/10.1038/s41598-023-49279-8) | 400 adults recruited online, randomized to approximately 5.5 or 12 breaths/min for about ten minutes daily over four weeks. | No demonstrated advantage for 5.5 over 12 on the primary stress outcome. Twelve appears as a studied comparison rate. The trial does not assign a personal target or validate the device. |
+| [Shaffer and Meehan 2020](https://doi.org/10.3389/fnins.2020.570400) | Practical protocol for individual adult resonance assessment, typically testing 4.5–6.5 breaths/min with respiratory and validated cardiac interval measurements. | Candidate rates vary by person. The simulation lacks the individual assessment and should not infer a resonance frequency or optimize HRV from a heart-rate line. |
+| [Russo et al. 2017](https://doi.org/10.1183/20734735.009817) | Review of respiratory, cardiovascular and autonomic physiology in healthy humans using 4–10 breaths/min as its definition of slow breathing. | Evidence and mechanisms motivate comparisons, with heterogeneous protocols and remaining questions. The definition supplies research context for 6 and 8, not a recommendation. |
+| [Zaccaro et al. 2018](https://doi.org/10.3389/fnhum.2018.00353) | Systematic review of 15 eligible studies on breathing techniques below 10 breaths/min in healthy subjects. | Reported autonomic and psychological associations span different techniques and designs. They do not establish a universal pace or indicate that a change in bpm means improved health. |
+| [MedlinePlus vital signs](https://medlineplus.gov/ency/article/007198.htm) | Clinical reference for resting adult vital signs, including 12–20 breaths/min. | A reference range for spontaneous resting breathing, not a target and not an anxiety indicator. |
+
+**Design assumptions.** The 14→12 controller example and comparisons at 8, 14 and 20 are engineering fixtures. Six illustrates slow breathing within existing simulation bounds. Five and a half is discussed for evidence context and is outside the controller's supported starting range. The light preview and timing presentation change how the signal is read on screen. The controller's bounds, dwell, steps, ratio choices, consent and physical adaptive gate govern the underlying signal.
+
+**Measured software results.** Tests compute full cycles at fixed guide rates and validate the simulated clock, caps and rendering. These results quantify the fixture and UI only. See the [C1.1 verification record](../simulation/C1_1_VERIFICATION.md).
+
+**Unvalidated hypotheses.** This simulation cannot establish device visibility, accessible pacing in use, any benefit from individualized adaptation, or a relationship between a signal and anxiety. Comfort, depth, ventilation, context and individual variation matter.

@@ -29,10 +29,36 @@ try {
   await mobile.goto(preview);
   await mobile.waitForFunction(() => document.getElementById('state').textContent === 'Idle');
   await noOverflow(mobile);
+  assert.equal(await mobile.locator('#advanced').evaluate(el => el.open), false);
+  assert.equal(await mobile.locator('#results').evaluate(el => el.open), false);
+  assert.equal(await mobile.locator('#diagnostic-summary').textContent(), '');
+  assert.equal(await mobile.locator('#breathing-chart').isVisible(), true);
+  assert.equal(await mobile.locator('#heart-chart').isVisible(), true);
+  const heartBounds = await mobile.locator('#heart-chart').boundingBox();
+  assert.ok(heartBounds.y + heartBounds.height <= 844, JSON.stringify(heartBounds));
+  assert.match(await mobile.locator('#heart-chart').getAttribute('aria-label'), /radar vs wearable/i);
+  assert.match(await mobile.locator('#breathing-chart').getAttribute('aria-label'), /measured vs guide/i);
+  assert.equal(await mobile.locator('#run-scenario').isVisible(), true);
+  assert.equal(await mobile.locator('#scenario option').count(), 18);
+  assert.equal(await mobile.locator('#wearable-heart').textContent(), '—');
+  assert.match(await mobile.locator('#cycle-time').textContent(), /4\.29 s/);
   await mobile.locator('#consent').check();
   await mobile.locator('#record').check();
+  await mobile.locator('#preset').selectOption('6');
+  assert.match(await mobile.locator('#cycle-time').textContent(), /10\.00 s/);
+  await mobile.locator('#preset').selectOption('14');
   await mobile.locator('#start-form button[type=submit]').click();
+  await mobile.waitForFunction(() =>
+    Number(document.querySelector('#light').style.backgroundColor.match(/\d+/g)?.at(-1)) > 70);
+  await mobile.locator('#play').click();
+  await mobile.locator('#advanced summary').click();
+  const enhanced = await mobile.locator('#light').evaluate(el => el.style.backgroundColor);
+  await mobile.locator('#led-mode').selectOption('raw');
+  assert.notEqual(await mobile.locator('#light').evaluate(el => el.style.backgroundColor), enhanced);
+  assert.match(await mobile.locator('#led-diagnostics').textContent(), /ambient cap/);
   await mobile.locator('#stop').click();
+  assert.equal(await mobile.locator('#light-halo').evaluate(el => el.style.background), 'none');
+  await mobile.locator('#results summary').click();
   await mobile.getByRole('button', { name: 'Print / PDF' }).waitFor();
   assert.ok(await mobile.getByRole('button', { name: 'Print / PDF' }).isEnabled());
   await mobile.evaluate(() => { window.print = () => { window.printed = true; }; });
@@ -43,6 +69,7 @@ try {
     assert.match(file.suggestedFilename(), new RegExp('\.' + label.toLowerCase() + '$'));
   }
   const [trace] = await Promise.all([mobile.waitForEvent('download'), mobile.locator('#trace').click()]);
+  await mobile.locator('#record').check();
   await mobile.locator('#import-trace').setInputFiles(await trace.path());
   await mobile.waitForFunction(() => document.getElementById('message').textContent.includes('Replay finished'));
   // A trace can end with an authorized session still active.
@@ -55,13 +82,14 @@ try {
     }
     const frames = Array(length - 1).fill(sessionFrame.map((value, i) => i === 9 ? 0 : value));
     frames.push(sessionFrame);
+    await mobile.locator('#record').check();
     await mobile.locator('#import-trace').setInputFiles({
       name: 'active-session.json',
       mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify({ schema_version: 1, simulated: true, seed: 713, recording: true, frames }))
     });
     await mobile.waitForFunction(() => document.getElementById('message').textContent === 'Replay finished.' &&
-      document.getElementById('state').textContent === 'Manual');
+      document.getElementById('state').textContent === 'Fixed pace');
     await mobile.locator('#' + command).click();
     assert.equal(await mobile.locator('#state').textContent(), 'Idle');
     assert.equal(await mobile.locator('#reason').textContent(), reason);
@@ -69,6 +97,39 @@ try {
     assert.match(await mobile.locator('#report-body').textContent(), new RegExp(` · ${reason}`));
   }
   await noOverflow(mobile);
+  // Drive browser wall time independently of the fixed synthetic step.
+  const timing = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  errors(timing);
+  await timing.clock.install();
+  await timing.goto(preview);
+  await timing.waitForFunction(() => document.querySelector('#state').textContent === 'Idle');
+  const elapsed = async () => parseFloat(await timing.locator('#elapsed').textContent());
+  const desktopHeart = await timing.locator('#heart-chart').boundingBox();
+  assert.ok(desktopHeart.y + desktopHeart.height <= 900);
+  let startTime = await elapsed();
+  await timing.clock.runFor(2000);
+  assert.ok(Math.abs(await elapsed() - startTime - 2) <= .4, '1× speed');
+  await timing.locator('#speed').selectOption('10');
+  startTime = await elapsed();
+  await timing.clock.runFor(2000);
+  assert.ok(Math.abs(await elapsed() - startTime - 20) <= 3, '10× speed');
+  assert.equal(await timing.locator('#speed-notice').isVisible(), true);
+  await timing.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  startTime = await elapsed();
+  await timing.clock.runFor(2000);
+  assert.equal(await elapsed(), startTime);
+  await timing.evaluate(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await timing.locator('#play').click();
+  startTime = await elapsed();
+  await timing.clock.runFor(2000);
+  assert.equal(await elapsed(), startTime);
+  await timing.close();
   const desktop = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
   errors(desktop);
   const mutations = [];

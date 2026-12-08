@@ -57,7 +57,7 @@ const double* Lab::tick(const LabInput& ctl, const Config& config, uint32_t delt
         double(output_.rgb[2]), double(output_.closedLoop), double(output_.active),
         double(output_.stage), double(estimate.phase.quality), double(hr.quality),
         hrs_.fresh(now_) && hrs_.measurement().count ? HrsMeasurement::rrMs(hrs_.measurement().rr[0]) : missing(),
-        estimate.cycleSeconds, double(output_.previousMode), output_.previousTarget, rate_
+        estimate.cycleSeconds, double(output_.previousMode), output_.previousTarget, rate_, output_.brightnessCap
     };
     return values_.data();
 }

@@ -19,7 +19,7 @@ for (const [index, [id, , count]] of scenarios.entries()) {
   const rows = inputs.map((values, i) => {
     engine.HEAPF64.set(values, engine._lab_input() / 8);
     const pointer = engine._lab_step(100) / 8;
-    const row = Array.from(engine.HEAPF64.subarray(pointer, pointer + 27));
+    const row = Array.from(engine.HEAPF64.subarray(pointer, pointer + 28));
     const native = expected[i].split(' ').map(Number);
     row.forEach((value, k) => assert.ok(
       Number.isNaN(value) && Number.isNaN(native[k]) || Math.abs(value - native[k]) <= 1e-8,
@@ -58,4 +58,4 @@ for (const [index, [id, , count]] of scenarios.entries()) {
   }
   console.log(`${id} ${rows.length} frames PASS`);
 }
-console.log(`${verified} frames × 27 fields, native/WASM parity (absolute tolerance 1e-8)`);
+console.log(`${verified} frames × 28 fields, native/WASM parity (absolute tolerance 1e-8)`);

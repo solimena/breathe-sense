@@ -96,7 +96,7 @@ function plots(target, rows, maxGap = 1300, report = false) {
 }
 
 const pct = n => Number.isFinite(n) ? `${show(100 * n, 0)}%` : '—';
-export function reportPanel(syntheticOnly) {
+export function reportPanel(syntheticOnly, onAvailability = () => {}) {
   const root = $('report');
   const controls = $('report-controls');
   const body = $('report-body');
@@ -121,6 +121,7 @@ export function reportPanel(syntheticOnly) {
     save('Clear report', () => {
       current = null;
       body.replaceChildren();
+      onAvailability(false);
       for (const button of buttons) button.disabled = true;
     })
   ];
@@ -144,6 +145,7 @@ export function reportPanel(syntheticOnly) {
   function render(session) {
     if (!root) return;
     current = validate(session, syntheticOnly);
+    onAvailability(true);
     root.hidden = false;
     for (const button of buttons) button.disabled = false;
     const result = summarize(current);
@@ -189,6 +191,16 @@ export function reportPanel(syntheticOnly) {
     const list = node('ul');
     list.append(...result.events.map(e => node('li', `${show((e.timestamp_ms - session.start_monotonic_ms) / 1000)} s · ${e.state_from} → ${e.state_to} · ${e.reason_code} · ${show(e.old_target)} → ${show(e.new_target)} · ${e.quality}`)));
     events.append(list);
+    if (syntheticOnly) {
+      const help = node('details');
+      help.className = 'report-help';
+      help.append(node('summary', 'How to read the report'),
+        node('p', 'Before, During and After refer to the baseline, guidance and observation windows. Rate and heart-rate values are typical readings within a window. Coverage is the share with usable readings. A dash means unavailable.'),
+        node('p', 'After minus before is a difference between windows. Synchronization error is the average gap between measured and guide breathing, in breaths/min. Phase lock counts how often breaths and the light were aligned. Regularity describes variation in cycle length.'),
+        node('p', 'Time to target needs a sustained measured rate near the test endpoint. Censored means the run ended before it could be confirmed. Retention is time near that endpoint after guidance. Recovery is time from fallback to verified alignment.'),
+        node('p', 'Mode fractions divide session time among controller states. Comfort is entered by a participant when available. Heart rate variability (HRV) requires validated beat intervals and is unavailable here. The controller event list records transitions and their reasons.'));
+      charts.prepend(help);
+    }
     body.replaceChildren(summary, details, scrolling, kpis, charts, events,
       node('p', 'Descriptive observations only. Gaps and unavailable estimates are shown as missing. Compare sessions only under matching protocol, posture and source.'));
   }

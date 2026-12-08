@@ -1,48 +1,136 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer"><title>BreatheSense · Virtual Lab</title><link rel="stylesheet" href="style.css">
+<meta name="referrer" content="no-referrer"><title>BreatheSense · Virtual Lab</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="lab.css">
 <script type="module" src="lab.mjs"></script></head>
 <body data-mode="synthetic">
-<header class="sticky"><div><small>BreatheSense / Synthetic data</small><h1>Virtual Lab</h1></div><button class="stop" id="stop">Stop</button></header>
-<main>
-<section class="grid">
-<div class="panel">
-<div class="row between"><div><h2>Integrated RGB</h2><div id="state" class="status">Loading shared engine…</div><small id="reason"></small></div><div class="led" id="light" aria-label="Simulated LED"></div></div>
-<div class="stats" id="stats"></div>
-<div class="row"><button id="play">Pause</button><button id="step">Step 100 ms</button><label>Speed <select id="speed"><option>1</option><option>10</option></select>×</label></div>
-</div>
-<div class="panel"><h2>Session</h2>
-<form id="start-form">
-<div class="fields"><label>Comfortable pace <input id="pace" type="number" min="6" max="30" step=".5" value="14" required></label>
-<label>Synthetic target <input id="target" type="number" min="6" max="30" step=".5" value="12" required></label></div>
-<div class="checks"><label><input id="consent" type="checkbox" required> Authorize simulated guidance</label>
-<label><input id="record" type="checkbox"> Record this synthetic session</label>
-<label><input id="adaptive" type="checkbox" checked> Exercise adaptive controller</label>
-<label><input id="long-exhale" type="checkbox"> Opt in to inhale:exhale 2:3</label>
-<label><input id="evaluation" type="checkbox"> V0 baseline, guidance and post</label></div>
-<div class="row"><button class="primary" type="submit">Start</button><button type="button" id="comfort">Confirm current pace</button><button type="button" id="discomfort">Discomfort</button><button type="button" id="previous">Previous pace</button></div>
-</form></div>
-</section>
-<section class="panel"><h2>Synthetic person and sensors</h2>
-<div class="fields">
-<label>Spontaneous breaths/min <input id="rate" type="number" min="5" max="35" value="14"></label>
-<label>Heart rate (bpm) <input id="heart" type="number" min="20" max="250" value="75"></label>
-<label>Response lag (s) <input id="lag" type="number" min=".2" max="60" value="8"></label>
-<label>Motion <input id="motion" type="range" min="0" max="1" step=".01" value="0"></label>
-<label>Noise <input id="noise" type="range" min="0" max=".5" step=".005" value=".015"></label>
-<label>Drift <input id="drift" type="range" min="0" max=".3" step=".005" value=".02"></label>
-<label>Lux <input id="lux" type="number" min="0" max="20000" value="40"></label>
-<label>Presence <select id="presence"><option value="1">Present</option><option value="0">Unknown</option><option value="2">Absent</option></select></label>
-</div>
-<div class="row"><label><input id="follows" type="checkbox" checked> Follows guide</label><label><input id="quality" type="checkbox" checked> Usable signal</label>
-<label><input id="drop" type="checkbox"> Dropout</label><label><input id="invert" type="checkbox"> Invert phase</label>
-<label><input id="multibody" type="checkbox"> Second source</label><label><input id="ble" type="checkbox" checked> BLE connected</label>
-<label><input id="malformed" type="checkbox"> Malformed HRS</label></div>
-</section>
-<section class="panel"><h2>Replay</h2><div class="row">
-<select id="scenario" aria-label="Scenario"></select><button id="run-scenario">Run scenario</button><button id="reset">Reset</button>
-<button id="trace">Export input trace</button><label>Import input trace <input type="file" id="import-trace" accept=".json,application/json"></label></div>
-<p id="message" role="status"></p></section>
-<section class="panel"><h2>Live signals</h2><div id="plots"></div></section>
-<section class="panel" id="report"><h2>Session report</h2><div id="report-controls"></div><div id="report-body"></div></section>
+<header class="lab-header sticky">
+  <div><span class="lab-brand">BreatheSense</span><h1>Virtual Lab</h1></div>
+  <div class="row"><span class="synthetic-tag">Synthetic only</span><button class="stop" id="stop" aria-describedby="stop-help">Stop</button></div>
+  <span class="sr-only" id="stop-help">Ends simulated guidance and switches the light off immediately.</span>
+</header>
+<main class="lab-main">
+  <section class="example-bar" aria-label="Start an example">
+    <div><p class="purpose">Explore a simulated breathing light.</p></div>
+    <div class="row example-actions">
+      <select id="scenario" aria-label="Example scenario" aria-describedby="scenario-description"></select>
+      <button class="primary" id="run-scenario" aria-describedby="scenario-description">Run example</button>
+      <button class="quiet" id="reset" aria-label="Reset simulation" title="Reset simulation">Reset</button>
+    </div>
+    <p id="scenario-description"></p>
+  </section>
+  <section class="cockpit" aria-label="Live simulation">
+    <div class="panel light-panel">
+      <div class="row between"><h2>Breathing light</h2><span id="state" role="status">Loading engine…</span></div>
+      <div class="light-stage">
+        <div id="light-halo" aria-hidden="true"></div>
+        <div id="light" role="img" aria-label="Simulated breathing light"></div>
+      </div>
+      <strong id="phase-label">Light off</strong>
+      <p id="light-help">Brighter: breathe in. Dimmer: breathe out.</p>
+      <p id="mode-help">Choose an example or start an interactive session.</p>
+      <p id="speed-notice" hidden>Light animation paused at 10×. Use 1× to see the breathing cycle.</p>
+      <div class="row time-controls">
+        <button id="play" aria-describedby="time-help">Pause</button>
+        <label class="sr-only" for="speed">Playback speed</label>
+        <select id="speed" aria-describedby="time-help"><option value="1">1× real time</option><option value="10">10× accelerated</option></select>
+      </div>
+      <p id="time-help"><output id="elapsed">0.0 s</output> synthetic time. 10× is for testing only.</p>
+    </div>
+    <div class="charts">
+      <article class="panel live-chart">
+        <h2>Breathing <span>breaths/min</span></h2>
+        <div class="chart-key" id="breath-key">
+          <span class="key first">Measured <strong id="measured">—</strong></span>
+          <span class="key second">Guide <strong id="guide">—</strong></span>
+          <span class="key target" id="target-key" hidden>Test target <strong id="active-target">—</strong></span>
+        </div>
+        <canvas id="breathing-chart" role="img" aria-label="Breathing — measured vs guide, breaths per minute, recent 50 synthetic seconds" aria-describedby="breath-chart-help breath-key"></canvas>
+        <p id="breath-chart-help">Close lines show following. Gaps mean a reading is missing.</p>
+      </article>
+      <article class="panel live-chart">
+        <h2>Heart rate <span>bpm</span></h2>
+        <div class="chart-key" id="heart-key">
+          <span class="key first">Radar <strong id="radar-heart">—</strong></span>
+          <span class="key second">Wearable <strong id="wearable-heart">—</strong></span>
+        </div>
+        <canvas id="heart-chart" role="img" aria-label="Heart rate — radar vs wearable, beats per minute, recent 50 synthetic seconds" aria-describedby="heart-chart-help heart-key"></canvas>
+        <p id="heart-chart-help">A dash means no reading. Differences do not indicate anxiety.</p>
+      </article>
+    </div>
+  </section>
+  <section class="panel experiment">
+    <div class="row between"><h2>Run your own test</h2><span id="experiment-mode">Interactive</span></div>
+    <form id="start-form">
+      <div class="fields">
+        <label>Test preset <select id="preset" aria-describedby="preset-help">
+          <option value="14">14 breaths/min · reference</option><option value="12">12 breaths/min · studied comparator</option>
+          <option value="8">8 breaths/min · comparison</option><option value="6">6 breaths/min · slow comparison</option>
+          <option value="20">20 breaths/min · comparison</option><option value="custom">Custom</option>
+        </select><small id="preset-help">Preset rates are for testing the simulation.</small></label>
+        <label>Starting guide (breaths/min) <input id="pace" type="number" min="6" max="30" step=".5" value="14" required>
+          <small>6–30. Sets the light’s starting rhythm.</small></label>
+        <div class="cycle"><span>Cycle at guide pace</span><output id="cycle-time">—</output><small>Seconds for one complete breath, with no hold.</small></div>
+      </div>
+      <div class="checks run-checks">
+        <label><input id="consent" type="checkbox" required> Authorize simulated guidance</label>
+        <label><input id="record" type="checkbox"> Save a report for this run <small>Local and synthetic. Applies to examples too.</small></label>
+      </div>
+      <div class="row">
+        <button class="primary" type="submit">Start test</button>
+        <button type="button" id="comfort" aria-describedby="comfort-help">Confirm pace</button>
+        <button type="button" id="discomfort" aria-describedby="comfort-help">Discomfort</button>
+      </div>
+      <p id="comfort-help">Confirmation allows a later change only if the test is synchronized and stable. Discomfort stops guidance. Reset clears the current run.</p>
+    </form>
+    <p id="message" role="status"></p>
+  </section>
+
+  <details class="panel lab-details" id="results">
+    <summary>Results <span id="results-status">No report yet</span></summary>
+    <section id="report" aria-label="Session report">
+      <p>Your report summarizes only this synthetic run. Import a synthetic session JSON, print to PDF, export a CSV table, or save JSON or NDJSON for data tools.</p>
+      <div id="report-controls"></div><div id="report-body"></div>
+    </section>
+  </details>
+
+  <details class="panel lab-details" id="advanced">
+    <summary>Advanced diagnostics</summary>
+    <div class="fields">
+      <label>Light preview <select id="led-mode"><option value="enhanced">Enhanced preview</option><option value="raw">Raw RGB</option></select>
+        <small>Enhanced shows the same signal relative to its current ambient limit. Raw applies the emitted numbers directly to the display color.</small></label>
+      <div><strong>Simulated LED output</strong><output id="led-diagnostics">RGB 0, 0, 0 · drive 0%</output>
+        <small>Drive is controller output. The ambient cap is its current upper limit, independent of the preview setting.</small></div>
+    </div>
+    <div class="row">
+      <button id="step" aria-describedby="step-help">Step 100 ms</button><button id="previous" aria-describedby="step-help">Previous pace</button>
+      <span id="step-help">Step pauses and advances one sample. Previous pace returns to the previously accepted simulated rhythm.</span>
+    </div>
+    <fieldset><legend>Test protocol</legend>
+      <div class="fields">
+        <label>Test endpoint (breaths/min) <input id="target" form="start-form" type="number" min="6" max="30" step=".5" value="12" required><small>6–30. This is the endpoint used in adaptive tests.</small></label>
+        <label><span><input id="adaptive" type="checkbox" checked> Adaptive test</span><small>Allows bounded changes after stable phase alignment and explicit confirmation.</small></label>
+        <label><span><input id="long-exhale" type="checkbox"> Longer exhale (2:3)</span><small>Inhale takes 40% of the cycle instead of 50%.</small></label>
+        <label><span><input id="evaluation" type="checkbox"> Evaluation protocol</span><small>Runs 2 min baseline, 6 min guidance and 2 min observation in synthetic time.</small></label>
+      </div>
+    </fieldset>
+    <fieldset><legend>Simulated person and sensors</legend>
+      <div class="fields" id="sensor-settings">
+      </div>
+    </fieldset>
+    <p id="reason"></p><p id="diagnostic-summary"></p>
+    <p>Phase is cycle position in radians. Lock means measured and guide phases align within the controller tolerance. Signal loss uses the last accepted fixed pace; recovery requires stable alignment again.</p>
+    <div class="diagnostic-charts">
+      <div><h3>Radar displacement</h3><p>Raw and filtered values in relative units. They do not measure breath volume.</p><canvas id="displacement-chart" role="img" aria-label="Raw and filtered radar displacement in relative units"></canvas></div>
+      <div><h3>Breathing phase</h3><p>Measured and guide positions in radians. Missing estimates leave gaps.</p><canvas id="phase-chart" role="img" aria-label="Measured and guide breathing phase in radians"></canvas></div>
+    </div>
+    <div class="row"><button id="trace" aria-describedby="trace-help">Export input trace</button><label>Import input trace <input type="file" id="import-trace" aria-describedby="trace-help" accept=".json,application/json"></label></div>
+    <p id="trace-help">A trace saves synthetic inputs for replay. A report summarizes a recorded session and contains measurements and outcomes.</p>
+  </details>
+
+  <details class="panel lab-details">
+    <summary>What the research says</summary>
+    <p>Adults at rest often breathe 12–20 times a minute. Comfort, breath depth and ventilation matter. A rate alone cannot indicate anxiety. <a href="https://medlineplus.gov/ency/article/007198.htm">MedlinePlus, vital signs</a>.</p>
+    <p>In a four-week trial of 400 adults, around 5.5 breaths/min showed no clear advantage over 12 on the main stress outcome. The 14→12 setup here is a synthetic controller test. <a href="https://doi.org/10.1038/s41598-023-49279-8">Fincham et al., 2023</a>.</p>
+    <p>Resonance assessment uses individual breathing and cardiac intervals. Reviews of slow breathing use 4–10 or below 10 breaths/min to define their research scope. The presets here compare test cases. <a href="https://doi.org/10.3389/fnins.2020.570400">Shaffer &amp; Meehan, 2020</a> · <a href="https://doi.org/10.1183/20734735.009817">Russo et al., 2017</a> · <a href="https://doi.org/10.3389/fnhum.2018.00353">Zaccaro et al., 2018</a>.</p>
+  </details>
 </main></body></html>

@@ -10,9 +10,9 @@ BreatheSense is an experimental, contactless cardiorespiratory biofeedback proje
 
 [**Launch BreatheSense Virtual Lab**](https://solimena.github.io/breathe-sense/)
 
-The public browser simulator runs the shared C++ engine in WebAssembly on desktop and mobile. No kit, account, app or download is required. It uses synthetic data only. Select a scenario under **Replay**, then press **Run scenario**, or authorize a simulated session and press **Start**. See the [step-by-step usage guide](docs/simulation/VIRTUAL_LAB_GUIDE.md) for fallback, recovery and reports.
+The public browser simulator runs the shared C++ engine in WebAssembly on desktop and mobile. No kit, account, app or download is required. It uses synthetic data only. Choose **Signal loss** and press **Run example** to see the breathing light and both live charts together. For an interactive experiment, choose a synthetic pace, authorize guidance and press **Start test**. See the [Virtual Lab guide and browser screenshots](docs/simulation/VIRTUAL_LAB_GUIDE.md).
 
-The link becomes active after the first successful [Pages deployment](https://github.com/solimena/breathe-sense/actions/workflows/pages.yml). A 404 before deployment does not indicate a simulator failure. Never import real participant data into the public demo.
+The public site follows the latest successful main-branch [Pages deployment](https://github.com/solimena/breathe-sense/actions/workflows/pages.yml). Use only synthetic data in the public demo.
 
 ## The actual hardware
 
