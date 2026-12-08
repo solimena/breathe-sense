@@ -1,0 +1,48 @@
+# Research references and visual evidence
+
+Evidence register, not a systematic review. The [normative evidence limits](SCIENTIFIC_EVIDENCE.md) remain binding. The figures below illustrate published findings, not BreatheSense measurements.
+
+## E1 — Breathwork and stress: randomized-trial meta-analysis
+
+Fincham GW, Strauss C, Montero-Marin J, Cavanagh K (2023). *Effect of breathwork on stress and mental health: A meta-analysis of randomised-controlled trials.* Scientific Reports 13, 432. [DOI](https://doi.org/10.1038/s41598-022-27247-y) · [Full text and Figure 3](https://pmc.ncbi.nlm.nih.gov/articles/PMC9828383/) · [Original Figure 3](https://www.nature.com/articles/s41598-022-27247-y/figures/3).
+
+![Redrawn pooled effect estimate, −0.35 with 95% confidence interval −0.55 to −0.14](../assets/evidence-effect-size.svg)
+
+Redrawn from reported Figure 3 summary statistic (12 trials, Hedges' g −0.35, 95% CI −0.55 to −0.14). Original authors credited above; article [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: pooled estimate only, new axis and layout; individual trial estimates not reproduced. Heterogeneity and study quality limit inference. No effect size for BreatheSense can be inferred.
+
+## E2 — A slower pace is not necessarily superior
+
+Fincham et al. (2023). *Effect of coherent breathing on mental health and wellbeing: a randomised placebo-controlled trial.* Scientific Reports 13, 22141. [DOI](https://doi.org/10.1038/s41598-023-49279-8) · [Full text](https://pmc.ncbi.nlm.nih.gov/articles/PMC10719279/) · [Original Figure 2](https://www.nature.com/articles/s41598-023-49279-8/figures/2).
+
+400 participants, ~5.5 versus 12 breaths/min, ~10 minutes daily for four weeks. Stress improved across groups without a demonstrated between-group advantage. Figure 2 shows the distributions of stress scores at baseline, post and follow-up. Design implication: bound the controller, use HOLD, no universal slowest target. Not an equivalence proof and not validation of our device.
+
+## E3 — Individual resonance assessment
+
+Shaffer F, Meehan ZM (2020). *A Practical Guide to Resonance Frequency Assessment for Heart Rate Variability Biofeedback.* Frontiers in Neuroscience 14:570400. [DOI and full text](https://doi.org/10.3389/fnins.2020.570400).
+
+Review/protocol, not a device efficacy trial. See the sections on resonance frequency selection and assessment. Figures 1 and 2 are third-party credited; link to the article rather than republishing those graphics. Resonance assessment needs adequate beat-interval data, breathing measurement and a reviewed protocol. V1 does not optimize HRV.
+
+## E4 — Gentle voluntary breathing
+
+[NHS, Breathing exercises for stress](https://www.nhs.uk/mental-health/self-help/guides-tools-and-activities/breathing-exercises-for-stress/). Public guidance supports comfortable unforced breathing; not a validation of our adaptive protocol.
+
+## E5 — Inhale/exhale ratio
+
+*Slow breathing for reducing stress: The effect of extending exhale* (2023). [PMID 36871835](https://pubmed.ncbi.nlm.nih.gov/36871835/) · [Full text](https://pmc.ncbi.nlm.nih.gov/articles/PMC10395759/). Randomized trial of 100 healthy adults comparing longer versus equal exhalation over 12 weeks; no significant differential stress reduction. Supports avoiding claims that one ratio is universally better.
+
+## E6 — Autonomy and safety behaviors
+
+*The role of safety behaviors in exposure-based treatment for panic disorder and agoraphobia: associations to symptom severity, treatment course, and outcome.* (2014). [PMID 25445073](https://pubmed.ncbi.nlm.nih.gov/25445073/). Context-specific research on exposure therapy, not proof BreatheSense causes or prevents dependency. Design implication is a precaution: voluntary use, accessible stop and autonomy measurement.
+
+## E7 — Additional context: brief structured breathing
+
+Yilmaz Balban et al. (2023). *Brief structured respiration practices enhance mood and reduce physiological arousal.* Cell Reports Medicine 4, 100895. [DOI](https://doi.org/10.1016/j.xcrm.2022.100895) · [Full text](https://pmc.ncbi.nlm.nih.gov/articles/PMC9873947/) · [Research data](https://doi.org/10.5061/dryad.mpg4f4r0v). Distinct breathing interventions (including holds and hyperventilation) were studied; their results do not justify copying those techniques into BreatheSense. Additional context, not a normative protocol change.
+
+## What still needs research
+
+- Reference-based radar accuracy in the intended seated setup, including phase orientation and latency.
+- BLE interoperability and availability of validated beat intervals.
+- Comparative rest versus fixed versus adaptive sessions with comfort, autonomy and adverse events recorded.
+- No diagnosis, emergency detection, treatment or clinical benefit claim from software or before/after trends alone.
+
+Visual policy: link original figures at the publisher, use explicitly credited redraws only when the underlying numbers and rights are clear, label synthetic examples, never invent clinical data. See [asset provenance](../assets/README.md).
