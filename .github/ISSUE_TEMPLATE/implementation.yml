@@ -1,0 +1,55 @@
+name: Implementation task
+description: Scoped specification-driven implementation contract
+title: "[Implementation] "
+body:
+  - type: textarea
+    id: objective
+    attributes:
+      label: Objective and baseline
+      description: Intended behavior, reviewed main SHA, dependencies, non-goals and owner decisions.
+    validations:
+      required: true
+  - type: textarea
+    id: requirements
+    attributes:
+      label: Normative requirements and acceptance IDs
+      description: Exact requirement IDs or sections, approved ADRs, AC IDs and additional reading. Global AGENTS.md invariants apply.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and dependencies
+      description: Files, symbols, interfaces, read-only context, permitted changes and impact on native, firmware, WASM, UI and data.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Decision logic and expected behavior
+      description: Pseudocode or contract, approved vs candidate constants, failure and STOP cases, unresolved decisions.
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Focused tests and full CI evidence
+      description: Named assertions, negative and regression cases, required CI checks and pending physical or clinical evidence.
+    validations:
+      required: true
+  - type: textarea
+    id: documentation
+    attributes:
+      label: Documentation and review
+      description: Documentation and traceability impact, review handoff, gates and dependency or rights changes.
+    validations:
+      required: true
+  - type: checkboxes
+    id: guardrails
+    attributes:
+      label: Contract guardrails
+      options:
+        - label: This contract does not override normative requirements or unlock physical safety gates.
+          required: true
+        - label: Only synthetic data in public GitHub and CI; no credentials or participant identifiers.
+          required: true
