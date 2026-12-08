@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">
+<title>BreatheSense · Local device</title><link rel="stylesheet" href="style.css"><script type="module" src="app.mjs"></script></head>
+<body data-mode="device"><header class="sticky"><div><small>BreatheSense / Local device</small><h1>Care dashboard</h1></div><button class="stop" id="stop">Stop</button></header>
+<main>
+<section class="panel" id="onboarding"><h2>Unlock local access</h2><p>Connect to the kit’s private Wi-Fi network. Enter the access code issued over USB. The local connection uses HTTP inside the kit’s WPA-protected network.</p>
+<form id="login" class="row"><label>Access code <input id="code" type="password" autocomplete="off" required></label><button class="primary">Unlock</button></form><p id="login-status" role="status"></p></section>
+<section class="grid" id="care" hidden>
+<div class="panel"><h2>Live session</h2><div id="state" class="status"></div><small id="reason"></small><div class="stats" id="stats"></div><p>Adaptive guidance is locked pending hardware gates. Fixed guidance uses the onboard LED.</p></div>
+<div class="panel"><h2>Start fixed guidance</h2><form id="start-form">
+<label>Comfortable pace (breaths/min) <input id="pace" type="number" min="6" max="30" step=".5" required></label>
+<div class="checks"><label><input id="consent" type="checkbox" required> I authorize this voluntary session</label>
+<label><input id="record" type="checkbox"> Save session data on this device</label><label><input id="raw" type="checkbox"> Include a separate raw radar capture</label>
+<label><input id="long-exhale" type="checkbox"> Opt in to inhale:exhale 2:3</label>
+<label><input id="evaluation" type="checkbox"> V0 baseline, guidance and post</label></div>
+<div class="row"><button class="primary" type="submit">Start</button><button id="discomfort" type="button">Discomfort · stop</button></div></form></div>
+</section>
+<section class="panel" id="lab" hidden><h2>Lab</h2><p id="message" role="status"></p><div id="plots"></div>
+<h3>Bluetooth Heart Rate Service</h3><p id="ble-status"></p>
+<div class="row"><button id="scan">Scan for 15 seconds</button><label>Sensor <select id="candidates"></select></label>
+<label><input id="subject" type="checkbox"> This sensor belongs to the session participant</label>
+<button id="connect">Connect selected</button><button id="forget">Forget</button></div></section>
+<section class="panel" id="history" hidden><h2>Device history</h2><div class="row"><button id="refresh">Refresh</button><select id="sessions" aria-label="Saved session"></select>
+<button id="open-session">Open</button><button id="raw-export">Radar capture</button><button id="hrs-export">HRS capture</button><button id="delete">Delete from device</button></div></section>
+<section class="panel" id="report" hidden><h2>Session report</h2><div id="report-controls"></div><div id="report-body"></div></section>
+</main></body></html>

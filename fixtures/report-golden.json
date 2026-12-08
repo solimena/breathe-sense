@@ -1,0 +1,14 @@
+{
+  "before": 14,
+  "during": 13,
+  "after": 12,
+  "duringCoverage": 0.7,
+  "rrDelta": -2,
+  "hrDelta": null,
+  "mae": 1,
+  "phase": 1,
+  "regularity": 0,
+  "retention": 1,
+  "censored": true,
+  "hrv": null
+}
