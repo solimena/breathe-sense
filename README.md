@@ -53,11 +53,140 @@ The participant chooses to start. The light provides a gentle rhythm. When valid
 
 ## Science and transparent evaluation
 
-[Scientific references and figures](docs/science/RESEARCH_REFERENCES.md) · [Evidence limits](docs/science/SCIENTIFIC_EVIDENCE.md) · [Validation plan](docs/validation/VALIDATION_PLAN.md)
+**What the literature supports, what remains uncertain, and what we still need to demonstrate.**
 
-Research motivates the project but does not establish its efficacy. We aim to measure signal coverage, synchronization, comfort and autonomy, with local session reports and reproducible simulation. Heart-rate changes alone do not establish benefit.
+This is a visual summary of selected published studies, not a systematic review or a clinical evaluation of BreatheSense. Results from breathing exercises, HRV biofeedback and radar research cannot be transferred directly to our prototype.
 
-[Variable exhalation timing: evidence and proposed research](docs/science/ADAPTIVE_EXHALATION_EVIDENCE.md) · [Proposed research controller](docs/algorithms/ADAPTIVE_EXHALATION_RESEARCH.md). Current device behavior is unchanged.
+```mermaid
+flowchart TD
+ A["Scientific evidence at a glance"]
+ A --> B["Supportive findings"]
+ A --> C["Mixed or inconclusive findings"]
+ A --> D["Not established for BreatheSense"]
+ B --> B1["Breathwork: lower self-reported stress and anxiety on average in a 2023 meta-analysis"]
+ B --> B2["Some breathing protocols affect autonomic physiology"]
+ C --> C1["No universal optimal breathing rate or inhale/exhale ratio"]
+ C --> C2["PTSD symptoms: favorable and null findings across different protocols"]
+ D --> D1["Reliable anxiety or calm detection from radar signals"]
+ D --> D2["Clinical benefit or superiority of adaptive timing"]
+ classDef support fill:#e2f2e8,stroke:#42866d,color:#214f3b
+ classDef mixed fill:#f7ebd9,stroke:#a17c43,color:#513d22
+ classDef unknown fill:#e8eff1,stroke:#617c85,color:#182d33
+ class B,B1,B2 support
+ class C,C1,C2 mixed
+ class D,D1,D2 unknown
+```
+
+### 1. Breathwork: promising average effects, not a guarantee
+
+Fincham et al. (2023) pooled randomized trials of breathwork against non-breathwork controls. The chart displays published standardized effect estimates (Hedges' g); negative values favor breathwork for these symptom outcomes.
+
+```mermaid
+xychart-beta
+ title "Breathwork vs control: pooled effect estimates"
+ x-axis ["Stress","Anxiety"]
+ y-axis "Hedges g" -0.6 --> 0
+ bar [-0.35,-0.32]
+```
+
+| Outcome | Trials | Hedges' g | 95% confidence interval |
+|---|---:|---:|---:|
+| Self-reported stress | 12 (785 adults) | −0.35 | −0.55 to −0.14 |
+| Self-reported anxiety | 20 | −0.32 | −0.48 to −0.16 |
+
+[Primary study and original figures](https://doi.org/10.1038/s41598-022-27247-y). Chart shows point estimates only; the table supplies uncertainty. These are standardized differences, not percentages, not individual predictions and not BreatheSense measurements. Protocols varied and most studies had moderate risk of bias.
+
+### 2. Controlled comparisons: important null results
+
+```mermaid
+flowchart TD
+ A["Fincham 2023: 400 randomized, 4 weeks"] --> B["5.5 breaths/min"]
+ A --> C["12 breaths/min"]
+ B --> D["Both groups reported lower stress over time"]
+ C --> D
+ D --> E["No demonstrated advantage of 5.5/min"]
+ F["Birdee 2023: 100 randomized, 12 weeks"] --> G["Longer exhalation"]
+ F --> H["Equal inhale and exhale"]
+ G --> I["Both groups reported less psychological stress"]
+ H --> I
+ I --> J["No significant difference between ratios"]
+ classDef mixed fill:#f7ebd9,stroke:#a17c43,color:#513d22
+ class E,J mixed
+```
+
+[Rate comparison](https://doi.org/10.1038/s41598-023-49279-8) · [Ratio comparison](https://doi.org/10.1016/j.ctim.2023.102937). A nonsignificant difference is not proof of equivalence or absence of benefit. Neither comparison establishes an optimal personalized pace or validates automatic ratio switching.
+
+### 3. PTSD: physiological response and clinical outcomes can diverge
+
+PTSD (post-traumatic stress disorder) is a distinct clinical condition, not ordinary agitation and not a BreatheSense indication.
+
+```mermaid
+flowchart TD
+ A["2020 device-guided slow breathing: 25 studied"] --> B["Reduced sympathetic reactivity to a stress task"]
+ A --> C["No demonstrated PTSD symptom improvement"]
+ D["2022 capnometry training: 80 randomized"] --> E["Reduced respiratory rate"]
+ D --> F["No significant PTSD hyperarousal benefit vs waitlist"]
+ G["2024 HRV biofeedback meta-analysis: 5 studies, 95 military participants"] --> H["Favorable pooled symptom change: g = -0.557"]
+ H --> I["Small evidence base; not a pooled active-control effect"]
+ J["2025 HRV biofeedback waitlist trial: 73 analyzed"] --> K["24.3% lower PTSD checklist score in intervention group"]
+ K --> L["Waitlist and selected comorbid population limit inference"]
+ classDef support fill:#e2f2e8,stroke:#42866d,color:#214f3b
+ classDef mixed fill:#f7ebd9,stroke:#a17c43,color:#513d22
+ class B,E,H,K support
+ class C,F,I,L mixed
+```
+
+[2020 trial](https://doi.org/10.1152/ajpregu.00079.2020) · [2022 trial](https://pmc.ncbi.nlm.nih.gov/articles/PMC7272253/) · [2024 meta-analysis](https://doi.org/10.1093/milmed/usae003) · [2025 trial](https://pubmed.ncbi.nlm.nih.gov/41284543/) · [Clinical outcomes and null results](docs/science/CLINICAL_OUTCOMES_AND_NULL_RESULTS.md). Different outcomes and study designs are intentionally not combined into a single effect chart. The 24.3% is a reported within-group score reduction, not a response rate or a predicted benefit.
+
+### 4. Contactless sensing: evidence for radar technology, not our kit
+
+A 2024 systematic review reported the following proportions of studies meeting maximum percentage-deviation thresholds:
+
+```mermaid
+xychart-beta
+ title "Radar studies reporting maximum deviation below thresholds"
+ x-axis ["HR <5%","HR <10%","Breathing <5%","Breathing <10%"]
+ y-axis "Studies (%)" 0 --> 100
+ bar [48,87,37,85]
+```
+
+| Metric | Studies reporting percentage deviation | Below 5% | Below 10% |
+|---|---:|---:|---:|
+| Heart rate | 39 | 48% | 87% |
+| Respiratory rate | 27 | 37% | 85% |
+
+[Liebetruth et al. (2024), original review and Figure 3](https://doi.org/10.3390/s24031003) · [Cardiac and radar evidence](docs/science/CARDIAC_EVIDENCE.md). Adapted from reported rounded values; original article CC BY 4.0, credited to its authors. These percentages describe heterogeneous studies, not individual measurement accuracy or the MR60BHA2's accuracy. Motion, interference and posture remain important limitations.
+
+### 5. From evidence to validation
+
+```mermaid
+flowchart TD
+ A["Published research: motivates design hypotheses"] --> B["Virtual Lab: synthetic software verification"]
+ B --> C["Pending: physical measurement validation against independent references"]
+ C --> D["Pending: safety, comfort and autonomy validation"]
+ D --> E["Pending: approved comparative participant research"]
+ E --> F["Only then: evaluate supported benefit claims"]
+ G["Breathing rate, HR and valid HRV observations"] -.-> H["Cannot independently establish anxiety, calm or clinical improvement"]
+ B -.-> H
+ classDef pending fill:#f7ebd9,stroke:#a17c43,color:#513d22
+ classDef done fill:#e0eefb,stroke:#487ca1,color:#183b55
+ class B done
+ class C,D,E,F pending
+```
+
+The proposed smooth 1:1 → 2:3 → 1:1 timing transition is a research hypothesis, not a proven therapeutic protocol. Software verification and a simulated return to baseline cannot establish human recovery. Hardware and benefit gates remain open; physical adaptive guidance remains locked. Report nonresponse, adverse events, missing data and null results, not only favorable outcomes.
+
+### Research library
+
+| Topic | Read more |
+|---|---|
+| Breathwork, stress and breathing frequency | [Research references and original figures](docs/science/RESEARCH_REFERENCES.md) |
+| Variable inhale/exhale timing | [Adaptive exhalation evidence](docs/science/ADAPTIVE_EXHALATION_EVIDENCE.md) · [Research controller](docs/algorithms/ADAPTIVE_EXHALATION_RESEARCH.md) |
+| Cardiac sensing, radar and HRV | [Cardiac evidence](docs/science/CARDIAC_EVIDENCE.md) |
+| Clinical outcomes and negative findings | [Clinical outcomes and null results](docs/science/CLINICAL_OUTCOMES_AND_NULL_RESULTS.md) |
+| Scientific claim limits and next tests | [Evidence limits](docs/science/SCIENTIFIC_EVIDENCE.md) · [Validation plan](docs/validation/VALIDATION_PLAN.md) |
+
+Independent scientific and clinical review is welcome, especially corrections to our interpretation of the literature. This summary reflects selected references reviewed through 8 December 2026; it is not a formal evidence-grading exercise.
 
 ## Beyond respiration: an extensible physiological platform
 
