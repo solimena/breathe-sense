@@ -40,6 +40,7 @@ extern std::atomic<bool> returnPace;
 extern std::atomic<uint32_t> recordingSession, beatDrops;
 Snapshot snapshot();
 void runWeb(void*);
+void usbService(void*);
 void runBle(void*);
 Metric bleRate(uint64_t now);
 void bleDeactivate();

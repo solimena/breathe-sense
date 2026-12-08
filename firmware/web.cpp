@@ -13,6 +13,7 @@ namespace {
 WebServer server(80);
 String token;
 bool mounted = false, enabled = false;
+std::atomic<bool> enableRequested{false};
 uint32_t storageErrors = 0;
 uint64_t lastWrite = 0;
 constexpr const char* root = "/session/";
@@ -280,30 +281,43 @@ String secret(unsigned length) {
 }
 }
 
+void usbService(void*) {
+    char line[21]{};
+    unsigned used = 0;
+    for (;;) {
+        for (unsigned i = 0; i < 64 && Serial.available(); ++i) {
+            const char c = Serial.read();
+            if (c == '\n' || c == '\r') {
+                if (used < sizeof(line)) {
+                    line[used] = 0;
+                    if (!strcmp(line, "enable")) enableRequested = true;
+                    if (!strcmp(line, "stop")) stopRequest = 1;
+                }
+                used = 0;
+            } else if (used < sizeof(line)) {
+                line[used++] = c;
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
+
 void runWeb(void*) {
     mounted = LittleFS.begin(false);
     if (mounted) LittleFS.mkdir("/session");
     routes();
-    String line;
     for (;;) {
-        while (Serial.available()) {
-            const char c = Serial.read();
-            if (c == '\n' || c == '\r') {
-                if (line == "enable" && !enabled && mounted && LittleFS.exists("/index.html")) {
-                    WiFi.mode(WIFI_AP);
-                    const String password = secret(20);
-                    token = secret(32);
-                    const String ssid = "BreatheSense-" + hexId(esp_random()).substring(0, 4);
-                    if (WiFi.softAP(ssid.c_str(), password.c_str(), 1, false, 1)) {
-                        enabled = true;
-                        server.begin();
-                        Serial.printf("SSID %s\nWPA passphrase %s\nLocal access code %s\nhttp://192.168.4.1\n",
-                                      ssid.c_str(), password.c_str(), token.c_str());
-                    }
-                }
-                if (line == "stop") stopRequest = 1;
-                line.clear();
-            } else if (line.length() < 20) line += c;
+        if (enableRequested.exchange(false) && !enabled && mounted && LittleFS.exists("/index.html")) {
+            WiFi.mode(WIFI_AP);
+            const String password = secret(20);
+            token = secret(32);
+            const String ssid = "BreatheSense-" + hexId(esp_random()).substring(0, 4);
+            if (WiFi.softAP(ssid.c_str(), password.c_str(), 1, false, 1)) {
+                enabled = true;
+                server.begin();
+                Serial.printf("SSID %s\nWPA passphrase %s\nLocal access code %s\nhttp://192.168.4.1\n",
+                              ssid.c_str(), password.c_str(), token.c_str());
+            }
         }
         if (mounted) drain();
         if (enabled) server.handleClient();

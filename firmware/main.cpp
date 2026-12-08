@@ -159,6 +159,10 @@ void setup() {
     }
     xTaskCreate(luxTask, "lux", 3072, nullptr, 2, nullptr);
     xTaskCreate(runBle, "hrs", 6144, nullptr, 2, nullptr);
+    if (xTaskCreate(usbService, "usb", 3072, nullptr, 3, nullptr) != pdPASS) {
+        fatal = true;
+        return;
+    }
     xTaskCreate(runWeb, "web", 12288, nullptr, 1, nullptr);
 }
 void loop() { delay(1000); }
