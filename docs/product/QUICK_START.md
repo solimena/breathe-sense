@@ -11,7 +11,10 @@
 5. Blue means fixed guidance, including manual mode, temporary signal loss or recovery. Green is validated adaptive guidance only, never a sign that you are calm or safe.
 6. Stop anytime, including if uncomfortable. Use the authorized local stop or disconnect power. If recorded, view/export the report locally.
 
-Do not use for emergencies, acute panic or exercise. New or severe symptoms require appropriate medical assessment. See the normative [user guide](USER_GUIDE.md). Actual local address, firmware behavior and ports must be verified; no invented hostname is shown.
+Do not use for emergencies, acute panic or exercise. New or severe symptoms require appropriate medical assessment. See the normative [user guide](USER_GUIDE.md). For current C1 setup, see the [hardware runbook](../C1_HARDWARE.md). The address is 192.168.4.1 after authorized AP activation; physical behavior remains to be verified.
+
+## Full user manual
+[Choose your language](manual/README.md). [Experimental tabletop placement](../hardware/PLACEMENT_GUIDE.md) and [source rationale](USAGE_RATIONALE.md). The older six-panel illustration is English and conceptual; use the new shared diagrams for placement.
 
 ## Try the synthetic example first
 

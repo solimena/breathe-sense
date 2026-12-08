@@ -14,6 +14,12 @@ The public browser simulator runs the shared C++ engine in WebAssembly on deskto
 
 The public site follows the latest successful main-branch [Pages deployment](https://github.com/solimena/breathe-sense/actions/workflows/pages.yml). Use only synthetic data in the public demo.
 
+## User manual
+
+[English](docs/product/manual/USER_GUIDE.en.md) · [Italiano](docs/product/manual/USER_GUIDE.it.md) · [Deutsch](docs/product/manual/USER_GUIDE.de.md) · [Français](docs/product/manual/USER_GUIDE.fr.md) · [Español](docs/product/manual/USER_GUIDE.es.md)
+
+[Placement guide](docs/hardware/PLACEMENT_GUIDE.md) · [Why these instructions? Sources and evidence](docs/product/USAGE_RATIONALE.md). Intended tabletop use is still experimental; no bed installation is required by the product design.
+
 ## The actual hardware
 
 ![Seeed Studio MR60BHA2 black enclosure, SKU 114993387](https://files.seeedstudio.com/wiki/mmwave-for-xiao/mr60/mr60bha2.jpg)

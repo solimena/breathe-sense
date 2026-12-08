@@ -3,3 +3,6 @@ Adults at rest only in initial research, after the appropriate technical gates. 
 
 ## Visual companion
 [Six-panel illustrated quick start](QUICK_START.md). The illustration is not a validated release.
+
+## Complete user manuals
+[Five language editions](manual/README.md) · [Placement](../hardware/PLACEMENT_GUIDE.md) · [Evidence-to-instruction rationale](USAGE_RATIONALE.md). The existing safety requirements above remain binding. Seated use is an experimental target, not yet validated.
