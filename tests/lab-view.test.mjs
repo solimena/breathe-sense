@@ -78,4 +78,10 @@ test('descriptive comparison needs a reference and gates lost measurements', asy
   observer.update(window(17,75000), false);
   assert.equal(observer.update(window(17,80000), false).state, 'Returning toward reference');
   assert.equal(observer.update(window(null,85000), false).state, 'Unreliable or missing readings');
+  const recovering = new LabObservation();
+  recovering.update(window(14,25000), true);
+  recovering.update(window(14,30000), false);
+  recovering.update(window(null,55000), false);
+  recovering.update(window(15.5,80000), false);
+  assert.equal(recovering.update(window(15.5,85000), false).state, 'Within individual reference');
 });

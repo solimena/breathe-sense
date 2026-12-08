@@ -4,7 +4,7 @@ Baseline: main `56173cb`, including PRs #12–14 and the owner’s diagnostics s
 
 ## Reproduction and screenshots
 
-The public deployment has S01–S18. Chromium rendered an HTTPS-verified copy of the deployed assets because the headless browser rejected the environment’s certificate on direct navigation. S01 remained dark as designed. S05 showed a pulse at 1× after its delayed start. At 10× the old preview was dark by design, even once the engine started guidance. This reproduces a visibility issue with accelerated playback and a discoverability issue with delayed guidance. Other reported failures have not been attributed to a single cause.
+The public deployment has S01–S18. Mobile-emulated WebKit loaded the public URL directly. Chromium rendered an HTTPS-verified copy of the deployed assets because the headless browser rejected the environment’s certificate on direct navigation. S01 remained dark as designed. S05 showed a pulse at 1× after its delayed start. At 10× the old preview was dark by design, even once the engine started guidance. This reproduces a visibility issue with accelerated playback and a discoverability issue with delayed guidance. Other reported failures have not been attributed to a single cause.
 
 | View | Deployed S01 reference | Local S19 at the accepted longer timing |
 |---|---|---|

@@ -13,6 +13,7 @@ function windowSummary(rows) {
 export class LabObservation {
   reference = null;
   state = 'Reference acquiring';
+  comparison = 'Near reference · below change threshold';
   candidate = '';
   candidateAt = 0;
   lastChange = null;
@@ -29,7 +30,7 @@ export class LabObservation {
         if (difference <= 1) next = 'Within individual reference';
         else if (this.lastChange !== null && this.lastChange - difference >= 1)
           next = 'Returning toward reference';
-        else next = difference >= 2 ? 'Sustained change' : this.state;
+        else next = difference >= 2 ? 'Sustained change' : this.comparison;
         if (next === 'Sustained change') this.lastChange = Math.max(difference, this.lastChange ?? 0);
         if (next === 'Within individual reference') this.lastChange = null;
       }
@@ -41,6 +42,9 @@ export class LabObservation {
     }
     if (next.startsWith('Unreliable') || next.startsWith('Insufficient') || time - this.candidateAt >= 5000)
       this.state = next;
+    if (recent.rate !== null && Number.isFinite(rows.at(-1)?.[6]) && this.reference &&
+        !['Reference acquiring', 'Insufficient reference', 'Unreliable or missing readings'].includes(this.state))
+      this.comparison = this.state;
     return { state: this.state, reference: this.reference?.rate, ...recent };
   }
 }
