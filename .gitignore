@@ -1,0 +1,19 @@
+# Local credentials, captures and build output
+.env
+.env.*
+!.env.example
+secrets.yaml
+secrets/
+data/
+captures/
+recordings/
+exports/
+*.pcap
+*.pcapng
+*.log
+.pio/
+.esphome/
+build/
+node_modules/
+.DS_Store
+__pycache__/

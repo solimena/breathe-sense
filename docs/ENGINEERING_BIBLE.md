@@ -1,0 +1,21 @@
+# Engineering Bible v2.0 — 2026-12-08
+M0 normative proposal, pending owner review. Consolidates v1.0.1, ADR-001 v1.1.0 and later decisions; previous TFT, dual MCU and fail-dark-on-transient-radar-loss requirements are superseded. MUST = binding; SHOULD = recommended; MAY = optional. Numerical controller constants are proposed engineering defaults for simulation, not clinically validated prescriptions. Change via ADR.
+
+## Normative documents
+| Area | Document |
+|---|---|
+| Product | [PRODUCT_DESIGN](product/PRODUCT_DESIGN.md), [USER_GUIDE](product/USER_GUIDE.md) |
+| Evidence | [SCIENTIFIC_EVIDENCE](science/SCIENTIFIC_EVIDENCE.md) |
+| Hardware | [HARDWARE_SPEC](hardware/HARDWARE_SPEC.md) |
+| Software | [SOFTWARE_ARCHITECTURE](architecture/SOFTWARE_ARCHITECTURE.md), [BLE_SPEC](architecture/BLE_SPEC.md) |
+| Algorithms | [ALGORITHM_SPEC](algorithms/ALGORITHM_SPEC.md), [SIGNAL_PROCESSING](algorithms/SIGNAL_PROCESSING.md) |
+| Experience | [UX_SPEC](product/UX_SPEC.md) |
+| Safety | [SAFETY_SPEC](safety/SAFETY_SPEC.md) |
+| Data | [TELEMETRY_SPEC](telemetry/TELEMETRY_SPEC.md), [DATA_MODEL](telemetry/DATA_MODEL.md), [PRIVACY_SPEC](telemetry/PRIVACY_SPEC.md) |
+| Web | [DASHBOARD_SPEC](reporting/DASHBOARD_SPEC.md), [REPORTING_SPEC](reporting/REPORTING_SPEC.md) |
+| Virtual lab | [SIMULATION_SPEC](simulation/SIMULATION_SPEC.md), [PHYSIOLOGICAL_MODEL](simulation/PHYSIOLOGICAL_MODEL.md), [TEST_SCENARIOS](simulation/TEST_SCENARIOS.md) |
+| Verification | [VALIDATION_PLAN](validation/VALIDATION_PLAN.md), [ACCEPTANCE_CRITERIA](validation/ACCEPTANCE_CRITERIA.md) |
+| Delivery | [ROADMAP](ROADMAP.md), [ADR-002](adr/ADR-002_BASELINE.md) |
+
+## Release gates
+H0 hardware identity, pinout, original firmware and recovery. G1 physiological measurement validity, including seated rest, phase and confounders. G2 technical integration, stop and privacy. G3 clinical/benefit study separate from software release. H0/G1 + stop verification + approved protocol mandatory before real adaptive use; G2 before standalone release. No automatic approval. Manual guidance is voluntary and subject to verified stop. C1 builds and simulates all V1 capabilities; C2 physical validation and correction; C3 only as needed. Three cycles is a target, not a guarantee.
