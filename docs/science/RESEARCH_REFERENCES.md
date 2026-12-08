@@ -84,3 +84,7 @@ Visual policy: link original figures at the publisher, use explicitly credited r
 
 ## Variable timing and physiological changes (R1–R10)
 [Adaptive exhalation evidence](ADAPTIVE_EXHALATION_EVIDENCE.md) distinguishes controlled timing comparisons, applied training protocols and product-owner experience. Bae et al. directly included balanced timing after longer exhalation; no study validates automatic switching based on our radar. See proposed ADR-004.
+
+## Clinical outcomes and non-confirmatory findings (E12 companion)
+
+[Clinical outcomes, null results and limits of inference](CLINICAL_OUTCOMES_AND_NULL_RESULTS.md) records studies with physiological changes but no demonstrated PTSD symptom improvement, alongside favorable and mixed results in breathwork and HRV biofeedback. It separates outcome measures, comparison groups and clinical claims. This is a targeted evidence update, not a systematic review or a new clinical indication.
