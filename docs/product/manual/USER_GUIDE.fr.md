@@ -2,7 +2,7 @@
 
 [English](USER_GUIDE.en.md) · [Italiano](USER_GUIDE.it.md) · [Deutsch](USER_GUIDE.de.md) · [Français](USER_GUIDE.fr.md) · [Español](USER_GUIDE.es.md)
 
-**Prototype de recherche C1, ni dispositif médical ni système d'urgence.** L'usage prévu est assis, avec un petit appareil sur une table et une lumière douce. Aucune installation au-dessus du lit n'est requise pour cet usage prévu. Les mesures en position assise ne sont pas validées et le fabricant avertit du risque d'erreurs au bureau. Avant la vérification technique de l'arrêt, utiliser uniquement le [simulateur](https://solimena.github.io/breathe-sense/) ou un banc d'essai. Le mode adaptatif physique est désactivé. Première phase : adultes consentants au repos, pas de crise de panique aiguë, d'exercice, de mineurs ou de populations vulnérables/cliniques sans avis professionnel.
+**État actuel : prototype de recherche C1, pas encore commercialisé ni validé pour un usage clinique.** L'objectif est un guidage respiratoire volontaire et simple pour adultes au repos, avec une lumière douce et sans montre obligatoire. Avant la vérification physique de l'arrêt, utiliser le [simulateur](https://solimena.github.io/breathe-sense/) ou un banc d'essai. Le mode adaptatif physique est désactivé. Ne pas utiliser pendant une crise de panique aiguë, un exercice, ni pour des mineurs ou populations vulnérables/cliniques sans avis professionnel.
 
 ## 1. Découvrir l'appareil
 
@@ -10,17 +10,26 @@
 
 Kit Seeed Studio MR60BHA2 (SKU 114993387). Le radar estime les mouvements du thorax, la LED propose un rythme, le capteur de lumière ajuste la luminosité. Téléphone ou ordinateur pour les commandes locales. Ceinture cardiaque ou montre compatible facultative. [Photos, attribution et composants](../../hardware/HARDWARE_PHOTOS.md). [M1, P1]
 
-## 2. Le placer devant soi
+## 2. Choisir une position confortable
 
-![Une personne assise face au radar stable, à hauteur du thorax, exemple 0,8–1 m](../../assets/placement-seated.svg)
+![Trois positions : assis, allongé, debout ; mesures à valider](../../assets/placement-positions.svg)
 
-Pour **l'essai expérimental en position assise**, s'installer confortablement, dos soutenu et pieds au sol. Orienter le radar vers le thorax, approximativement à sa hauteur, à une distance initiale de 0,8–1 m. Dégager l'avant et rendre la lumière visible sans tendre le cou. Une seule personne dans la zone; éviter objets mobiles, obstacles réfléchissants et vibrations. Respirer normalement pendant l'acquisition : la fiche technique indique environ une minute en conditions typiques, sans garantie. Si les données restent absentes, ne pas forcer la posture ou la respiration. [M1–M2, S1, P2]
+| Position | Placement de l'appareil | État des mesures |
+|---|---|---|
+| Assis | Table stable, face au thorax, à 0,8–1 m au départ. | Usage quotidien visé; illustré dans la fiche beta, mais Wiki actuelle avertit des erreurs au bureau. À valider. |
+| Allongé | Support sûr, orienté vers le thorax, lumière visible naturellement. | Géométrie sommeil du fabricant comme référence; autres angles et usage éveillé à valider. |
+| Debout, immobile | Support stable à hauteur du thorax. Ne pas tenir l'appareil à la main. | Expérimental, non validé dans cette posture. S'asseoir en cas d'instabilité. |
+| Marche, sport, plusieurs personnes dans la zone | Ne pas utiliser les mesures radar pour se guider ou s'évaluer. | Hors conditions prévues de mesure. |
 
-## 3. Brancher et démarrer (prototype actuel)
+Dans chaque position, une seule personne dans la zone, appareil stable et thorax face au radar. La documentation récente du micrologiciel indique une zone centrale de 0,5–1,5 m; commencer les essais à 0,8–1 m. Attendre la stabilisation (environ une minute typique dans la fiche beta). Éviter obstacles réfléchissants, ventilateurs, objets mobiles et vibrations. Ne pas chercher à suivre des valeurs absentes, figées ou instables. Ne pas forcer le cou ni la posture; ne pas rester debout en cas de vertige. Le montage incliné au-dessus du lit est une référence spécifique au sommeil, non une exigence du guidage lumineux quotidien. Guidage fixe et mesures valides sont distincts. [M1–M3, S1–S2, P2]
 
-Un technicien doit installer C1, sauvegarder le micrologiciel d'origine et vérifier l'arrêt sûr. Utiliser l'entrée USB 5 V prévue et une alimentation adaptée de 5 V/1 A. La LED reste éteinte à la mise sous tension. Dans C1, le technicien active le Wi-Fi isolé depuis la console USB (`enable`); connecter le téléphone au réseau affiché, rester connecté même sans Internet, ouvrir [http://192.168.4.1](http://192.168.4.1) et saisir le code d'accès distinct de la console. Ne pas le partager. Cette procédure concerne le prototype, non l'expérience quotidienne visée. [Installation et essais](../../C1_HARDWARE.md).
+## 3. Première mise en service
 
-Après vérification de l'arrêt, choisir un rythme déjà confortable dans l'interface locale, autoriser la séance et appuyer sur Start. L'enregistrement est facultatif et nécessite un consentement distinct. Ne pas ralentir pour atteindre un chiffre. [P1, P3, S2–S3]
+**BreatheSense déjà configuré (option commerciale prévue).** Lorsqu'un appareil testé et commercialisable sera disponible, aucune installation logicielle ni intervention technique ne devrait être nécessaire. Suivre les instructions de connexion fournies, brancher l'USB, choisir une position confortable et démarrer volontairement. La mise en service commerciale n'est pas encore définie ni implémentée. C1 n'est pas prêt à la vente.
+
+**Kit Seeed acheté séparément ?** Construire BreatheSense soi-même est possible avec le projet public. Vérifier le kit 114993387, préparer un ordinateur et un câble USB de données, télécharger le paquet correspondant, sauvegarder le logiciel d'origine, installer les quatre images vérifiées et terminer les essais d'arrêt au banc. [Guide de configuration DIY](../../hardware/DIY_SETUP.md), commandes et restauration dans le [manuel technique](../../C1_HARDWARE.md). Pas de technicien obligatoire; si les vérifications ne peuvent être réalisées en sécurité, utiliser le simulateur.
+
+**C1 aujourd'hui :** brancher une alimentation adaptée 5 V/1 A à l'entrée USB prévue; LED initialement éteinte. À chaque démarrage nécessitant un accès, ouvrir la console USB à 115200 bauds, saisir `enable`, rejoindre le Wi-Fi affiché, ouvrir [http://192.168.4.1](http://192.168.4.1) et entrer le code distinct. Garder les identifiants privés. La console est une limite du prototype, pas de l'expérience commerciale prévue. Après vérification de l'arrêt, choisir un rythme confortable, autoriser et appuyer sur Start. Enregistrement avec consentement distinct. [P1, P3, S2–S3]
 
 ## 4. Suivre la lumière seulement si c'est confortable
 
@@ -45,14 +54,14 @@ Respirations/min : cycles complets; fréquence cardiaque (bpm) : battements/min.
 | Montre absente | Vérifier HRS et connexion autorisée; poursuivre sans si souhaité. |
 | Inconfort ou vertiges | Arrêter, respirer normalement; consulter pour tout symptôme nouveau ou grave. |
 
-Utiliser Stop dans l'interface, `stop` dans la console USB ou débrancher l'alimentation. Pas de reprise automatique après réinitialisation. Essoufflement sévère nouveau, douleur thoracique ou perte de connaissance nécessitent une évaluation médicale urgente; ne pas se fier à l'appareil. [M1–M2, S1–S3, P1–P4]
+Utiliser Stop dans l'interface, `stop` dans la console USB ou débrancher l'alimentation. Pas de reprise automatique après réinitialisation. Essoufflement sévère nouveau, douleur thoracique ou perte de connaissance nécessitent une évaluation médicale urgente; ne pas se fier à l'appareil. [M1–M3, S1–S3, P1–P4]
 
 ## 7. Rapport et simulation sans matériel
 
 Si l'enregistrement a été autorisé, consulter le rapport après la séance en distinguant les sources. Exporter ou supprimer les données locales; supprimer séparément les fichiers exportés. Ne pas envoyer de données physiologiques réelles sur GitHub ou dans le simulateur public.
 
-[Ouvrir le Virtual Lab](https://solimena.github.io/breathe-sense/) : sélectionner un scénario dans Replay, puis Run scenario. Données synthétiques uniquement, aucune mesure du corps. [Guide simulateur](../../simulation/VIRTUAL_LAB_GUIDE.md). [P1, P4]
+[Ouvrir le Virtual Lab](https://solimena.github.io/breathe-sense/) : sélectionner Signal loss, puis Run example. Données synthétiques uniquement, aucune mesure du corps. [Guide simulateur](../../simulation/VIRTUAL_LAB_GUIDE.md). [P1, P4]
 
 ## Pourquoi ces instructions ?
 
-[Sources et justifications M1–M2, S1–S3, P1–P4](../USAGE_RATIONALE.md). [Placement et indications divergentes du fabricant](../../hardware/PLACEMENT_GUIDE.md).
+[Sources et justifications M1–M3, S1–S3, P1–P4](../USAGE_RATIONALE.md). [Placement et indications divergentes du fabricant](../../hardware/PLACEMENT_GUIDE.md).

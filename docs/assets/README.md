@@ -14,3 +14,8 @@ placement-seated.svg, placement-interference.svg and light-guide.svg are origina
 ## Virtual Lab browser captures
 
 `virtual-lab/` contains Chromium captures from the baseline and revised synthetic Virtual Lab, with the same 14 breaths/min, 40 lux fixture. Desktop captures use 1440 × 900 and mobile emulation uses 390 × 844. See the [Virtual Lab guide](../simulation/VIRTUAL_LAB_GUIDE.md#browser-screenshots) for the comparison.
+
+placement-positions.svg is an original language-neutral schematic of seated, lying and stationary standing geometries; it is not a tested setup, RF map or reproduction of a vendor diagram. Refer to the localized posture tables for evidence status.
+
+## Mermaid-first documentation policy
+Architecture, state flows, scientific numerical summaries and synthetic report charts are now maintained in Markdown Mermaid blocks. The old six architecture/chart SVGs are retained as historical linked assets for backwards compatibility, not canonical diagrams. Photos, physical placement, light-use illustration, quick-start comic and actual Virtual Lab screenshots are intentionally retained. Do not replace them with abstract flowcharts. Quantitative figures include exact tables, units, sources and synthetic/real labels. Confidence-interval schematic is not to scale; missing observations are never joined across gaps. Prefer standard flowchart and xychart-beta syntax; check [GitHub Mermaid support](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/creating-diagrams) and rendered Markdown after edits. No new build dependencies.

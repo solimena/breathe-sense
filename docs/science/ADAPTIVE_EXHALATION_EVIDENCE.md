@@ -11,6 +11,26 @@ Reviewed 2026-12-08. Evidence register, not a systematic review or clinical prot
 | [Do Longer Exhalations Increase HRV During Slow-Paced Breathing?, 2024](https://doi.org/10.1007/s10484-024-09637-2) | Participants trained at 1:1 over 5–6 weeks, then tested at 1:1 and 1:2 at 6/min; original and replication. | No significant HRV advantage for either ratio. Direct within-participant timing comparison, not a stress-triggered transition. |
 | [iPREP applied HRV biofeedback protocol, 2024](https://doi.org/10.1007/s10484-024-09644-3) | In operational police training, distinct reset/recovery breathing techniques; individualized recovery pace, visual cue at I:E 2:3, comfort rating, deliberately flexible boundaries; practice during stressful scenarios. See Table 1, Modules 4–5, Fig. 8. | Published applied protocol adapted from clinical biofeedback and informed by field studies. Context-specific, not a trial isolating I:E or validating our proposed switch. Supports gradual and comfortable cueing rather than rigid timing. Do not copy deep breaths or holds. |
 
+### Examples of changing timing in published protocols
+
+```mermaid
+flowchart TD
+ subgraph BAE["Bae 2021: controlled timing comparison"]
+  A["Intrinsic breathing rate"] --> B["Equal and extended-exhale task blocks"]
+  B --> C["Return to paced 1:1"]
+  C --> D["Assess residual HRV"]
+ end
+ subgraph IPREP["iPREP 2024: applied protocol"]
+  E["Individualized training"] --> F["Recovery breathing at I:E 2:3"]
+  F --> G["Practice during stressful training scenarios"]
+ end
+ D -.-> H["BreatheSense research hypothesis"]
+ G -.-> H
+ H --> I["Voluntary smooth transition and autonomy"]
+```
+
+Schematic summaries, not exact trial timelines or reproduced scientific figures. Bae includes other conditions and counterbalanced order; iPREP is a distinct applied protocol. Neither establishes the proposed automatic adaptation's efficacy.
+
 ## Other comparative evidence
 
 | Source | Result and limitation |

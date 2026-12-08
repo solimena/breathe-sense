@@ -6,3 +6,5 @@ Adults at rest only in initial research, after the appropriate technical gates. 
 
 ## Complete user manuals
 [Five language editions](manual/README.md) · [Placement](../hardware/PLACEMENT_GUIDE.md) · [Evidence-to-instruction rationale](USAGE_RATIONALE.md). The existing safety requirements above remain binding. Seated use is an experimental target, not yet validated.
+
+The localized manuals distinguish current C1 DIY setup from a future preconfigured product, and describe seated, lying and exploratory standing positions. [Placement and evidence](../hardware/PLACEMENT_GUIDE.md). No new posture has been validated.

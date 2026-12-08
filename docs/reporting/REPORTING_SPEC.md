@@ -3,5 +3,52 @@ Protocol V0 proposed evaluation: 2 min spontaneous baseline, 6 min optional guid
 Report include session ID, version, timestamps, protocol, sources, coverage, before/during/after, charts, events, missingness, comfort optional and adverse event/stop reason. No causal or anxiety inference. PDF client-side print, CSV/JSON with schema; history compare only matching protocol/posture and source or mark differences. Use synthetic golden report fixture with known metrics and missing data.
 
 ## Visual companion
-![Synthetic report illustration, not real data](../assets/session-report-example.svg)
+```mermaid
+flowchart LR
+ B["Baseline: spontaneous, 2 min"] --> D["Optional guidance: 6 min"]
+ D --> A["Post: spontaneous, 2 min"]
+ B --> V["Valid sample windows by source"]
+ D --> V
+ A --> V
+ V --> K["Medians, coverage, synchronization, comfort and events"]
+ V --> M["Missing / invalid: explicit gaps; never zero-fill"]
+ K --> R["Local report and optional export"]
+ M --> R
+```
+
+### Synthetic chart example
+
+These are explicitly illustrative numbers, not a recorded session. Sample at minute 5 is invalid; the measured trace is deliberately split into two plots so no line crosses the gap. A real report overlays the guide with valid measured segments and marks stages and missingness.
+
+```mermaid
+xychart-beta
+ title "Synthetic measured breathing before gap"
+ x-axis "Sample time (min)" ["0","1","2","3","4"]
+ y-axis "Breaths/min" 0 --> 30
+ line [22,22,21,19,17]
+```
+
+**Minute 5: no valid measurement.** Do not interpolate or interpret as zero.
+
+```mermaid
+xychart-beta
+ title "Synthetic measured breathing after gap"
+ x-axis "Sample time (min)" ["6","7","8","9","10"]
+ y-axis "Breaths/min" 0 --> 30
+ line [15,14,14,15,14]
+```
+
+
+```mermaid
+xychart-beta
+ title "Synthetic guide during authorized interval"
+ x-axis "Sample time (min)" ["2","3","4","5","6","7","8"]
+ y-axis "Breaths/min" 0 --> 30
+ line [21,19,17,16,15,14,14]
+```
+
+| Minute | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Measured | 22 | 22 | 21 | 19 | 17 | — | 15 | 14 | 14 | 15 | 14 |
+| Guide | — | — | 21 | 19 | 17 | 16 | 15 | 14 | 14 | — | — |
 The chart illustrates missing-data display; the formulas above govern actual reports.
