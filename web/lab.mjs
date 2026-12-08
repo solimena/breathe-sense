@@ -256,7 +256,7 @@ function refresh() {
   const subject = scriptedState(scenario, row[0]);
   put('scripted-state', 'Scripted state: ' + subject);
   const comparison = observation.update(history, [18,20].includes(scenario) && row[0] < 45000 ||
-    scenario === null && !replay && !current?.[18] && !terminated);
+    scenario === null && !replay && !!row[18] && row[19] === 0);
   put('observation', `${comparison.state} · reference ${show(comparison.reference)} · recent ${show(comparison.rate)} breaths/min · coverage ${show(100 * comparison.coverage, 0)}% · cycle variability (MAD) ${show(comparison.intervalMad, 2)} s`);
   const timing = cycleTiming(row[3], row[28] ?? .5);
   const timingLabel = timing ? `Guide: inhale ${show(timing.inhale, 2)} s, exhale ${show(timing.exhale, 2)} s` : 'No active guide timing';
@@ -281,6 +281,9 @@ function refresh() {
   updateTiming();
   const chartRows = checked('full-trend') ? history : history.slice(-501);
   const chartOptions = { full: !!checked('full-trend'), markers: events };
+  const extent = chartOptions.full ? 'full synthetic run' : 'recent 50 synthetic seconds';
+  $('breathing-chart').setAttribute('aria-label', 'Breathing — measured vs guide, with model rate (breaths/min), ' + extent);
+  $('heart-chart').setAttribute('aria-label', 'Heart rate — radar vs wearable (bpm), ' + extent);
   drawSignal($('breathing-chart'), chartRows, { ...chartOptions, series: [6, 3, 26], min: 0, max: 40, target });
   drawSignal($('heart-chart'), chartRows, { ...chartOptions, series: [8, 9], min: 20, max: 260 });
   if ($('advanced').open) {
