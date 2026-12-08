@@ -100,7 +100,7 @@ export function drawSignal(canvas, rows, { series, min, max, target, includeZero
     ctx.stroke();
   }
   for (const [i, column] of series.entries()) {
-    ctx.strokeStyle = [green, blue, amber][i];
+    ctx.strokeStyle = [green, blue, '#d6adf2'][i];
     ctx.lineWidth = 1.7;
     ctx.setLineDash(i === 2 ? [2, 3] : i ? [5, 3] : []);
     ctx.beginPath();

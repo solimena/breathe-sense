@@ -74,7 +74,7 @@ scenarios.push(
 );
 scenarioHelp[0] = ['Observe only — no light', 'Observing synthetic breathing with the light intentionally off.'];
 scenarioHelp.push(
-  ['Baseline to recovery', 'Starts with an intentionally dark baseline. Watch independent breathing and heart-rate changes, then an authorized timing experiment.'],
+  ['Baseline to recovery', 'Watch a dark baseline, changing readings and an authorized timing experiment.'],
   ['Incomplete recovery', 'Starts elevated without a reference. The participant does not confirm a slower pace.'],
   ['Excitement and signal loss', 'An exciting event can produce similar readings. Movement interrupts the radar estimate and the wearable becomes unavailable.'],
   ['Slow breathing, observation only', 'The model breathes four times per minute. The current estimator may be unavailable at this rate.']

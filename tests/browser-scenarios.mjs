@@ -60,6 +60,13 @@ try {
         assert.ok(g >= b && b >= r, id + ' must preserve the participant hue');
       }
     }
+    if (id === 'S01') {
+      await page.locator('#speed').selectOption('10');
+      await page.clock.runFor(4000);
+      assert.match(await page.locator('#run-state').textContent(), /^Completed/);
+    }
+    if (id === 'S15') assert.match(await page.locator('#message').textContent(), /Start refused/);
+    if (id === 'S20') assert.match(await page.locator('#observation').textContent(), /Insufficient reference/);
     await page.locator('#stop').click();
     assert.equal(await rgb(page), 'rgb(0, 0, 0)', id);
     assert.match(await page.locator('#run-state').textContent(), /^Stopped/, id);
