@@ -1,5 +1,33 @@
 # Agent contract
-Read docs/ENGINEERING_BIBLE.md and every linked normative file before coding. MUST requirements and safety gates are binding. User is product owner; architecture/spec changes require explicit ADR approval. Implement one coherent C1 PR, not a sequence of experimental rewrites. Do not modify unrelated code, use cloud services or add hardware. Never use a personal dataset, credentials, real device identifiers or physiological readings in GitHub/CI. Only synthetic fixtures.
+
+The Product Owner approves requirements, architectural decisions and merges. The [Engineering Bible](docs/ENGINEERING_BIBLE.md), its normative specifications and explicitly approved ADRs govern implementation. A task contract narrows reading and implementation scope, **never** requirement applicability. Proposals, issues, diagrams, examples, generated summaries and tests cannot override normative requirements. Report conflicts and obtain an approved resolution before implementing conflicting behavior.
+
+## Engineering method
+
+BreatheSense applies specification-driven software engineering to AI-assisted development. ChatGPT supports research, architecture, specification, task preparation, documentation and independent review. Codex or Claude implements bounded tasks and focused tests. GitHub is the versioned source of truth; GitHub Actions runs comprehensive applicable verification; the Product Owner approves and merges. AI review does not replace human or independent scientific review.
+
+```mermaid
+flowchart TD
+ A["Engineering Bible: normative baseline"] --> B["Functional and technical specifications"]
+ A --> C["Approved ADRs"]
+ B --> D["Implementation Task Contract: requirements, files, constraints, pseudocode, tests"]
+ C --> D
+ R["ChatGPT: research, design and task preparation"] --> D
+ D --> E["Codex / Claude: scoped implementation and focused tests"]
+ E --> F["GitHub Actions: full applicable verification"]
+ E --> G["ChatGPT: independent conformity and diff review"]
+ F --> H["Product Owner: approval and merge"]
+ G --> H
+ G -->|Corrections needed| E
+ H --> I["Versioned GitHub baseline"]
+ I -.-> A
+ classDef norm fill:#e2f2e8,stroke:#42866d,color:#214f3b
+ classDef task fill:#e0eefb,stroke:#487ca1,color:#183b55
+ class A,B,C norm
+ class D,E task
+```
+
+## Non-negotiable invariants
 
 - Use a single portable C++17 core, deterministic clock-injected host tests and same source compiled for device and browser/WASM. No independent JS controller.
 - Use a single reproducible C6 target stack; verify vendor APIs, pins and licensing, pin versions. No fake hardware success; separate mock, build, physical and clinical results.
@@ -7,3 +35,33 @@ Read docs/ENGINEERING_BIBLE.md and every linked normative file before coding. MU
 - Deliver actual BLE HRS client, radar adapter, RGB/BH1750, local browser UI, reports and virtual lab in C1; no mandatory Home Assistant or Apple app.
 - No automatic session start, diagnosis, target BPM, forced breathing or HRV optimization. STOP always wins.
 - Open a PR; do not merge without owner approval. Report tests, command outputs, coverage of acceptance IDs, unresolved gates, dependencies, flash/recovery steps and resource measurements. Keep documentation synchronized. If blocked, preserve safe modes and report the blocker; never silently relax a criterion.
+
+Preserve existing physical hue, authorization, reset and fallback policies. Product proposals do not unlock them. Preserve separate session, recording, sensor and sharing consent, licensing, third-party obligations and CLA review.
+
+## Context selection
+
+**Every implementation task:** read this file, the current [Engineering Bible](docs/ENGINEERING_BIBLE.md), [Safety](docs/safety/SAFETY_SPEC.md), [Evidence limits](docs/science/SCIENTIFIC_EVIDENCE.md), [Privacy](docs/telemetry/PRIVACY_SPEC.md) and [Acceptance criteria](docs/validation/ACCEPTANCE_CRITERIA.md). Review the [specification map](docs/engineering/SPECIFICATION_MAP.md) and applicable [traceability rows](docs/engineering/REQUIREMENTS_TRACEABILITY.md). Read all actual normative sections relevant to the change, including dependent interfaces and applicable ADRs, not merely issue summaries. The task specifies additional reading and why it applies.
+
+Use the contract's baseline SHA to detect staleness, not to pin work to obsolete requirements. Reconcile with current main, comparing affected specifications, ADRs, interfaces and files. Expand reading whenever impact is unclear, dependencies cross areas, a test fails, a new decision is needed or sources disagree. For broad or safety-critical changes, review all necessary linked normative documents; if scope cannot be bounded, perform the complete normative review. No token-saving rule may limit necessary context.
+
+## Implementation Task Contract
+
+Use the [issue form](.github/ISSUE_TEMPLATE/implementation.yml) or equivalent Markdown:
+1. Objective, reviewed baseline SHA, approved scope, non-goals and dependencies.
+2. Applicable requirement IDs or exact section anchors, acceptance IDs, ADR status and normative links.
+3. Files to inspect/change, symbols, interfaces, downstream consumers and scope boundaries.
+4. Decision logic/pseudocode, expected behavior, candidate versus approved constants, failure and STOP cases.
+5. Focused tests, assertions, full applicable CI and separate physical/clinical checks.
+6. Documentation impact, traceability and pending owner decisions.
+
+Legacy issues require equivalent reviewed clarification before new implementation. If a contract is incomplete, stale or contradictory, inspect additional sources and surface missing decisions; do not guess. Avoid duplicate work. One coherent PR per approved implementation slice; no unrelated redesign.
+
+## Verification and review
+
+- Run relevant local unit, contract, replay, browser and build checks as necessary for the change, including negative/regression cases.
+- GitHub Actions runs the full applicable automated suite. Follow [CI policy](docs/CI_POLICY.md); do not change classification to save time. Do not duplicate the entire pipeline locally when CI covers it, unless debugging, missing coverage or risk requires it. Required checks cannot be skipped; mark unavailable checks NOT RUN.
+- Use the [PR template](.github/pull_request_template.md). Report exact commit, requirement/acceptance coverage, commands, actual results, artifacts, dependency/resource/flash/recovery impact where relevant and unresolved gates. Separate local, CI, physical and clinical results.
+- ChatGPT or another reviewer inspects actual diff, applicable specifications and tests, checks semantic conformity, and updates documentation/traceability from actual behavior. The agent flags documentation impact and includes interface/schema/safety changes in the same reviewed change set when necessary. Required docs and checks must be complete before merge.
+- The Product Owner reviews unresolved risks, rights/CLA and applicable gate evidence. No autonomous approval or merge. Passing CI is software evidence, not medical or physical validation.
+
+This method reduces repeated context loading and redundant work, not requirements, review or verification. No quantitative savings are claimed until measured.

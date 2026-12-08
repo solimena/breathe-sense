@@ -1,0 +1,37 @@
+# Requirements traceability
+
+Initial navigation matrix at `38712788006c60c750c69af9377c0d2fbb2ab6d2`. Maps existing requirement families to implementation and acceptance areas, not exhaustive line-by-line coverage or new test results. Exact meanings are in the source specifications and [acceptance matrix](../validation/ACCEPTANCE_CRITERIA.md). File groups are starting points for inspection, not claims that every line is verified.
+
+| Requirement / source | Implementation area | Acceptance IDs | Existing verification entry points |
+|---|---|---|---|
+| [P01–P07](../product/PRODUCT_DESIGN.md) | core/breathe.*, firmware/*, web/* | AC01–03, AC08–12, AC15 | contract, target build, browser, parity; product review |
+| [HW01–HW05](../hardware/HARDWARE_SPEC.md) | platformio.ini, firmware/main.cpp, firmware/device.hpp, core/radar.* | AC01, AC07, AC13–14 | target build, H0/G1/G2 physical measurements |
+| [S01–S07](../safety/SAFETY_SPEC.md) | core/breathe.*, firmware/main.cpp, firmware/web.cpp, web/app.mjs | AC02–07, AC09, AC11, AC15 | tests/contract.cpp, tests/replay.cpp, browser; physical STOP separate |
+| [UX01–UX04](../product/UX_SPEC.md) | core/breathe.*, firmware/main.cpp, web/lab* | AC04–07, AC14 | contract, replay S05–S10/S14/S17, browser-scenarios; physical optics pending |
+| [Controller: state machine and control math](../algorithms/ALGORITHM_SPEC.md) | core/breathe.*, simulator/lab.*, firmware/main.cpp | AC02–07, AC12 | contract, replay, parity; physical adaptation locked |
+| [SP01–SP03](../algorithms/SIGNAL_PROCESSING.md) | core/radar.*, core/breathe.*, simulator/lab.* | AC03–06, AC09, AC13 | contract, replay, parity; independent G1 reference |
+| [Architecture](../architecture/SOFTWARE_ARCHITECTURE.md) | core/*, firmware/*, simulator/*, web/*, build files | AC01, AC12, AC14 | native/target/WASM builds, tests/parity.mjs; physical resource checks separate |
+| [BLE01–BLE03](../architecture/BLE_SPEC.md) | core/breathe.*, firmware/ble.cpp, firmware/device.hpp | AC08, AC09, AC14 | contract HRS vectors, S11/S12, browser/target build |
+| [T01–T03](../telemetry/TELEMETRY_SPEC.md), [data model](../telemetry/DATA_MODEL.md) | firmware/device.hpp, firmware/main.cpp, firmware/web.cpp, core/storage_policy.hpp, web/report.mjs, simulator/abi.cpp | AC09–12 | contract, S13, tests/report.mjs, browser, parity |
+| [Privacy](../telemetry/PRIVACY_SPEC.md) | firmware/web.cpp, firmware/ble.cpp, web/app.mjs, storage | AC09, AC11 | contract, browser fixture; device security/delete G2 |
+| [Dashboard](../reporting/DASHBOARD_SPEC.md), [report metrics](../reporting/REPORTING_SPEC.md) | web/app.mjs, web/report.mjs, web/device.html, web/style.css | AC09–11, AC15 | tests/report.mjs, tests/browser.mjs; semantic/accessibility review |
+| [SIM01](../simulation/SIMULATION_SPEC.md), [model](../simulation/PHYSIOLOGICAL_MODEL.md), [scenarios](../simulation/TEST_SCENARIOS.md) | simulator/*, core/*, web/lab*, web/scenarios.mjs | AC01, AC12, AC15 | tests/replay.cpp, tests/parity.mjs, tests/lab-view.test.mjs, tests/browser-scenarios.mjs |
+| [Evidence limits](../science/SCIENTIFIC_EVIDENCE.md), [user guide](../product/USER_GUIDE.md) | public copy, UI labels, reports, decisions | AC15, applicable AC02–07 | claim review and gate decisions; no efficacy inferred |
+| [Validation](../validation/VALIDATION_PLAN.md), [roadmap](../ROADMAP.md), [ADR-002](../adr/ADR-002_BASELINE.md) | release evidence, CI, hardware runbook | AC01–15 | [C1 evidence](../C1_EVIDENCE.md), [C1.2 verification](../simulation/C1_2_VERIFICATION.md), actual CI/physical artifacts |
+
+Unnumbered requirements use source path and exact section or quoted invariant; do not invent IDs. Mapping is a review aid, not certification. Consult actual verification records and later reviewed evidence. No new verification results obtained by writing this matrix.
+
+## Per-task trace
+
+Issue and PR carry detailed deltas, not duplicated normative text.
+
+| Requirement + source revision | Acceptance ID | Actual file/symbol | Named assertion/artifact/review | Result/environment/limitation |
+|---|---|---|---|---|
+| Example: UX02 at task base | AC07 | To be specified | Envelope/quantization assertions to be named | NOT RUN (example) |
+| Example: UX04 / S02 | AC02, AC07 | To be specified | STOP priority, no stale output; physical latency separate | NOT RUN (example) |
+
+Use PASS / FAIL / NOT RUN / N/A with reason; link CI run/commit and test or artifact. Planned checks are NOT RUN; host results do not pass hardware gates. N/A must be justified. Update structural mappings when they change; preserve prior evidence records. Independent reviewer inspects actual code, dependencies, source specs and assertions. Owner decides unresolved risks and gates.
+
+## Planned consistency checks
+
+Candidates: links/anchors, requirement ID existence, named test references, configuration/schema compatibility and safety-invariant tests. Not implemented here; CI and classifier unchanged. Automation cannot certify semantic consistency or scientific validity. Manual conformity review mandatory; add useful checks in a separately reviewed task.
