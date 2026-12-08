@@ -1,0 +1,313 @@
+#include "device.hpp"
+#include "storage_policy.hpp"
+#include <LittleFS.h>
+#include <WebServer.h>
+#include <WiFi.h>
+
+#ifndef BS_BUILD_ID
+#define BS_BUILD_ID "development"
+#endif
+
+namespace device {
+namespace {
+WebServer server(80);
+String token;
+bool mounted = false, enabled = false;
+uint32_t storageErrors = 0;
+uint64_t lastWrite = 0;
+constexpr const char* root = "/session/";
+
+String num(double value, int decimals = 5) {
+    return std::isfinite(value) ? String(value, decimals) : String("null");
+}
+String ms(uint64_t value) {
+    char buffer[24];
+    snprintf(buffer, sizeof(buffer), "%llu", static_cast<unsigned long long>(value));
+    return buffer;
+}
+String hexId(uint32_t id) {
+    char buffer[9];
+    snprintf(buffer, sizeof(buffer), "%08lx", static_cast<unsigned long>(id));
+    return buffer;
+}
+String fileName(uint32_t id, const char* suffix = "") { return root + hexId(id) + suffix; }
+String row(const Snapshot& s) {
+    String out;
+    out.reserve(310);
+    const double data[] = {
+        double(s.now), double(s.guide.mode), double(s.guide.reason), s.guide.pace, s.guide.phase,
+        s.guide.target, s.rate.value, s.phase.valid() ? s.phase.value : missing(),
+        s.radarHeart.value, s.bleHeart.valid() ? s.bleHeart.value : missing(),
+        s.vendorBreath, s.filtered, s.guide.error, s.guide.brightness,
+        double(s.guide.rgb[0]), double(s.guide.rgb[1]), double(s.guide.rgb[2]),
+        double(s.guide.closedLoop), double(s.guide.active), double(s.guide.stage),
+        double(s.phase.quality), double(s.bleHeart.quality), missing(), missing(),
+        double(s.guide.previousMode), s.guide.previousTarget, missing(),
+        double(s.sequence), double(s.rate.quality), double(s.radarHeart.quality),
+        double(s.presence), s.lux, double(s.dropped), double(s.rawDropped),
+        double(s.malformed), double(s.gaps), double(s.duplicates), s.distance.value,
+        s.estimate.value, double(s.revision)
+    };
+    out = '[';
+    for (unsigned i = 0; i < std::size(data); ++i) {
+        if (i) out += ',';
+        out += num(data[i], i == 0 ? 0 : 5);
+    }
+    return out + ']';
+}
+
+bool append(const String& path, const String& line, size_t limit) {
+    if (!mounted) return false;
+    const auto free = LittleFS.totalBytes() - LittleFS.usedBytes();
+    if (free < StoragePolicy::reserve) return false;
+    File file = LittleFS.open(path, FILE_APPEND);
+    if (!file || !StoragePolicy::append(file.size(), line.length() + 2, limit, free)) return false;
+    return file.println(line) == line.length() + 2;
+}
+void drain() {
+    Snapshot s;
+    for (int i = 0; i < 12 && xQueueReceive(observations, &s, 0) == pdTRUE; ++i) {
+        const auto path = fileName(s.session);
+        if (!LittleFS.exists(path) && s.guide.reason != Reason::Started) continue;
+        if (s.guide.reason == Reason::Started) {
+            const String meta = "{\"schema_version\":1,\"session_id\":\"" + hexId(s.session) +
+                "\",\"protocol_id\":\"" + (s.baseline ? "V0" : "manual") +
+                "\",\"protocol_version\":1,\"build_id\":\"" BS_BUILD_ID
+                "\",\"hardware_revision\":\"MR60BHA2-XIAO-ESP32C6-unverified\",\"radar_revision\":" +
+                String(s.revision) + ",\"simulated\":false,\"consent_recording\":true,\"start_monotonic_ms\":" +
+                ms(s.now) + ",\"time_quality\":\"receive_only\",\"profile\":{\"duration\":" +
+                String(s.duration) + ",\"baseline\":" + String(s.baseline) + ",\"post\":" + String(s.post) +
+                ",\"q\":" + num(s.q) + ",\"fallback\":" + num(s.authorizedPace) +
+                ",\"target\":null,\"min\":6,\"max\":30,\"step\":0.5,\"dwell\":30000}}";
+            if (!append(path, meta, StoragePolicy::samples)) { ++storageErrors; continue; }
+        }
+        if (!append(path, row(s), StoragePolicy::samples)) ++storageErrors;
+        if (!s.guide.active) {
+            const String end = "{\"end_ms\":" + ms(s.now) + ",\"termination_reason\":" +
+                String(int(s.guide.reason)) + ",\"storage_errors\":" + String(storageErrors) +
+                ",\"dropped\":" + String(s.dropped) + ",\"raw_dropped\":" + String(s.rawDropped) + "}";
+            if (!append(path, end, StoragePolicy::samples + 512)) ++storageErrors;
+        }
+    }
+    Raw raw;
+    const char digits[] = "0123456789abcdef";
+    for (int i = 0; i < 8 && xQueueReceive(rawFrames, &raw, 0) == pdTRUE; ++i) {
+        if (!LittleFS.exists(fileName(raw.session))) continue;
+        String line = "{\"rx_monotonic_ms\":" + ms(raw.now) + ",\"seq\":" + String(raw.sequence) +
+                      ",\"type\":" + String(raw.type) + ",\"frame_hex\":\"";
+        line.reserve(line.length() + 2 * raw.size + 4);
+        for (unsigned j = 0; j < raw.size; ++j) {
+            line += digits[raw.bytes[j] >> 4];
+            line += digits[raw.bytes[j] & 15];
+        }
+        if (!append(fileName(raw.session, ".raw"), line + "\"}", StoragePolicy::raw)) ++storageErrors;
+    }
+    BeatPacket beat;
+    for (int i = 0; i < 8 && xQueueReceive(beats, &beat, 0) == pdTRUE; ++i) {
+        if (!LittleFS.exists(fileName(beat.session))) continue;
+        const auto& m = beat.measurement;
+        String line = "{\"rx_monotonic_ms\":" + ms(beat.now) +
+            ",\"source_id\":\"ble_hrs\",\"time_quality\":\"receive_only\",\"hr_protocol_value\":" +
+            String(m.hr) + ",\"energy\":" + (m.hasEnergy ? String(m.energy) : String("null")) +
+            ",\"contact_supported\":" + (m.contactSupported ? "true" : "false") +
+            ",\"contact_detected\":" + (m.contactDetected ? "true" : "false") + ",\"rr_interval_ms\":[";
+        for (unsigned j = 0; j < m.count; ++j) {
+            if (j) line += ',';
+            line += num(HrsMeasurement::rrMs(m.rr[j]));
+        }
+        if (!append(fileName(beat.session, ".hrs"), line + "]}", StoragePolicy::beats)) ++storageErrors;
+    }
+}
+
+bool hexName(const String& id) {
+    if (id.length() != 8) return false;
+    for (unsigned i = 0; i < 8; ++i)
+        if (!isxdigit(static_cast<unsigned char>(id[i]))) return false;
+    return true;
+}
+unsigned history(String* result) {
+    if (result) *result = "[";
+    unsigned count = 0;
+    auto dir = LittleFS.open(root);
+    if (dir) {
+        auto entry = dir.openNextFile();
+        while (entry) {
+            const String full = entry.name();
+            const String name = full.substring(full.lastIndexOf('/') + 1);
+            if (hexName(name)) {
+                if (result) {
+                    if (count) *result += ',';
+                    *result += "\"" + name + "\"";
+                }
+                ++count;
+            }
+            entry.close();
+            entry = dir.openNextFile();
+        }
+    }
+    if (result) *result += ']';
+    return count;
+}
+void reply(int status = 200, const String& data = "{}") {
+    server.send(status, "application/json", data);
+}
+bool authenticate(bool write = false, bool urgent = false) {
+    server.sendHeader("Cache-Control", "no-store");
+    const auto authorization = server.header("Authorization");
+    if (authorization.length() != token.length() + 7 || !authorization.startsWith("Bearer ")) {
+        reply(401); return false;
+    }
+    unsigned difference = 0;
+    for (unsigned i = 0; i < token.length(); ++i) difference |= token[i] ^ authorization[i + 7];
+    if (difference) { reply(401); return false; }
+    const auto origin = server.header("Origin");
+    if (write && (origin != "http://192.168.4.1" || server.header("X-BreatheSense") != "1")) {
+        reply(403); return false;
+    }
+    if (write && !urgent) {
+        const auto now = clockMs();
+        if (lastWrite && now - lastWrite < 300) { reply(429); return false; }
+        lastWrite = now;
+    }
+    return true;
+}
+void stream(const String& path, const char* type) {
+    auto file = LittleFS.open(path, FILE_READ);
+    if (!file) { reply(404); return; }
+    server.sendHeader("Cache-Control", "no-store");
+    server.streamFile(file, type);
+}
+bool boolean(const char* key) { return server.arg(key) == "1"; }
+double number(const char* key) {
+    const auto field = server.arg(key);
+    char* end = nullptr;
+    const auto value = strtod(field.c_str(), &end);
+    return field.length() && end && !*end ? value : NAN;
+}
+void routes() {
+    const char* headers[] = {"Authorization", "Origin", "X-BreatheSense"};
+    server.collectHeaders(headers, std::size(headers));
+    server.on("/", HTTP_GET, [] { stream("/index.html", "text/html; charset=utf-8"); });
+    server.on("/style.css", HTTP_GET, [] { stream("/style.css", "text/css"); });
+    server.on("/app.mjs", HTTP_GET, [] { stream("/app.mjs", "text/javascript"); });
+    server.on("/report.mjs", HTTP_GET, [] { stream("/report.mjs", "text/javascript"); });
+    server.on("/api/v1/events", HTTP_GET, [] {
+        if (!authenticate()) return;
+        // Bounded single-event SSE response. Clients resume from snapshots without a backlog.
+        const auto s = snapshot();
+        server.send(200, "text/event-stream", "data: " + row(s) + "\n\n");
+    });
+    server.on("/api/v1/meta", HTTP_GET, [] {
+        if (!authenticate()) return;
+        reply(200, "{\"schema_version\":1,\"adaptive_enabled\":false,\"build_id\":\"" BS_BUILD_ID
+                   "\",\"storage_errors\":" + String(storageErrors) + "}");
+    });
+    server.on("/api/v1/start", HTTP_POST, [] {
+        if (!authenticate(true)) return;
+        if (!boolean("consent") || snapshot().guide.active || uxQueueMessagesWaiting(starts)) {
+            reply(409); return;
+        }
+        Command command;
+        command.record = boolean("record");
+        command.raw = command.record && boolean("raw");
+        if (command.record && (!mounted || !StoragePolicy::admit(history(nullptr),
+                LittleFS.totalBytes() - LittleFS.usedBytes()))) {
+            reply(507); return;
+        }
+        command.config.pace = number("pace");
+        if (boolean("longExhale")) {
+            command.config.q = .4;
+            command.config.exhaleOptIn = true;
+        }
+        if (boolean("evaluation")) {
+            command.config.duration = 600000;
+            command.config.baseline = command.config.post = 120000;
+        }
+        if (!command.config.valid()) { reply(400); return; }
+        reply(xQueueSend(starts, &command, 0) == pdTRUE ? 202 : 409);
+    });
+    server.on("/api/v1/stop", HTTP_POST, [] {
+        if (!authenticate(true, true)) return;
+        stopRequest = boolean("discomfort") ? 2 : 1;
+        reply(202);
+    });
+    server.on("/api/v1/history", HTTP_GET, [] {
+        if (!authenticate()) return;
+        String list;
+        history(&list);
+        reply(200, list);
+    });
+    server.on("/api/v1/session", HTTP_GET, [] {
+        if (!authenticate()) return;
+        const auto id = server.arg("id");
+        if (!hexName(id)) { reply(400); return; }
+        const auto active = snapshot();
+        if (active.guide.active && id == hexId(active.session)) { reply(409); return; }
+        const auto kind = server.arg("kind");
+        const String suffix = kind == "raw" ? ".raw" : kind == "hrs" ? ".hrs" : "";
+        stream(root + id + suffix, "application/x-ndjson");
+    });
+    server.on("/api/v1/delete", HTTP_POST, [] {
+        if (!authenticate(true)) return;
+        const auto id = server.arg("id");
+        const auto s = snapshot();
+        if (!hexName(id) || (s.guide.active && id == hexId(s.session))) { reply(409); return; }
+        bool ok = LittleFS.remove(root + id);
+        for (const char* suffix : {".raw", ".hrs"}) {
+            const auto sidecar = root + id + suffix;
+            if (LittleFS.exists(sidecar)) ok = LittleFS.remove(sidecar) && ok;
+        }
+        reply(ok ? 200 : 404);
+    });
+    server.on("/api/v1/ble", HTTP_GET, [] { if (authenticate()) reply(200, bleStatus()); });
+    server.on("/api/v1/ble", HTTP_POST, [] {
+        if (!authenticate(true)) return;
+        const auto command = server.arg("command");
+        if (command == "scan") { reply(scanBle() ? 202 : 409); return; }
+        if (command == "forget") { bleDeactivate(); reply(202); return; }
+        if (command == "select" && boolean("subject"))
+            reply(selectBle(server.arg("candidate").toInt()) ? 202 : 409);
+        else reply(400);
+    });
+    server.onNotFound([] { reply(404); });
+}
+
+String secret(unsigned length) {
+    constexpr char alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+    String value;
+    for (unsigned i = 0; i < length; ++i) value += alphabet[esp_random() % (sizeof(alphabet) - 1)];
+    return value;
+}
+}
+
+void runWeb(void*) {
+    mounted = LittleFS.begin(false);
+    if (mounted) LittleFS.mkdir("/session");
+    routes();
+    String line;
+    for (;;) {
+        while (Serial.available()) {
+            const char c = Serial.read();
+            if (c == '\n' || c == '\r') {
+                if (line == "enable" && !enabled && mounted && LittleFS.exists("/index.html")) {
+                    WiFi.mode(WIFI_AP);
+                    const String password = secret(20);
+                    token = secret(32);
+                    const String ssid = "BreatheSense-" + hexId(esp_random()).substring(0, 4);
+                    if (WiFi.softAP(ssid.c_str(), password.c_str(), 1, false, 1)) {
+                        enabled = true;
+                        server.begin();
+                        Serial.printf("SSID %s\nWPA passphrase %s\nLocal access code %s\nhttp://192.168.4.1\n",
+                                      ssid.c_str(), password.c_str(), token.c_str());
+                    }
+                }
+                if (line == "stop") stopRequest = 1;
+                line.clear();
+            } else if (line.length() < 20) line += c;
+        }
+        if (mounted) drain();
+        if (enabled) server.handleClient();
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
+}
+}

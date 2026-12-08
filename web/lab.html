@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>BreatheSense · Virtual Lab</title><link rel="stylesheet" href="style.css">
+<script type="module" src="lab.mjs"></script></head>
+<body data-mode="synthetic">
+<header class="sticky"><div><small>BreatheSense / Synthetic data</small><h1>Virtual Lab</h1></div><button class="stop" id="stop">Stop</button></header>
+<main>
+<section class="grid">
+<div class="panel">
+<div class="row between"><div><h2>Integrated RGB</h2><div id="state" class="status">Loading shared engine…</div><small id="reason"></small></div><div class="led" id="light" aria-label="Simulated LED"></div></div>
+<div class="stats" id="stats"></div>
+<div class="row"><button id="play">Pause</button><button id="step">Step 100 ms</button><label>Speed <select id="speed"><option>1</option><option>10</option></select>×</label></div>
+</div>
+<div class="panel"><h2>Session</h2>
+<form id="start-form">
+<div class="fields"><label>Comfortable pace <input id="pace" type="number" min="6" max="30" step=".5" value="14" required></label>
+<label>Synthetic target <input id="target" type="number" min="6" max="30" step=".5" value="12" required></label></div>
+<div class="checks"><label><input id="consent" type="checkbox" required> Authorize simulated guidance</label>
+<label><input id="record" type="checkbox"> Record this synthetic session</label>
+<label><input id="adaptive" type="checkbox" checked> Exercise adaptive controller</label>
+<label><input id="long-exhale" type="checkbox"> Opt in to inhale:exhale 2:3</label>
+<label><input id="evaluation" type="checkbox"> V0 baseline, guidance and post</label></div>
+<div class="row"><button class="primary" type="submit">Start</button><button type="button" id="comfort">Confirm current pace</button><button type="button" id="discomfort">Discomfort</button><button type="button" id="previous">Previous pace</button></div>
+</form></div>
+</section>
+<section class="panel"><h2>Synthetic person and sensors</h2>
+<div class="fields">
+<label>Spontaneous breaths/min <input id="rate" type="number" min="5" max="35" value="14"></label>
+<label>Heart rate (bpm) <input id="heart" type="number" min="20" max="250" value="75"></label>
+<label>Response lag (s) <input id="lag" type="number" min=".2" max="60" value="8"></label>
+<label>Motion <input id="motion" type="range" min="0" max="1" step=".01" value="0"></label>
+<label>Noise <input id="noise" type="range" min="0" max=".5" step=".005" value=".015"></label>
+<label>Drift <input id="drift" type="range" min="0" max=".3" step=".005" value=".02"></label>
+<label>Lux <input id="lux" type="number" min="0" max="20000" value="40"></label>
+<label>Presence <select id="presence"><option value="1">Present</option><option value="0">Unknown</option><option value="2">Absent</option></select></label>
+</div>
+<div class="row"><label><input id="follows" type="checkbox" checked> Follows guide</label><label><input id="quality" type="checkbox" checked> Usable signal</label>
+<label><input id="drop" type="checkbox"> Dropout</label><label><input id="invert" type="checkbox"> Invert phase</label>
+<label><input id="multibody" type="checkbox"> Second source</label><label><input id="ble" type="checkbox" checked> BLE connected</label>
+<label><input id="malformed" type="checkbox"> Malformed HRS</label></div>
+</section>
+<section class="panel"><h2>Replay</h2><div class="row">
+<select id="scenario" aria-label="Scenario"></select><button id="run-scenario">Run scenario</button><button id="reset">Reset</button>
+<button id="trace">Export input trace</button><label>Import input trace <input type="file" id="import-trace" accept=".json,application/json"></label></div>
+<p id="message" role="status"></p></section>
+<section class="panel"><h2>Live signals</h2><div id="plots"></div></section>
+<section class="panel" id="report"><h2>Session report</h2><div id="report-controls"></div><div id="report-body"></div></section>
+</main></body></html>

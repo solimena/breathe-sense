@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BreatheSense session v1",
+  "type": "object",
+  "required": ["schema_version", "simulated", "session_id", "consent_recording", "start_monotonic_ms", "profile", "rows"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "simulated": { "type": "boolean" },
+    "session_id": { "type": "string", "pattern": "^[A-Za-z0-9-]{1,64}$" },
+    "consent_recording": { "const": true },
+    "start_monotonic_ms": { "type": "integer", "minimum": 0 },
+    "end_ms": { "type": ["integer", "null"], "minimum": 0 },
+    "protocol_id": { "type": "string" },
+    "protocol_version": { "type": "integer" },
+    "build_id": { "type": "string" },
+    "hardware_revision": { "type": ["string", "null"] },
+    "radar_revision": { "type": ["integer", "null"] },
+    "time_quality": { "enum": ["receive_only", "synthetic", "estimated", "vendor", "unknown"] },
+    "termination_reason": { "type": ["integer", "string", "null"] },
+    "profile": {
+      "type": "object",
+      "required": ["duration"],
+      "properties": {
+        "duration": { "type": "integer", "minimum": 1, "maximum": 600000 },
+        "q": { "enum": [0.4, 0.5] },
+        "fallback": { "type": ["number", "null"], "minimum": 6, "maximum": 30 },
+        "target": { "type": ["number", "null"], "minimum": 6, "maximum": 30 },
+        "baseline": { "type": "integer", "minimum": 0 },
+        "post": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "rows": {
+      "type": "array",
+      "maxItems": 6500,
+      "items": {
+        "type": "array",
+        "items": { "type": ["number", "null"] },
+        "oneOf": [
+          { "minItems": 27, "maxItems": 27 },
+          { "minItems": 40, "maxItems": 40 }
+        ]
+      }
+    }
+  }
+}

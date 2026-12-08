@@ -1,0 +1,63 @@
+name: C1 verification
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verification:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Install pinned toolchains
+        run: |
+          python -m pip install cmake==3.31.6 platformio==6.1.19
+          git clone --branch 4.0.23 --depth 1 https://github.com/emscripten-core/emsdk.git /tmp/breathe-emsdk
+          /tmp/breathe-emsdk/emsdk install 4.0.23
+          /tmp/breathe-emsdk/emsdk activate 4.0.23
+      - name: Native build and contract
+        run: |
+          cmake -S . -B build/native -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/native -j 4
+          ctest --test-dir build/native --output-on-failure
+      - name: WASM, parity and report golden
+        run: |
+          source /tmp/breathe-emsdk/emsdk_env.sh
+          tools/build-web.sh
+          node tests/parity.mjs
+          node tests/report.mjs
+      - name: Browser smoke
+        run: |
+          npm install --prefix /tmp/breathe-browser playwright@1.57.0
+          /tmp/breathe-browser/node_modules/.bin/playwright install --with-deps chromium
+          python -m http.server 3000 --bind 127.0.0.1 --directory build/preview &
+          python -m http.server 3001 --bind 127.0.0.1 --directory build/device-web &
+          BROWSER_MODULE=/tmp/breathe-browser/node_modules/playwright/index.mjs node tests/browser.mjs
+      - name: Compile ESP32-C6 and package
+        run: |
+          export PATH="$HOME/.platformio/tools/toolchain-riscv32-esp/bin:$PATH"
+          pio run -t buildfs
+          cp .pio/build/xiao_esp32c6/littlefs.bin build/c1-littlefs.bin
+          pio run -j 4
+          tools/package-firmware.sh build/c1-littlefs.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: breathesense-xiao-esp32c6
+          path: build/firmware-bundle/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: breathesense-synthetic-virtual-lab
+          path: build/preview/
+          include-hidden-files: true
+          if-no-files-found: error
