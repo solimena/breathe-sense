@@ -397,6 +397,11 @@ export function ledLines(diag) {
 }
 
 // Software measurements only (scheduling and load). They are NOT electrical power, enclosure temperature or a thermal result.
+// Per-task stack high-water marks: bytes still free at the task's deepest point so far (low values mean a stack is close to overflow).
+export function stackLines(memory) {
+  return (memory?.stacks ?? []).map(t => [`Stack free at deepest point · ${t.task}`,
+    `${t.min_free} B of ${t.size} B${t.min_free < 512 ? ' — LOW' : ''}`]);
+}
 export function powerLines(diag) {
   const p = diag?.power;
   if (!p) return [];
@@ -407,7 +412,8 @@ export function powerLines(diag) {
     ['Loop wall time, control 50 Hz (avg / max)', `${p.control_busy_avg_us} µs / ${p.control_busy_max_us} µs (includes preemption)`],
     ['Loop wall time, LED renderer (avg / max)', `${p.render_busy_avg_us} µs / ${p.render_busy_max_us} µs`],
     ['Task wakeups since boot (average rate)', `control ${rate(w.control)} · renderer ${rate(w.render)} · lux ${rate(w.lux)} · USB ${rate(w.usb)} · web ${rate(w.web)} · BLE ${rate(w.ble)}`],
-    ['Free heap (now / lowest)', `${p.heap_free} B / ${p.heap_min_free} B`],
+    ['Free heap (now / lowest / largest block)', `${p.heap_free} B / ${p.heap_min_free} B${finite(p.memory?.heap_largest_block) ? ` / ${p.memory.heap_largest_block} B` : ''}`],
+    ...stackLines(p.memory),
     ['Chip die temperature', finite(p.chip_temp_c) ? `${p.chip_temp_c} °C · internal die temperature, not enclosure, radar or touch temperature` : 'unavailable on this build']
   ];
 }

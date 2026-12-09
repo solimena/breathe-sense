@@ -98,14 +98,15 @@ String robustMetricJson(const bs::robust::Result& r, const bs::robust::Record* r
     }
     return o + "]}";
 }
-String robustJson(const LiveDiag& d) {
-    return "{\"observational_only\":true,\"bypassed\":" + jsonBool(d.robustBypass) + ",\"cost_us\":{\"last\":" + String(d.robustUsLast) +
-           ",\"max\":" + String(d.robustUsMax) + "},\"missed_observations\":{\"rr\":" + String(d.robustMissed[0]) + ",\"hr\":" + String(d.robustMissed[1]) + "},\"record_fields\":[\"seq\",\"t_ms\",\"original\",\"mean\",\"median\",\"hampel\",\"reference\",\"mad\",\"flags\",\"count\",\"coverage\"]" +
+String robustJson(const RobustLive& r) {
+    return "{\"observational_only\":true,\"bypassed\":" + jsonBool(r.bypass) + ",\"cost_us\":{\"last\":" + String(r.usLast) +
+           ",\"max\":" + String(r.usMax) + "},\"missed_observations\":{\"rr\":" + String(r.missed[0]) + ",\"hr\":" + String(r.missed[1]) + "}" +
+           ",\"record_fields\":[\"seq\",\"t_ms\",\"original\",\"mean\",\"median\",\"hampel\",\"reference\",\"mad\",\"flags\",\"count\",\"coverage\"]" +
            ",\"flag_bits\":{\"suspicious\":1,\"level_change\":4,\"rapid_change\":8,\"out_of_domain\":16,\"out_of_order\":32}" +
-           ",\"rr\":" + robustMetricJson(d.robustRr, d.robustRecent[0], d.robustRecentN[0], d.robustBypass, bs::robust::respiratoryParams(), d.robustBaseline[0], d.robustBaseline[1]) +
-           ",\"hr\":" + robustMetricJson(d.robustHr, d.robustRecent[1], d.robustRecentN[1], d.robustBypass, bs::robust::cardiacParams(), d.robustBaseline[2], d.robustBaseline[3]) + "}";
+           ",\"rr\":" + robustMetricJson(r.rr, r.recent[0], r.recentN[0], r.bypass, bs::robust::respiratoryParams(), r.baseline[0], r.baseline[1]) +
+           ",\"hr\":" + robustMetricJson(r.hr, r.recent[1], r.recentN[1], r.bypass, bs::robust::cardiacParams(), r.baseline[2], r.baseline[3]) + "}";
 }
-String diagJson(const LiveDiag& d, const Snapshot& s) {
+String diagJson(const LiveDiag& d, const RobustLive& rb, const Snapshot& s) {
     String o;
     o.reserve(6200);
     const auto& r = d.radar;
@@ -151,7 +152,7 @@ String diagJson(const LiveDiag& d, const Snapshot& s) {
         ",\"render_busy_avg_us\":" + String(d.renderBusyAvgUs) + ",\"render_busy_max_us\":" + String(d.renderBusyMaxUs) +
         ",\"wakes\":{\"control\":" + String(d.wakesControl) + ",\"render\":" + String(d.wakesRender) + ",\"lux\":" + String(d.wakesLux) +
         ",\"usb\":" + String(d.wakesUsb) + ",\"web\":" + String(d.wakesWeb) + ",\"ble\":" + String(d.wakesBle) + "}" +
-        ",\"heap_free\":" + String(d.heapFree) + ",\"heap_min_free\":" + String(d.heapMinFree) + "}" +
+        ",\"heap_free\":" + String(d.heapFree) + ",\"heap_min_free\":" + String(d.heapMinFree) + ",\"memory\":" + memoryJson() + "}" +
         ",\"ambient\":{\"lux_raw\":" + num(d.luxRaw, 1) + ",\"lux_effective\":" + num(d.luxEffective, 1) +
         ",\"self_illumination_estimate\":" + num(d.luxSelf, 1) + "}" +
         ",\"acquisition\":{\"raw_good\":" + jsonBool(d.rawGood) + ",\"debounced_good\":" + jsonBool(d.signalGood) +
@@ -348,7 +349,9 @@ void routes() {
     });
     server.on("/api/v1/diag", HTTP_GET, [] {
         if (!authenticate()) return;
-        reply(200, diagJson(diagnostics(), snapshot()));
+        static RobustLive robust;   // static: keeps ~1.9 kB off the web task stack; only this handler (web task) uses it
+        robustSnapshot(robust);     // on a timeout the previous copy is reported
+        reply(200, diagJson(diagnostics(), robust, snapshot()));
     });
     server.on("/api/v1/start", HTTP_POST, [] {
         if (!authenticate(true)) return;
@@ -481,6 +484,7 @@ void usbService(void*) {
                         robustBypassRequest = !strcmp(line, "robust off");
                         Serial.println(robustBypassRequest ? "robust scalar pipeline bypassed (not persistent)" : "robust scalar pipeline enabled");
                     }
+                    if (!strcmp(line, "memory")) Serial.println(memoryJson());   // heap and per-task stack high-water marks
                     if (!strcmp(line, "power")) {
                         const auto d = diagnostics();
                         Serial.printf("power cpu_mhz=%lu chip_temp_c=%.1f control_busy_avg_us=%lu control_busy_max_us=%lu render_busy_avg_us=%lu render_busy_max_us=%lu wakes control=%lu render=%lu lux=%lu usb=%lu web=%lu ble=%lu heap_free=%lu uptime_ms=%llu\n",

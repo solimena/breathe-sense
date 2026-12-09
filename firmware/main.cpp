@@ -32,8 +32,13 @@ std::atomic<bool> fatal{false};
 constexpr int ledPin = 1;
 HardwareSerial uart(1);
 RadarProvider radar;
-bs::robust::Scalars robustScalars;   // control task only; results are copied into LiveDiag
+bs::robust::Scalars robustScalars;   // control task only
+RobustLive robustPublished;   // static storage (not stack): written by the control task and read by web/USB, both only under robustMutex
+SemaphoreHandle_t robustMutex = nullptr;
 uint32_t robustUsLast = 0, robustUsMax = 0;
+bool robustPublishedBypass = false;
+uint64_t robustLastPublish = 0;
+TaskHandle_t controlHandle, luxHandle, usbHandle;
 SessionController controller(false);
 
 // ---- recurring standalone USB startup (owner-approved, ADR-007) -------------------------------------
@@ -332,6 +337,29 @@ void luxTask(void*) {
     }
 }
 
+// Fills the static published block in place, only if the reader is not holding the mutex. Never blocks the control task and
+// builds no large temporary: results are written straight into static storage.
+bool publishRobust(uint64_t now) {
+    if (!robustMutex || xSemaphoreTake(robustMutex, 0) != pdTRUE) return false;
+    auto& w = robustPublished;
+    w.bypass = robustScalars.bypass;
+    w.rr = robustScalars.rr.result(now);
+    w.hr = robustScalars.hr.result(now);
+    const uint32_t rrSeq = robustScalars.rr.latestSeq(), hrSeq = robustScalars.hr.latestSeq();
+    w.recentN[0] = static_cast<uint8_t>(robustScalars.rr.records(rrSeq > 16 ? rrSeq - 16 : 0, w.recent[0], 16));
+    w.recentN[1] = static_cast<uint8_t>(robustScalars.hr.records(hrSeq > 16 ? hrSeq - 16 : 0, w.recent[1], 16));
+    w.missed[0] = robustScalars.missedRr;
+    w.missed[1] = robustScalars.missedHr;
+    w.usLast = robustUsLast;
+    w.usMax = robustUsMax;
+    w.baseline[0] = robustScalars.rr.baselineMedian(); w.baseline[1] = robustScalars.rr.baselineMad();
+    w.baseline[2] = robustScalars.hr.baselineMedian(); w.baseline[3] = robustScalars.hr.baselineMad();
+    xSemaphoreGive(robustMutex);
+    robustLastPublish = now;
+    robustPublishedBypass = w.bypass;
+    return true;
+}
+
 void controlTask(void*) {
     if (esp_task_wdt_add(nullptr) != ESP_OK) fatal = true;
     Snapshot current;
@@ -373,12 +401,19 @@ void controlTask(void*) {
         if (drained == 768 && uart.available()) ++radar.drainLimited;
         lastDrain = now;
         {   // Additive observational robust RR/HR pipeline: after acquisition, before and independent of control decisions.
+            const uint64_t t0 = esp_timer_get_time();
             robustScalars.setBypass(device::robustBypassRequest.load());
+            bool worked = false, due = false;
             if (!robustScalars.bypass) {
-                const uint64_t t0 = esp_timer_get_time();
                 const auto rr = radar.rawRate(), hr = radar.rawHeart();
-                robustScalars.feed(rr.sequence, rr.time, rr.value, std::isfinite(rr.value) && rr.value != 0, hr.sequence, hr.time, hr.value,
-                                   std::isfinite(hr.value) && hr.value != 0, diag.sessionActive && !diag.continuous && diag.stage == 0);
+                worked = robustScalars.feed(rr.sequence, rr.time, rr.value, std::isfinite(rr.value) && rr.value != 0, hr.sequence, hr.time, hr.value,
+                                            std::isfinite(hr.value) && hr.value != 0, diag.sessionActive && !diag.continuous && diag.stage == 0);
+                due = worked || now - robustLastPublish >= 200 || robustPublishedBypass;
+            } else {
+                due = !robustPublishedBypass;   // publish the bypassed state once; no further work while bypassed
+            }
+            if (due && publishRobust(now)) worked = true;
+            if (worked) {
                 robustUsLast = static_cast<uint32_t>(esp_timer_get_time() - t0);
                 robustUsMax = std::max(robustUsMax, robustUsLast);
             }
@@ -571,17 +606,6 @@ void controlTask(void*) {
         diag.wakesControl = static_cast<uint32_t>(iterations);
         diag.wakesRender = diag.renderFrames;
         diag.wakesLux = wakesLux.load();
-        diag.robustBypass = robustScalars.bypass;
-        diag.robustRr = robustScalars.rr.result(now);
-        diag.robustHr = robustScalars.hr.result(now);
-        diag.robustRecentN[0] = static_cast<uint8_t>(robustScalars.rr.records(robustScalars.rr.latestSeq() > 16 ? robustScalars.rr.latestSeq() - 16 : 0, diag.robustRecent[0], 16));
-        diag.robustRecentN[1] = static_cast<uint8_t>(robustScalars.hr.records(robustScalars.hr.latestSeq() > 16 ? robustScalars.hr.latestSeq() - 16 : 0, diag.robustRecent[1], 16));
-        diag.robustMissed[0] = robustScalars.missedRr;
-        diag.robustMissed[1] = robustScalars.missedHr;
-        diag.robustUsLast = robustUsLast;
-        diag.robustUsMax = robustUsMax;
-        diag.robustBaseline[0] = robustScalars.rr.baselineMedian(); diag.robustBaseline[1] = robustScalars.rr.baselineMad();
-        diag.robustBaseline[2] = robustScalars.hr.baselineMedian(); diag.robustBaseline[3] = robustScalars.hr.baselineMad();
         diag.wakesUsb = wakesUsb.load();
         diag.wakesWeb = wakesWeb.load();
         diag.wakesBle = wakesBle.load();
@@ -632,6 +656,27 @@ Snapshot snapshot() {
     copy = latest;
     portEXIT_CRITICAL(&latestLock);
     return copy;
+}
+bool robustSnapshot(RobustLive& out) {
+    if (!robustMutex || xSemaphoreTake(robustMutex, pdMS_TO_TICKS(20)) != pdTRUE) return false;
+    out = robustPublished;
+    xSemaphoreGive(robustMutex);
+    return true;
+}
+String memoryJson() {
+    struct Entry { const char* name; TaskHandle_t handle; uint32_t size; };
+    const Entry tasks[] = {{"control", controlHandle, 6144}, {"led", renderTask, 4096}, {"lux", luxHandle, 3072}, {"hrs", bleTask, 6144},
+                           {"usb", usbHandle, 3072}, {"web", webTask, 12288}};
+    String o = "{\"heap_free\":" + String(esp_get_free_heap_size()) + ",\"heap_min_free\":" + String(esp_get_minimum_free_heap_size()) +
+               ",\"heap_largest_block\":" + String(static_cast<uint32_t>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT))) + ",\"stacks\":[";
+    bool first = true;
+    for (const auto& t : tasks) {
+        if (!t.handle) continue;
+        o += String(first ? "" : ",") + "{\"task\":\"" + t.name + "\",\"size\":" + String(t.size) +
+             ",\"min_free\":" + String(static_cast<uint32_t>(uxTaskGetStackHighWaterMark(t.handle))) + "}";
+        first = false;
+    }
+    return o + "]}";
 }
 LiveDiag diagnostics() {
     LiveDiag copy;
@@ -738,15 +783,16 @@ void setup() {
     if (esp_task_wdt_reconfigure(&watchdog) != ESP_OK && esp_task_wdt_init(&watchdog) != ESP_OK)
         fatal = true;
     renderHeartbeatMs = clockMs();
+    robustMutex = xSemaphoreCreateMutex();
     if (!starts || !observations || !rawFrames || !beats ||
         xTaskCreate(ledTask, "led", 4096, nullptr, 4, &renderTask) != pdPASS ||
-        xTaskCreate(controlTask, "control", 6144, nullptr, 5, nullptr) != pdPASS) {
+        xTaskCreate(controlTask, "control", 6144, nullptr, 5, &controlHandle) != pdPASS) {
         Serial.println("Control initialization failed. Unplug USB.");
         return;
     }
-    xTaskCreate(luxTask, "lux", 3072, nullptr, 2, nullptr);
+    xTaskCreate(luxTask, "lux", 3072, nullptr, 2, &luxHandle);
     xTaskCreate(runBle, "hrs", 6144, nullptr, 2, &bleTask);
-    if (xTaskCreate(usbService, "usb", 3072, nullptr, 3, nullptr) != pdPASS) {
+    if (xTaskCreate(usbService, "usb", 3072, nullptr, 3, &usbHandle) != pdPASS) {
         fatal = true;
         return;
     }

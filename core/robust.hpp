@@ -59,12 +59,11 @@ struct Result {
 
 namespace detail {
 struct Sample { uint64_t t = 0; float v = 0; };
-template <size_t N>
-inline float median(const float* in, size_t n) {   // n <= N, insertion sort on a stack copy
+// Sorts `a` in place (insertion sort) and returns the median. No stack temporaries: callers own the buffer.
+inline float median(float* a, size_t n) {
     if (!n) return NAN;
-    float a[N];
-    for (size_t i = 0; i < n; ++i) {
-        float x = in[i];
+    for (size_t i = 1; i < n; ++i) {
+        const float x = a[i];
         size_t j = i;
         while (j && a[j - 1] > x) { a[j] = a[j - 1]; --j; }
         a[j] = x;
@@ -84,7 +83,13 @@ public:
     // Records with seq > since, oldest first, at most `max`; returns the number copied.
     size_t records(uint32_t since, Record* out, size_t max) const;
     uint32_t latestSeq() const { return seq_; }
-    void reset() { *this = Pipeline(p_); }
+    // In place: never builds a Pipeline temporary (about 3 kB) on the caller's stack.
+    void reset() {
+        all_.clear(); clean_.clear(); pendingN_ = 0; histHead_ = histCount_ = 0;
+        seq_ = observations_ = suspicious_ = outOfDomain_ = outOfOrder_ = levelChanges_ = 0;
+        lastT_ = supportedT_ = 0; haveLast_ = haveSupported_ = false; supported_ = NAN; latest_ = Result();
+        baselineCount_ = 0; baselineDone_ = false;
+    }
     // Pre-guidance baseline (explicitly separate from the rolling reference): accumulate accepted values only while a
     // session is in its baseline stage. Continuous standalone sessions have none and never wait for one.
     void baselineAccumulate(float value) { if (baselineCount_ < windowCapacity) baseline_[baselineCount_++] = value; }
@@ -92,7 +97,7 @@ public:
     void baselineFinish() { baselineDone_ = baselineCount_ >= p_.minCount; }
     bool baselineEstablished() const { return baselineDone_; }
     size_t baselineCount() const { return baselineCount_; }
-    float baselineMedian() const { return baselineDone_ ? detail::median<windowCapacity>(baseline_.data(), baselineCount_) : NAN; }
+    float baselineMedian() const { if (!baselineDone_) return NAN; float a[windowCapacity]; for (size_t i = 0; i < baselineCount_; ++i) a[i] = baseline_[i]; return detail::median(a, baselineCount_); }
     float baselineMad() const;
 
 private:
@@ -109,12 +114,12 @@ private:
         size_t size() const { return n; }
         size_t copy(float* out) const { for (size_t i = 0; i < n; ++i) out[i] = at(i).v; return n; }
         float mean() const { double sum = 0; for (size_t i = 0; i < n; ++i) sum += at(i).v; return n ? float(sum / n) : NAN; }
-        float med() const { float a[windowCapacity]; return detail::median<windowCapacity>(a, copy(a)); }
+        float med() const { float a[windowCapacity]; return detail::median(a, copy(a)); }
         // scaled MAD about the median m (1.4826 Gaussian consistency factor)
         float scaledMad(float m) const {
             float d[windowCapacity];
             for (size_t i = 0; i < n; ++i) d[i] = std::fabs(at(i).v - m);
-            return 1.4826f * detail::median<windowCapacity>(d, n);
+            return 1.4826f * detail::median(d, n);
         }
         double covered(uint32_t capMs) const {   // time covered without gaps larger than capMs
             double c = 0;
@@ -147,7 +152,7 @@ inline float Pipeline::baselineMad() const {
     const float m = baselineMedian();
     float d[windowCapacity];
     for (size_t i = 0; i < baselineCount_; ++i) d[i] = std::fabs(baseline_[i] - m);
-    return 1.4826f * detail::median<windowCapacity>(d, baselineCount_);
+    return 1.4826f * detail::median(d, baselineCount_);
 }
 
 inline void Pipeline::observe(uint64_t t, double value, bool valid) {
@@ -202,7 +207,7 @@ inline void Pipeline::observe(uint64_t t, double value, bool valid) {
         if (p_.recovery && pendingN_ >= p_.persist) {
             float tail[pendingCapacity];
             for (size_t i = 0; i < p_.persist; ++i) tail[i] = pending_[pendingN_ - p_.persist + i].v;
-            const float pm = detail::median<pendingCapacity>(tail, p_.persist);
+            const float pm = detail::median(tail, p_.persist);
             bool agree = true;
             for (size_t i = 0; i < p_.persist; ++i) {
                 if (std::fabs(tail[i] - pm) > p_.threshold * scale || (tail[i] - m) * (pm - m) <= 0) agree = false;

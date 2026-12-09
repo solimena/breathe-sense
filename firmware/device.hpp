@@ -35,13 +35,6 @@ struct LiveDiag {
     uint8_t stage = 0;                   // 0 baseline (observe, dark by design), 1 guidance, 2 post (autonomous, dark by design)
     uint32_t durationMs = 0, baselineMs = 0, postMs = 0;
     bool continuous = false;
-    // Additive robust RR/HR scalar pipeline (observational only; never feeds control). Originals stay in the records.
-    bs::robust::Result robustRr, robustHr;
-    bs::robust::Record robustRecent[2][16];
-    uint8_t robustRecentN[2] = {0, 0};
-    bool robustBypass = false;
-    uint32_t robustUsLast = 0, robustUsMax = 0, robustMissed[2] = {0, 0};
-    float robustBaseline[4] = {NAN, NAN, NAN, NAN};   // RR median, RR MAD, HR median, HR MAD of the pre-guidance baseline stage
     // Context of the last termination, kept until the next start: elapsed time, fault cause (1 fatal flag,
     // 2 renderer heartbeat), presence state (0 unknown, 1 present, 2 absent) and its age, control-loop gap,
     // renderer heartbeat age, raw acquisition, dark intervals seen before it.
@@ -85,6 +78,20 @@ struct LiveDiag {
              scalarNoEstimate = 0, scalarOutOfRange = 0, malformed = 0, gaps = 0, duplicates = 0, revision = 0;
     uint64_t presenceIntervalMin = 0, presenceIntervalMax = 0;
 };
+// Robust RR/HR results (about 1.9 kB). Deliberately NOT part of LiveDiag: LiveDiag lives on the control task's 6 kB stack and is
+// copied by value into the web (12 kB) and USB (3 kB) tasks. This block is published from static storage under a mutex.
+// Memory budget guards (compile time, so CI fails on regression). LiveDiag was 672 bytes at 62a900d (host build) and is copied by
+// value on small task stacks; the robust block must never be added to it again.
+static_assert(sizeof(LiveDiag) <= 1024, "LiveDiag is copied by value on 3-6 kB task stacks: keep it small, publish large blocks from static storage");
+static_assert(sizeof(bs::robust::Scalars) <= 8192, "bounded robust state");
+struct RobustLive {
+    bs::robust::Result rr, hr;
+    bs::robust::Record recent[2][16];
+    uint8_t recentN[2] = {0, 0};
+    bool bypass = false;
+    uint32_t usLast = 0, usMax = 0, missed[2] = {0, 0};
+    float baseline[4] = {NAN, NAN, NAN, NAN};   // RR median, RR MAD, HR median, HR MAD of the pre-guidance baseline stage
+};
 struct Raw {
     uint64_t now;
     uint32_t session, sequence;
@@ -103,6 +110,8 @@ extern std::atomic<bool> returnPace;
 extern std::atomic<uint32_t> recordingSession, beatDrops;
 Snapshot snapshot();
 LiveDiag diagnostics();
+bool robustSnapshot(RobustLive& out);   // copies the last published block under its mutex; false if it could not be taken in time
+String memoryJson();                    // heap and per-task stack high-water marks (bytes still free at the deepest point so far)
 extern std::atomic<unsigned> renderRequest;   // 0 none; 50/100/200 sets the renderer cadence (bench, inactive only)
 extern std::atomic<bool> benchRequest;
 // Recurring standalone USB startup (owner-approved, ADR-007). A persistent policy: the compiled-in bench profile starts a

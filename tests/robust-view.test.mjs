@@ -79,3 +79,29 @@ test('backward compatibility guards: control, LED and the 40-column row do not d
   assert.match(web, /robust off/);
   assert.match(web, /\/robust-view\.mjs/);
 });
+
+test('stack regression guards (P0 at 9180cc0): large robust data stays off small task stacks', async () => {
+  const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+  const device = read('firmware/device.hpp'), main = read('firmware/main.cpp'), web = read('firmware/web.cpp'), core = read('core/robust.hpp');
+  const liveDiag = device.slice(device.indexOf('struct LiveDiag {'), device.indexOf('// Robust RR/HR results'));
+  assert.ok(!/robust/i.test(liveDiag), 'LiveDiag is copied by value on 3-6 kB stacks and must not carry the robust block');
+  assert.match(device, /static_assert\(sizeof\(LiveDiag\) <= 1024/);
+  assert.match(device, /static_assert\(sizeof\(bs::robust::Scalars\) <= 8192/);
+  assert.match(main, /RobustLive robustPublished;/);   // static storage, published under a mutex that the control task never waits on
+  assert.match(main, /xSemaphoreTake\(robustMutex, 0\)/);
+  assert.match(web, /static RobustLive robust;/);
+  assert.ok(!/\*this = Pipeline\(/.test(core), 'reset must not build a ~3 kB Pipeline temporary');
+  assert.ok(!/RobustLive \w+;/.test(main.slice(main.indexOf('void controlTask'), main.indexOf('void controlTask') + 20000).replace(/static RobustLive/g, '')), 'no RobustLive on the control stack');
+  // diagnostics: stack high-water marks and minimum free heap are reported for every task that exists
+  assert.match(main, /uxTaskGetStackHighWaterMark/);
+  for (const task of ['control', 'led', 'lux', 'hrs', 'usb', 'web']) assert.match(main, new RegExp(`\\{"${task}",`));
+  assert.match(web, /\\"memory\\":" \+ memoryJson\(\)/);
+  assert.match(web, /"memory"\)\) Serial\.println\(memoryJson/);
+  // task stack allocations are unchanged (no blanket increase)
+  for (const [name, size] of [['led', 4096], ['control', 6144], ['lux', 3072], ['hrs', 6144], ['usb', 3072], ['web', 12288]])
+    assert.match(main, new RegExp(`"${name}", ${size},`));
+  const { stackLines } = await import('../web/device-view.mjs');
+  assert.deepEqual(stackLines({ stacks: [{ task: 'control', size: 6144, min_free: 300 }, { task: 'web', size: 12288, min_free: 4000 }] }),
+    [['Stack free at deepest point · control', '300 B of 6144 B — LOW'], ['Stack free at deepest point · web', '4000 B of 12288 B']]);
+  assert.deepEqual(stackLines(undefined), []);
+});

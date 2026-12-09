@@ -115,3 +115,19 @@ About 4-5 us per RR+HR observation pair on the development host, once per second
 ## Limitations
 
 Synthetic data only; the artifact model is mine, not the vendor's. The real artifact structure, vendor cadence and the 0 = "no estimate" semantics are unverified. Conditioned values carry no accuracy claim and no clinical or anxiety meaning. Any use for control, acquisition quality or guidance needs a separate decision after physical comparison (G1/G2).
+
+## Memory budget and the stack regression at `9180cc0`
+
+`9180cc0` crashed the control task with a stack protection fault because the robust results were added to `LiveDiag`, a local object of the 6144-byte control stack that is also copied by value on the web and USB stacks. Sizes below come from the real structures compiled on a host (x86-64, so pointer-bearing fields are an upper bound for the 32-bit target); on-device stack margins are **NOT RUN** until the owner reads them from the new diagnostics.
+
+| Item | `62a900d` (working) | `9180cc0` (crashed) | this correction |
+|---|---|---|---|
+| `LiveDiag` (control stack local; by-value copy in web and USB tasks) | 672 B | 2488 B | 672 B (compile-time `static_assert` <= 1024) |
+| Robust results and recent records | none | inside `LiveDiag` | 1816 B `RobustLive`, static storage, mutex-published, control never waits |
+| Largest robust temporary on a stack | none | about 3.1 kB (`reset()` built a temporary `Pipeline`) | none: in-place `reset()`; `observe()` frame about 224 B (host figure) |
+| Persistent robust state (`Scalars`, static) | none | 6296 B | 6296 B |
+| Task stack sizes (control / led / lux / hrs / usb / web) | 6144 / 4096 / 3072 / 6144 / 3072 / 12288 | same | same (no blanket increase) |
+
+The USB `power` command also copied the 2488 B `LiveDiag` onto the 3072-byte USB stack, which would have overflowed it.
+
+New diagnostics: `power.memory` in `/api/v1/diag` and the dashboard technical details list the free stack at the deepest point so far for every task (control, led, lux, hrs, usb, web; bytes, flagged LOW under 512 B), plus free heap, **minimum free heap** and the largest free block; the USB command `memory` prints the same JSON. Stack protection, watchdogs and panic resets are unchanged.

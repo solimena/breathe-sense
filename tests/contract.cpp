@@ -2567,6 +2567,14 @@ void robustScalars() {
     Scalars off;
     off.setBypass(true);
     CHECK(!off.feed(1, 1000, 12, true, 1, 1000, 70, true, false) && off.rr.result(2000).observations == 0);
+    // In-place reset (no ~3 kB temporary on the control stack) behaves exactly like a fresh pipeline.
+    Pipeline fresh(p), reused(p);
+    for (int i = 0; i < 20; ++i) reused.observe(1000 + i * 1000, 12 + (i % 4) * .2);
+    reused.reset();
+    CHECK(reused.result(0).observations == 0 && reused.result(0).status == Status::WarmingUp && reused.latestSeq() == 0);
+    for (int i = 0; i < 20; ++i) { fresh.observe(500 + i * 900, 13 + (i % 5) * .1); reused.observe(500 + i * 900, 13 + (i % 5) * .1); }
+    CHECK(fresh.result(19000).selected == reused.result(19000).selected && fresh.result(19000).mad == reused.result(19000).mad &&
+          fresh.result(19000).count == reused.result(19000).count);
     // Lab: results are identical with the pipeline bypassed or not (observational only), and the vendor scalars are explicit.
     Config cfg;
     cfg.pace = 6;

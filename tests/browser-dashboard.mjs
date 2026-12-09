@@ -36,7 +36,7 @@ const diag = () => {
     radar: { signal: acquiring ? 'warming_up' : long ? 'unsupported_range' : 'unverified', acquisition_good: !acquiring, waveform_age_ms: 90, waveform_hz: 10, gap_ms: 700, presence_seen: true, presence_fresh: true, presence_age_ms: 900,
       raw: { rx_ms: 900, rx_uncertainty_ms: 20, drain_limited: 0 }, estimate: { cycles: 5, period_spread: .1, phase: { value: (events * .4) % 6.28 } },
       counters: { waveform_frames: 9000, presence_frames: 120, same_tick_samples: 0, non_finite: 0, estimator_resets: 1, scalar_no_estimate: 0, scalar_out_of_range: 0, malformed: 0, gaps: 0, duplicates: 0, presence_interval_min_ms: 900, presence_interval_max_ms: 1100 } },
-    power: { cpu_mhz: 160, control_busy_avg_us: 180, control_busy_max_us: 900, render_busy_avg_us: 300, render_busy_max_us: 1200, wakes: { control: 20000, render: 40000, lux: 400, usb: 10, web: 100, ble: 0 }, heap_free: 140000, heap_min_free: 120000, chip_temp_c: 38 },
+    power: { memory: { heap_largest_block: 90000, stacks: [{ task: 'control', size: 6144, min_free: 1800 }, { task: 'usb', size: 3072, min_free: 400 }] }, cpu_mhz: 160, control_busy_avg_us: 180, control_busy_max_us: 900, render_busy_avg_us: 300, render_busy_max_us: 1200, wakes: { control: 20000, render: 40000, lux: 400, usb: 10, web: 100, ble: 0 }, heap_free: 140000, heap_min_free: 120000, chip_temp_c: 38 },
     robust: { observational_only: true, bypassed: variant === 'bypassed', cost_us: { last: 80, max: 210 }, rr: robustMetric('RR', 12, 30), hr: robustMetric('HR', 70, 150) },
     cycle: { valid: true, available_codes: 32, distinct_nonzero: 31, peak_code: 32, zero_plateau_ms: 190, peak_plateau_ms: 460, cycle_ms: 5000, extra_reversals: 0, requested_peak: 32.1, transmitted_peak_rgb: [32, 32, 32] },
     timing: { flags: 'bit 0 access point on, 1 HTTP, 2 recording, 3 USB, 4 session start', render: { startup: stats(96, 14, 169854, 1200), steady: stats(100, 10, 11500), wifi_activation: stats(99, 12, 24000, 300), dashboard: stats(100, 11, 12500) }, control: { startup: stats(48, 40, 166000, 700), steady: stats(50, 20, 21000), wifi_activation: stats(50, 22, 30000, 150) } },
@@ -123,6 +123,7 @@ try {
     await page.waitForTimeout(1700);
     assert.ok(events > before + 1, 'live updates continued');
     assert.equal(await page.locator('details[open]').count() >= 7, true, `${width}px: sections stay open during updates`);
+    assert.ok((await page.locator('#power-detail').textContent()).includes('Stack free at deepest point · control'), 'stack high-water marks shown');
     const led = await page.locator('#led-detail').textContent();
     for (const needle of ['#FFFFFF → #20FF40', 'Native levels available now', '32 / 34', 'Levels used last cycle', '31 / 32', 'Renderer interval, steady state', 'Renderer interval, first 15 s', 'Worst control gap']) assert.ok(led.includes(needle), `${width}px: LED diagnostics lack "${needle}"`);
     await page.waitForFunction(() => { const c = document.getElementById('led-curve'); return c.dataset.plot && JSON.parse(c.dataset.plot).points >= 100; });
