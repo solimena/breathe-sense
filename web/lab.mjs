@@ -214,7 +214,7 @@ function paintLight(interpolate = true) {
     else rgb.fill(70);
   }
   else if ($('led-mode').value === 'participant')
-    [158, 217, 180].forEach((value, index) => { rgb[index] = value * halo; });
+    [96, 217, 154].forEach((value, index) => { rgb[index] = value * halo; });
   const color = rgb.map(Math.round).join(' ');
   $('light').style.backgroundColor = `rgb(${color})`;
   $('light-halo').style.background = halo > 0 ?

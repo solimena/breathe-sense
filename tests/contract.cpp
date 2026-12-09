@@ -247,7 +247,7 @@ void nominalLedTiming() {
                 }
                 CHECK(measuredCycles >= 4);
                 CHECK(std::abs(double(firstPeak) - period * ratio) <= tickMs + 1e-7);
-                CHECK(peakError < .001);
+                CHECK(peakError < 1.0 / 255 + 1e-9);
                 in.stop = true;
                 const auto off = controller.step(in, cfg, uint64_t(6 * period));
                 CHECK(!off.active && off.brightness == 0 && off.brightnessCap == 0);
@@ -572,7 +572,7 @@ struct Session {
 
 void ledCeilingAndAmbient() {
     {
-        for (double ceiling : {4.0, 8.0, 10.0, 16.0, 40.0, 96.0}) {
+        for (double ceiling : {4.0, 8.0, 10.0, 16.0, 40.0, 96.0, 255.0}) {
             for (double lux : {0.0, 31.0, 100.0, 20000.0, double(NAN)}) {
                 Session s(14, ceiling);
                 s.in.lux = lux;
@@ -617,7 +617,7 @@ void ledCeilingAndAmbient() {
         worst = std::max(worst, std::abs(o.ambientLuma - previous));
         previous = o.ambientLuma;
     }
-    CHECK(worst <= led::defaultCeiling * led::ambientSlewDown * .02 + 1e-9);
+    CHECK(worst <= led::defaultCeiling * led::ambientSlewDown * (60.0 / 14 + .04) + 1e-9);   // latched at cycle boundaries: at most one period of fall
     // Invalid configured ceilings are refused and bounded.
     Config bad;
     bad.pace = 12;
@@ -649,7 +649,8 @@ void ledAmbientAdaptive() {
     // hard bound is never exceeded by any configuration.
     const double darkCap = led::ambientFraction(0) * led::defaultCeiling;
     CHECK(led::scalarMaxLevel(darkCap, false) >= 32 && led::scalarMaxLevel(darkCap, true) >= 32);
-    CHECK(led::scalarMaxLevel(led::maxCeiling, false) == 96 && led::scalarMaxLevel(led::maxCeiling, true) >= 102 && led::scalarMaxLevel(led::maxCeiling, true) <= 105);   // hard bound: white 96, soft green ~103 (same nominal luma)
+    CHECK(led::defaultCeiling == 96 && led::maxCeiling == 255 && led::ambientFloorFraction == .8);   // owner correction 2026-12-09 23:12
+    CHECK(led::scalarMaxLevel(led::maxCeiling, false) == 255 && led::scalarMaxLevel(led::maxCeiling, true) == 255);   // the 8-bit range is the hard bound; soft green stays below the nominal luma cap
 
     // Startup: authorized start in a dark room has no bright first frame; light grows with the gain
     // ramp and every transmitted code stays at or below the dark-room cap.
@@ -687,8 +688,8 @@ void ledAmbientAdaptive() {
             previousCap = o.ambientLuma;
             if (!within10 && o.ambientLuma <= dim + .1 * (bright - dim)) within10 = s.t - t0;
         }
-        CHECK(worst <= led::defaultCeiling * led::ambientSlewDown * .02 + 1e-9);
-        CHECK(within10 > 0 && within10 <= 15000);   // documented bound: within 10 % of the dark cap in <= 15 s
+        CHECK(worst <= led::defaultCeiling * led::ambientSlewDown * (5.0 + .04) + 1e-9);   // one cycle boundary (12/min) of bounded fall
+        CHECK(within10 > 0 && within10 <= 20000);   // within 10 % of the dark cap in <= 15 s plus the wait for the next cycle boundary
         std::printf("ambient: 500 -> 0 lux reaches 10 %% of the dark cap in %.1f s (bound 15 s, slew %.2f/s)\n", within10 / 1000.0, led::ambientSlewDown);
     }
     // Upward response is slower than downward and still bounded: darkness to a bright room never
@@ -907,12 +908,12 @@ void ledColorFidelity() {
     // The guidance colours are defined ONLY by the two HEX constants of core/led.hpp (ADR-006 Amendment 5). The ladder
     // (one 8-bit triplet per code of the brightest channel) is derived from a hex value alone, so the renderer is
     // colour-independent: white, pure green, the soft green and an arbitrary colour are exercised below with the same code.
-    CHECK(led::guidanceWhite == 0xFFFFFF && led::guidanceGreen == 0x9ED9B4);
+    CHECK(led::guidanceWhite == 0xFFFFFF && led::guidanceGreen == 0x60D99A);
     CHECK(led::whiteLadder.hex == led::guidanceWhite && led::greenLadder.hex == led::guidanceGreen);
-    CHECK(led::greenLadder.rgb[255] == T3(158, 217, 180) || led::greenLadder.rgb[217] == T3(158, 217, 180));
+    CHECK(led::greenLadder.rgb[255] == T3(96, 217, 154) || led::greenLadder.rgb[217] == T3(96, 217, 154));
     for (int n = 0; n < 256; ++n) CHECK(led::whiteLadder.rgb[n] == T3(n, n, n));   // neutral white: (n,n,n)
     struct Colour { uint32_t hex; const char* name; };
-    const Colour colours[] = {{0xFFFFFF, "white"}, {0x00FF00, "pure green"}, {0x9ED9B4, "soft green"}, {0x7A5CFF, "arbitrary violet"}, {0xFF7F50, "arbitrary coral"}, {0x0000FF, "pure blue"}};
+    const Colour colours[] = {{0xFFFFFF, "white"}, {0x00FF00, "pure green"}, {0x60D99A, "soft green"}, {0x7A5CFF, "arbitrary violet"}, {0xFF7F50, "arbitrary coral"}, {0x0000FF, "pure blue"}};
     std::printf("colour ladders (chroma error = angle to the configured hue; near black the 8-bit grid cannot reproduce it):\n  colour | code 1..4 triplets | chroma deg at n=1,2,4,8,16,32,64,128,255 | levels at cap 16 / 32 / 64\n");
     for (const auto& c : colours) {
         const led::Ladder ladder = led::buildLadder(c.hex);
@@ -1312,7 +1313,9 @@ struct BootHarness {
     bool everActive = false;
     BootHarness(double pace = 12, standalone::ResetClass reset = standalone::ResetClass::PowerOn, bool profileEnabled = true) {
         boot.pace = pace;
+        boot.continuous = boot.exhaleOptIn = boot.program.enabled = boot.program.repeat = true;   // firmware boot profile (owner directive 2026-12-09 23:12)
         manual = boot;
+        manual.continuous = manual.exhaleOptIn = manual.program.enabled = manual.program.repeat = false;
         manual.pace = 9;
         const auto d = standalone::decide(store, reset, standalone::Profile{profileEnabled, pace});
         if (d.authorized()) { boot.pace = d.pace; arbiter.authorize(d.pace, 0); }
@@ -1341,6 +1344,106 @@ struct BootHarness {
     Config activeConfig;
 };
 
+// Owner correction 2026-12-09 23:12: (1) brightness bounds and one rise/one fall per cycle even when ambient light changes
+// mid-cycle, (2) continuous standalone guidance with the 1:1 -> 2:3 -> 1:1 program, signal loss and recovery, no deadline.
+void continuousStandaloneAndMonotone() {
+    // (1) The cap moves only at a cycle boundary (increases and decreases); the transmitted code rises monotonically during
+    // inhalation and falls monotonically during expiration, at the default and at the experimental maximum ceiling.
+    for (double ceiling : {led::defaultCeiling, led::maxCeiling}) {
+        SessionController c{false};
+        Config cfg;
+        cfg.pace = 12;
+        cfg.ceiling = ceiling;
+        cfg.duration = 600000;   // timed manual session, longer than the 6 min run
+        Input in;
+        double prevCap = -1, prevPhase = 0, last = 0;
+        int boundaries = 0, capChanges = 0;
+        for (int i = 0; i < 18000; ++i) {   // 6 min, lux flips between dark and bright every 1.3 s (worst case for mid-cycle changes)
+            in.start = in.consent = i == 0;
+            in.lux = (i / 65) % 2 ? 0 : 500;
+            const auto o = c.step(in, cfg, uint64_t(i) * 20);
+            CHECK(o.active && o.ambientLuma <= ceiling + 1e-9);
+            const bool wrapped = o.phase < prevPhase;
+            if (wrapped) ++boundaries;
+            if (prevCap >= 0 && o.ambientLuma != prevCap) { CHECK(wrapped); ++capChanges; }   // cap changes only at a boundary
+            const double level = std::max({o.rgb[0], o.rgb[1], o.rgb[2]});
+            if (i > 0 && !wrapped) {
+                if (o.phase <= tau * .5) CHECK(level >= last);   // inhalation: never decreases
+                else CHECK(level <= last);                       // expiration: never increases
+            }
+            prevCap = o.ambientLuma; prevPhase = o.phase; last = level;
+        }
+        CHECK(boundaries >= 70 && capChanges >= 20);
+    }
+    // (2) Continuous standalone: 15 minutes, 60 s of absence, signal loss and recovery. Nothing terminates it, the phase
+    // never restarts or jumps, white while unreliable, soft green when reliable (and again after recovery), and the
+    // open-loop timing program repeats 1:1 -> 2:3 -> 1:1 at the unchanged 12/min with cycle-boundary transitions.
+    {
+        SessionController c{false};
+        Config cfg;
+        cfg.pace = 12;
+        cfg.continuous = cfg.exhaleOptIn = cfg.program.enabled = cfg.program.repeat = true;
+        CHECK(cfg.valid());
+        Input in;
+        double prevPhase = 0, minQ = 1, maxQ = 0, prevQ = .5;
+        bool greenSeen = false, whiteAfterGreen = false, greenAgain = false, stage3 = false, loopedBack = false;
+        for (int i = 0; i < 45000; ++i) {
+            const uint64_t t = uint64_t(i) * 20;
+            in.start = in.consent = i == 0;
+            in.lux = 100;
+            in.signalGood = (t >= 30000 && t < 300000) || t >= 420000;
+            in.presence = t >= 100000 && t < 160000 ? Presence::Absent : Presence::Unknown;
+            const auto o = c.step(in, cfg, t);
+            CHECK(o.active && o.reason != Reason::Deadline && o.reason != Reason::Absence && o.pace == 12);
+            if (i > 1) {
+                double d = o.phase - prevPhase;
+                if (d < 0) d += tau;
+                CHECK(std::abs(d - tau * 12 / 60 * .02) < 1e-6);   // exactly the fixed frequency: no reset, hold or jump
+            }
+            prevPhase = o.phase;
+            const bool green = o.colorMix >= .5;
+            if (t >= 30000 && !greenSeen) { if (green) greenSeen = true; }
+            else if (greenSeen && !whiteAfterGreen && !green) whiteAfterGreen = true;
+            else if (whiteAfterGreen && green) greenAgain = true;
+            if (t < 30000) CHECK(!green);   // white until acquisition is reliable
+            minQ = std::min(minQ, o.inhaleFraction); maxQ = std::max(maxQ, o.inhaleFraction);
+            if (o.programStage == 3) stage3 = true;
+            if (stage3 && o.programStage == 1 && o.inhaleFraction == .5) loopedBack = true;
+            if (std::abs(o.inhaleFraction - prevQ) > 1e-12) CHECK(o.phase < tau * .05 || o.phase > tau * .95);   // q changes at a cycle boundary only
+            prevQ = o.inhaleFraction;
+        }
+        CHECK(greenSeen && whiteAfterGreen && greenAgain);
+        CHECK(std::abs(minQ - .4) < 1e-9 && std::abs(maxQ - .5) < 1e-9 && stage3 && loopedBack);
+        // Explicit STOP still wins at once.
+        in.stop = true;
+        const auto off = c.step(in, cfg, 45000ULL * 20);
+        CHECK(!off.active && off.reason == Reason::Stop && dark(off.rgb));
+    }
+    // Critical faults still end a continuous session at once.
+    for (int k = 0; k < 2; ++k) {
+        SessionController c{false};
+        Config cfg;
+        cfg.pace = 12;
+        cfg.continuous = cfg.exhaleOptIn = cfg.program.enabled = cfg.program.repeat = true;
+        Input in;
+        in.lux = 100;
+        for (int i = 0; i < 500; ++i) { in.start = in.consent = i == 0; CHECK(c.step(in, cfg, uint64_t(i) * 20).active); }
+        in.fault = k == 0; in.discomfort = k == 1;
+        const auto o = c.step(in, cfg, 500 * 20);
+        CHECK(!o.active && o.reason == (k == 0 ? Reason::Fault : Reason::Discomfort) && dark(o.rgb));
+    }
+    // A clock fault (gap above 500 ms) ends it too.
+    {
+        SessionController c{false};
+        Config cfg;
+        cfg.pace = 12;
+        cfg.continuous = cfg.exhaleOptIn = cfg.program.enabled = cfg.program.repeat = true;
+        Input in;
+        for (int i = 0; i < 100; ++i) { in.start = in.consent = i == 0; c.step(in, cfg, uint64_t(i) * 20); }
+        CHECK(c.step(in, cfg, 100 * 20 + 600).reason == Reason::Clock);
+    }
+}
+
 void standaloneStartupOrchestration() {
     using namespace standalone;
     // Cold power-on, fresh bench profile, NO lux sample, no radar estimate, unknown presence: one accepted start at once
@@ -1366,31 +1469,27 @@ void standaloneStartupOrchestration() {
         for (int i = 0; i < 400; ++i) CHECK(!h.tick().active);
         CHECK(h.starts == 0 && !h.everActive);
     }
-    // Owner disable (USB / dashboard) while pending, fault and confirmed absence cancel; so does a late first tick.
+    // Owner disable (USB / dashboard) while pending and a fault cancel; so does a late first tick.
     { BootHarness h; BootEvents d; d.disarm = true; h.tick(d); CHECK(h.arbiter.outcome() == StartupOutcome::Disarmed); for (int i = 0; i < 100; ++i) CHECK(!h.tick().active); CHECK(h.starts == 0); }
     { BootHarness h; BootEvents f; f.fault = true; h.tick(f); CHECK(h.arbiter.outcome() == StartupOutcome::Fault); for (int i = 0; i < 50; ++i) CHECK(!h.tick().active); }
-    { BootHarness h; BootEvents a; a.absent = true; h.tick(a); CHECK(h.arbiter.outcome() == StartupOutcome::Absent); for (int i = 0; i < 50; ++i) CHECK(!h.tick().active); }
+    { BootHarness h; BootEvents a; a.absent = true; CHECK(h.tick(a).active && h.arbiter.outcome() == StartupOutcome::Started); }   // starts regardless of radar presence
     { BootHarness h; h.t = 3000; CHECK(!h.tick().active && h.arbiter.outcome() == StartupOutcome::Timeout); for (int i = 0; i < 100; ++i) CHECK(!h.tick().active); CHECK(h.starts == 0); }
     // No automatic restart after ANY end of a session while power stays connected: STOP, discomfort, confirmed
-    // absence, fault, and the session deadline (300 s) each end the session and nothing starts again.
+    // fault each end the session and nothing starts again. Continuous guidance (no 300 s deadline) and confirmed absence
+    // (endings 2 and 4) do NOT end it: they only run on, and STOP then ends it.
     for (int ending = 0; ending < 5; ++ending) {
         BootHarness h;
         for (int i = 0; i < 400; ++i) CHECK(h.tick().active);
         BootEvents e;
         Reason expected = Reason::Stop;
         if (ending == 1) { e.discomfort = true; expected = Reason::Discomfort; }
-        if (ending == 2) { e.absent = true; expected = Reason::Absence; }
         if (ending == 3) { e.fault = true; expected = Reason::Fault; }
-        if (ending == 0) e.stop = true;
-        if (ending == 4) {
-            Output o;
-            for (int i = 0; i < 15000 && h.out.active; ++i) o = h.tick();
-            CHECK(!h.out.active && o.reason == Reason::Deadline && h.t >= 300000);
-        } else {
-            Reason seen = Reason::None;
-            for (int i = 0; i < 200 && h.out.active; ++i) { const auto o = h.tick(e); if (o.reason != Reason::None) seen = o.reason; }
-            CHECK(!h.out.active && seen == expected);
-        }
+        if (ending == 0 || ending == 2 || ending == 4) e.stop = true;
+        if (ending == 2) { BootEvents a; a.absent = true; for (int i = 0; i < 1000; ++i) CHECK(h.tick(a).active); }   // 20 s absent: never ends it
+        if (ending == 4) { for (int i = 0; i < 16000; ++i) { const auto o = h.tick(); CHECK(o.active && o.reason != Reason::Deadline); } CHECK(h.t > 300000); }   // beyond five minutes
+        Reason seen = Reason::None;
+        for (int i = 0; i < 200 && h.out.active; ++i) { const auto o = h.tick(e); if (o.reason != Reason::None) seen = o.reason; }
+        CHECK(!h.out.active && seen == expected);
         CHECK(dark(h.out.rgb));
         for (int i = 0; i < 3000; ++i) CHECK(!h.tick().active);   // plugged in for a further minute: dark
         CHECK(h.starts == 1);
@@ -2051,7 +2150,8 @@ void opticalResolution() {
             tracker.observe(true, lf, static_cast<uint64_t>(f.tMs * 1000));
         }
         const auto& c = tracker.last;
-        CHECK(c.valid && c.peakCode == 32 && c.distinctNonZero >= 29 && c.availableCodes == 32);
+        const int availableDark = led::scalarMaxLevel(led::defaultCeiling * led::ambientFloorFraction, false);   // 76 at the default 96 x 0.8
+        CHECK(c.valid && c.peakCode == availableDark && c.distinctNonZero >= availableDark - 4 && c.availableCodes == availableDark);
         CHECK(c.extraReversals == 0 && std::abs(int(c.cycleMs) - 5000) <= 20);
         std::printf("cycle tracker: peak %u distinct %u avail %u zero %u ms peak-plateau %u ms cycle %u ms rev %u\n", c.peakCode, c.distinctNonZero, c.availableCodes, c.zeroPlateauMs, c.peakPlateauMs, c.cycleMs, c.extraReversals);
         CHECK(c.zeroPlateauMs <= 260 && c.peakPlateauMs <= 600);   // plateaus are the quantization of the reference curve only (analytic dark ~212 ms)
@@ -2151,7 +2251,7 @@ void ledStop() {
 void ledLumaBoundAndTransport() {
     // Hard post-quantization bound: the transmitted bytes never exceed the ambient-limited ceiling,
     // for both palettes, every ceiling, dark/bright/failed lux, including hue transitions.
-    for (double ceiling : {4.0, 6.0, 10.0, 16.0, 40.0, 96.0})
+    for (double ceiling : {4.0, 6.0, 10.0, 16.0, 40.0, 96.0, 255.0})
             for (double lux : {0.0, 30.0, 20000.0, double(NAN)}) {
                 Session s(14, ceiling);
                 s.in.lux = lux;
@@ -2480,6 +2580,8 @@ int main() {
     timingProgram();
     standalonePolicy();
     standaloneStartupOrchestration();
+    continuousStandaloneAndMonotone();
+    std::puts("continuous standalone: no deadline or absence stop, signal loss/recovery, 1:1 -> 2:3 -> 1:1 program, monotone brightness, STOP/fault");
     laboratoryFloorOption();
     lowIntensityRendering();
     terminationSemantics();

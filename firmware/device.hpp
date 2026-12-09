@@ -33,6 +33,7 @@ struct LiveDiag {
     Reason termination = Reason::None;   // persists until the next authorized start
     uint8_t stage = 0;                   // 0 baseline (observe, dark by design), 1 guidance, 2 post (autonomous, dark by design)
     uint32_t durationMs = 0, baselineMs = 0, postMs = 0;
+    bool continuous = false;
     // Context of the last termination, kept until the next start: elapsed time, fault cause (1 fatal flag,
     // 2 renderer heartbeat), presence state (0 unknown, 1 present, 2 absent) and its age, control-loop gap,
     // renderer heartbeat age, raw acquisition, dark intervals seen before it.

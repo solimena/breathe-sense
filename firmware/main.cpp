@@ -403,11 +403,16 @@ void controlTask(void*) {
         tick.absent = in.presence == Presence::Absent;
         const auto source = startup.decide(tick);
         if (source == bs::standalone::StartSource::Boot) {
-            // The owner-approved bench profile and nothing else: fixed pace, 1:1, ceiling 40 (dark fraction 0.8), 300 s, guidance white/soft green,
+            // The owner-approved bench profile and nothing else: fixed pace, ceiling 96 (dark fraction 0.8), continuous, guidance white/soft green,
             // no recording / raw storage / BLE / adaptation (Command defaults are all off). Config::minimum and
             // Config::dither keep their defaults: natural zero endpoint, no dithering.
             Command boot;
             boot.config.pace = startup.pace();
+            // Owner directive 2026-12-09 23:12: continuous (no deadline, no absence stop), white fixed guidance follows the
+            // existing open-loop 1:1 -> 2:3 -> 1:1 program at the same frequency; no adaptation, recording, Wi-Fi or BLE.
+            boot.config.continuous = true;
+            boot.config.exhaleOptIn = true;
+            boot.config.program.enabled = boot.config.program.repeat = true;
             settings = boot;
             in.start = in.consent = true;
         } else if (source == bs::standalone::StartSource::Manual) {
@@ -505,6 +510,7 @@ void controlTask(void*) {
         diag.sessionActive = current.guide.active;
         diag.stage = current.guide.stage;
         diag.durationMs = current.guide.active ? settings.config.duration : diag.durationMs;
+        diag.continuous = current.guide.active ? settings.config.continuous : diag.continuous;
         diag.baselineMs = current.guide.active ? settings.config.baseline : diag.baselineMs;
         diag.postMs = current.guide.active ? settings.config.post : diag.postMs;
         diag.minFraction = settings.config.minimum;

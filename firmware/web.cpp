@@ -85,7 +85,7 @@ String diagJson(const LiveDiag& d, const Snapshot& s) {
         ",\"session\":{\"active\":" + jsonBool(d.sessionActive) + ",\"elapsed_ms\":" + ms(d.sessionElapsedMs) +
         ",\"mode\":" + String(int(s.guide.mode)) + ",\"termination_reason\":" + String(int(d.termination)) +
         ",\"terminated_at_ms\":" + ms(d.terminatedAtMs) + ",\"uptime_ms\":" + ms(d.now) +
-        ",\"stage\":" + String(d.stage) + ",\"duration_ms\":" + String(d.durationMs) + ",\"baseline_ms\":" + String(d.baselineMs) +
+        ",\"stage\":" + String(d.stage) + ",\"continuous\":" + String(d.continuous ? "true" : "false") + ",\"duration_ms\":" + String(d.durationMs) + ",\"baseline_ms\":" + String(d.baselineMs) +
         ",\"post_ms\":" + String(d.postMs) + ",\"max_loop_gap_ms\":" + String(d.maxLoopGapMs) +
         ",\"last_loop_gap_ms\":" + String(d.lastLoopGapMs) +
         ",\"termination\":{\"reason\":" + String(int(d.termination)) + ",\"elapsed_ms\":" + ms(d.terminationElapsedMs) +

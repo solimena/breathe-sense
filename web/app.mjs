@@ -21,12 +21,13 @@ export function live(row, previous, diag = null) {
   if ($('light')) $('light').style.backgroundColor = `rgb(${row.slice(14, 17).join(' ')})`;
   const elapsed = diag ? sessionElapsed(diag, row[0]) : null;
   const total = diag?.session?.duration_ms;
-  const remaining = diag?.session?.active && Number.isFinite(elapsed) && total ? Math.max(0, total - elapsed) : null;
+  const continuous = diag?.session?.active && diag.session.continuous;
+  const remaining = continuous ? 'Continuous' : diag?.session?.active && Number.isFinite(elapsed) && total ? Math.max(0, total - elapsed) : null;
   const values = [
     ['Guide breaths/min', show(row[3])], ['Estimated breaths/min', row.length === 40 ? show(row[38]) : show(row[6])],
     ['Radar breaths/min', show(row[6])], ['Radar HR', show(row[8], 0)], ['BLE HR', show(row[9], 0)],
     ['HR difference', Number.isFinite(row[8]) && Number.isFinite(row[9]) ? show(row[9] - row[8], 0) : '—'],
-    ['Elapsed', diag ? duration(elapsed) : show(row[0] / 1000) + ' s'], ['Remaining', remaining === null ? '—' : duration(remaining)],
+    ['Elapsed', diag ? duration(elapsed) : show(row[0] / 1000) + ' s'], ['Remaining', remaining === null ? '—' : typeof remaining === 'string' ? remaining : duration(remaining)],
     ['Phase quality', qualities[row[20]]], ['BLE quality', qualities[row[21]]]
   ];
   if (row.length === 40) values.push(['Presence', ['Unknown', 'Present', 'Absent'][row[30]]],

@@ -291,10 +291,11 @@ export function sessionLines(diag, rowNow) {
   const s = diag?.session;
   if (!s) return [];
   const elapsed = sessionElapsed(diag, rowNow);
-  const remaining = s.active && finite(elapsed) && s.duration_ms ? Math.max(0, s.duration_ms - elapsed) : null;
+  const continuous = s.active && s.continuous;
+  const remaining = continuous ? 'Continuous' : s.active && finite(elapsed) && s.duration_ms ? duration(Math.max(0, s.duration_ms - elapsed)) : null;
   return [
     ['Session state', s.active ? `active · stage: ${stageLabels[s.stage] ?? s.stage}` : 'not running'],
-    ['Elapsed / remaining / authorized duration', `${duration(elapsed)} / ${remaining === null ? '—' : duration(remaining)} / ${s.duration_ms ? duration(s.duration_ms) : '—'}` +
+    ['Elapsed / remaining / authorized duration', `${duration(elapsed)} / ${remaining === null ? '—' : remaining} / ${continuous ? 'Continuous' : s.duration_ms ? duration(s.duration_ms) : '—'}` +
       (s.baseline_ms || s.post_ms ? ` (baseline ${duration(s.baseline_ms)}, post ${duration(s.post_ms)})` : '')],
     ['Last termination (kept until the next start)', terminationText(s)],
     ['Control loop gap (last / worst)', `${s.last_loop_gap_ms} ms / ${s.max_loop_gap_ms} ms (clock fault above 500 ms)`],

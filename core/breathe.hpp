@@ -70,6 +70,9 @@ struct Config {
     uint32_t duration = 300000, baseline = 0, post = 0;
     uint32_t dwell = 30000, recovery = 10000, loss = 2000;
     bool adaptive = false, exhaleOptIn = false;
+    // Continuous standalone guidance (owner directive 2026-12-09 23:12): no deadline, never ended by absence, missing
+    // data or unreliable acquisition. Fixed guidance only (never adaptive). STOP, discomfort, faults and clock faults still end it.
+    bool continuous = false;
     // Bench optical profile. Production keeps the binding blue/green policy. The ceiling is a
     // gray-equivalent luminance code bounded independently of ambient compensation.
     double ceiling = led::defaultCeiling;

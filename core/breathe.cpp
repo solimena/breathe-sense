@@ -75,8 +75,8 @@ bool Config::valid() const {
            std::isfinite(ceiling) && ceiling >= led::minCeiling && ceiling <= led::maxCeiling &&
            std::isfinite(darkFraction) && darkFraction >= led::darkFractionLow && darkFraction <= led::darkFractionHigh &&
            std::isfinite(minimum) && (minimum == 0 || (minimum >= led::minFractionLow && minimum <= led::minFractionHigh)) &&
-           (q == .5 || (q == .4 && exhaleOptIn)) && duration > 0 && duration <= 600000 &&
-           uint64_t(baseline) + post < duration && dwell >= 30000 && recovery >= 10000 &&
+           (q == .5 || (q == .4 && exhaleOptIn)) && (continuous ? !adaptive && baseline == 0 && post == 0 : duration > 0 && duration <= 600000) &&
+           (continuous || uint64_t(baseline) + post < duration) && dwell >= 30000 && recovery >= 10000 &&
            loss > 0 && loss <= 2000 &&
            (!program.enabled || (exhaleOptIn && q == .5 && program.balancedCycles >= 1 && program.balancedCycles <= 120 &&
                                  program.exhaleCycles >= 1 && program.exhaleCycles <= 120));
@@ -107,7 +107,7 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
         absenceSeen_ = true;
         absent_ = now;
     }
-    const bool absence = absenceSeen_ && now - absent_ >= 2000;
+    const bool absence = absenceSeen_ && now - absent_ >= 2000 && !(active_ && config_.continuous);
     const auto elapsed = active_ && now >= start_ ? now - start_ : uint64_t{0};
     Reason stop = Reason::None;
     if (in.stop) stop = Reason::Stop;
@@ -115,7 +115,7 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
     else if (in.fault) stop = Reason::Fault;
     else if (clockFault) stop = Reason::Clock;
     else if (absence) stop = Reason::Absence;
-    else if (active_ && elapsed >= config_.duration) stop = Reason::Deadline;
+    else if (active_ && !config_.continuous && elapsed >= config_.duration) stop = Reason::Deadline;
     if (stop != Reason::None) {
         if (active_ || in.start) out.reason = stop;
         active_ = false;
@@ -128,12 +128,12 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
     }
 
     if (!active_ && in.start) {
-        if (!in.consent || !cfg.valid() || (cfg.adaptive && !adaptiveAllowed_) || (cfg.program.enabled && !researchAllowed_)) {
+        if (!in.consent || !cfg.valid() || (cfg.adaptive && !adaptiveAllowed_) || (cfg.program.enabled && !researchAllowed_ && !cfg.continuous)) {
             out.reason = Reason::InvalidConfig;
             return out;
         }
         config_ = cfg;
-        programActive_ = researchAllowed_ && cfg.program.enabled;
+        programActive_ = (researchAllowed_ || cfg.continuous) && cfg.program.enabled;
         timingResearch_ = researchAllowed_ && cfg.adaptive && in.timingResearch && !programActive_;
         programStage_ = programActive_ ? 1 : 0;
         programStageCycles_ = programCycles_ = programStep_ = 0;
@@ -157,7 +157,7 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
     out.active = true;
     out.mode = mode_;
     if (elapsed < config_.baseline) return out;
-    if (elapsed >= config_.duration - config_.post) {
+    if (!config_.continuous && elapsed >= config_.duration - config_.post) {
         out.stage = 2;
         mode_ = out.mode = Mode::Autonomous;
         if (out.previousMode != mode_) out.reason = Reason::Stage;
@@ -319,10 +319,12 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
     if (target > ambient_) ambient_ += std::min((target - ambient_) * -std::expm1(-dt / led::ambientTauUp), led::ambientSlewUp * dt);
     else ambient_ -= std::min((ambient_ - target) * -std::expm1(-dt / led::ambientTauDown), led::ambientSlewDown * dt);
     const double ceiling = led::clampCeiling(config_.ceiling);
-    // Ambient compensation never changes period or phase and never adds a rise inside a phase: a lower cap is
-    // applied at once (safety), a higher one only at the next cycle boundary (exact dark / zero envelope).
+    // Ambient compensation never changes period or phase and never moves the cap inside a phase: ordinary increases AND
+    // decreases are latched at the next cycle boundary (exact dark / zero envelope), so the brightness has one rise and
+    // one fall per cycle (a mid-cycle decrease produced a visible dip, owner test 2026-12-09). Genuine safety
+    // interventions (STOP, discomfort, fault, clock fault) end the session above and are not delayed.
     const double lumaWanted = std::min(ceiling * ambient_, ceiling);
-    if (!capValid_ || lumaWanted < capApplied_ || boundary) {
+    if (!capValid_ || boundary) {
         capApplied_ = lumaWanted;
         capValid_ = true;
     }

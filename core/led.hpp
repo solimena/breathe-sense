@@ -19,7 +19,7 @@ using Bytes = std::array<uint8_t, 3>;
 // White: acquisition, degradation, unknown presence. Soft green: acquisition quality only, never validated Bio-Sync.
 // There is no other palette, no blue guidance state and no alternative rendering path.
 constexpr uint32_t guidanceWhite = 0xFFFFFF;
-constexpr uint32_t guidanceGreen = 0x9ED9B4;
+constexpr uint32_t guidanceGreen = 0x60D99A;
 // =====================================================================================================================
 
 // Nominal Rec.709 luminance weights. The true WS2812 channel efficacies are
@@ -31,13 +31,14 @@ constexpr Rgb lumaWeights{.2126, .7152, .0722};
 // ADR-006 Amendment 5 (Product Owner, 2026-12-09): the previous constants (default 10, hard bound 16, dark-room fraction
 // 0.3 = 3 white / 4 green codes at 0 lux) produced only a three-state staircase. They were engineering candidates, not
 // validated comfort or safety limits, and are recalibrated for resolution, not "set to maximum":
-//   defaultCeiling 40 = peak at full ambient light; darkFraction 0.8 -> 32 white (44 green) codes at 0 lux;
-//   minCeiling 4 (laboratory); maxCeiling 96 = hard bound (~38 % of the 8-bit range), never exceeded by any setting.
+//   Product Owner correction (2026-12-09 23:12, neutral smoked diffuser): defaultCeiling 96, maxCeiling 255 (the 8-bit
+//   range). Values above the former 40 are EXPERIMENTAL calibration options, not validated comfort limits.
+//   darkFraction 0.8 -> about 76 white codes at 0 lux; minCeiling 4 (laboratory).
 // Selected default and the 16/32/64-level candidates: see ADR-006 Amendment 5 and docs/assets/led-profiles.svg.
 // Physical comfort of these values has NOT been validated.
-constexpr double defaultCeiling = 40;
+constexpr double defaultCeiling = 96;
 constexpr double minCeiling = 4;
-constexpr double maxCeiling = 96;
+constexpr double maxCeiling = 255;
 // Ambient map. The dark-room / missing-lux / stale-lux fraction of the ceiling is a configurable "dark fraction"
 // (Config::darkFraction, default below); the map reaches the full ceiling at ambientFullLux. Not a validated
 // lux-to-comfort calibration; BH1750 reads ambient illuminance, not source luminance or retinal exposure.

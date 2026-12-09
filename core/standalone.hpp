@@ -152,7 +152,6 @@ public:
             else if (t.disarm) outcome_ = StartupOutcome::Disarmed;
             else if (t.fault) outcome_ = StartupOutcome::Fault;
             else if (t.manualStart || t.sessionActive) outcome_ = StartupOutcome::Superseded;
-            else if (t.absent) outcome_ = StartupOutcome::Absent;
             else if (t.now >= deadline_) outcome_ = StartupOutcome::Timeout;
             else {
                 issued_ = true;
