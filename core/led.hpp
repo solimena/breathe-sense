@@ -34,13 +34,27 @@ constexpr Rgb lumaWeights{.2126, .7152, .0722};
 constexpr double defaultCeiling = 10;
 constexpr double minCeiling = 4;
 constexpr double maxCeiling = 16;     // hard bound; the previous physical build reached code ~36 at 31 lux
-constexpr double ambientFloorFraction = .5;   // dark-room and missing-lux fraction of the ceiling
-constexpr double ambientFullLux = 100;        // lux at which the ceiling is fully available
+// Ambient map candidates (issue #20 addendum). The previous map (floor 0.5, full at 100 lux) still
+// allowed code 5 at ceiling 10 in a dark room. The current candidate lowers the dark/missing-lux
+// floor to 0.3 and reaches the full ceiling only at 300 lux; it is below the previous map at every
+// lux and never above 1. Not a validated lux-to-comfort calibration; BH1750 reads ambient
+// illuminance, not source luminance or retinal exposure.
+constexpr double ambientFloorFraction = .3;   // dark-room, missing-lux and stale-lux fraction of the ceiling
+constexpr double ambientFullLux = 300;        // lux at which the ceiling is fully available
+constexpr double previousFloorFraction = .5, previousFullLux = 100;   // previous candidate, kept for the comparison test
 constexpr double startupSeconds = 6;          // smooth amplitude ramp after authorization
-constexpr double ambientTau = 8;              // seconds, first-order filter
-constexpr double ambientSlew = .05;           // max fraction change per second
+constexpr double ambientTauUp = 8, ambientTauDown = 2;   // seconds, first-order filters (slow up, faster bounded down)
+constexpr double ambientSlewUp = .02, ambientSlewDown = .25;   // max fraction change per second
+constexpr double ambientTau = ambientTauUp, ambientSlew = ambientSlewUp;   // legacy names
 constexpr uint32_t signalUpDwellMs = 8000;    // raw acquisition must hold this long before green
 constexpr uint32_t signalDownDwellMs = 4000;  // raw loss must hold this long before white
+
+// Experimental scalar path (white and pure green only). Cosine-power envelope exponent 0.75 is the
+// initial engineering candidate (issue #20): zero slope at the dark endpoint (E ~ x^2 gives
+// E^0.75 ~ x^1.5), short dark plateau. 1.0 is the reference, 1.6 the earlier baseline. No evidence
+// establishes an optimal exponent; physical comparison is pending.
+constexpr double experimentalGamma = .75;
+constexpr uint8_t minLegibleLevels = 3;       // fewer lit codes than this cannot show a smooth rise/fall: reported, never compensated
 
 constexpr Rgb white{245, 245, 245};           // appearance reference #F5F5F5, not a calibrated drive
 constexpr Rgb softGreen{143, 217, 170};       // appearance reference #8FD9AA, not a calibrated drive
@@ -73,6 +87,28 @@ private:
     size_t count_ = 0, cursor_ = 0;
     bool newestFailed_ = false;
 };
+
+// Scalar experimental output. weight is the nominal Rec.709 luma weight of the channel set
+// (white 1, pure green 0.7152); lumaCap is the tightest of hard ceiling, ambient cap and the
+// user-selected comfort limit. The largest code is floor(lumaCap / weight) and is applied AFTER
+// rounding, so the transmitted nominal luma can never exceed the cap. Exactly zero at envelope 0.
+inline double scalarWeight(bool green) { return green ? lumaWeights[1] : 1.0; }
+inline int scalarMaxLevel(double lumaCap, bool green) {
+    if (!std::isfinite(lumaCap) || lumaCap <= 0) return 0;
+    const double n = std::floor(lumaCap / scalarWeight(green) + 1e-9);
+    return n > 255 ? 255 : static_cast<int>(n);
+}
+inline int scalarLevel(double envelope, double gain, double lumaCap, bool green, double exponent = experimentalGamma) {
+    const int top = scalarMaxLevel(lumaCap, green);
+    if (!(envelope > 0) || !(gain > 0) || top == 0) return 0;
+    const double e = envelope > 1 ? 1 : envelope, g = gain > 1 ? 1 : gain;
+    const int n = static_cast<int>(std::floor(top * g * std::pow(e, exponent) + .5));
+    return n < 0 ? 0 : n > top ? top : n;
+}
+inline std::array<uint8_t, 3> scalarRgb(bool green, int level) {
+    const uint8_t n = static_cast<uint8_t>(level < 0 ? 0 : level > 255 ? 255 : level);
+    return green ? std::array<uint8_t, 3>{0, n, 0} : std::array<uint8_t, 3>{n, n, n};
+}
 
 // Colour at mix 0..1. Production: blue->green. Bench: neutral white->soft green.
 Rgb palette(PaletteId id, double mix);

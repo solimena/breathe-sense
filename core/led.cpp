@@ -134,10 +134,22 @@ Frame Renderer::evaluate(const Snapshot& s, uint64_t nowUs) {
         return out;
     }
     const double seconds = double(nowUs - s.timeUs) / 1e6;
-    double phase = std::fmod(s.phase + tau * s.pace / 60 * seconds, tau);
+    double phase = s.phase + tau * s.pace / 60 * seconds;
+    // A cycle boundary is a palette commit point owned by the controller. Extrapolating past it
+    // would reuse the old palette (or replay a stale request), so the output stays at the dark
+    // endpoint until the next snapshot carries the new cycle.
+    if (phase >= tau) phase = 0;
     if (phase < 0) phase += tau;
     out.phase = phase;
     out.envelope = envelope(phase, s.inhale);
+    if (s.palette == PaletteId::BenchGreenWhite) {
+        const bool green = s.mix >= .5;
+        const int level = scalarLevel(out.envelope, s.gain, std::min(s.lumaLimit, maxCeiling), green);
+        out.rgb = scalarRgb(green, level);
+        out.drive = level / 255.0;
+        out.dark = level == 0;
+        return out;
+    }
     out.drive = s.scale * clamp01(s.gain) * perceptual(out.envelope);
     const Rgb color = palette(s.palette, s.mix);
     const Rgb target{color[0] * out.drive, color[1] * out.drive, color[2] * out.drive};

@@ -74,6 +74,14 @@ struct Config {
     // gray-equivalent luminance code bounded independently of ambient compensation.
     led::PaletteId palette = led::PaletteId::Production;
     double ceiling = led::defaultCeiling;
+    // Research-only open-loop timing program (issue #24, ADR-004 research): a preauthorized,
+    // deterministic 1:1 -> 2:3 -> 1:1 schedule at a CONSTANT frequency. Complete-cycle counts, not
+    // a response to any measurement. Needs exhaleOptIn and a controller built with research
+    // permission; the physical firmware controller refuses it (InvalidConfig).
+    struct TimingProgram {
+        bool enabled = false, repeat = false;
+        uint32_t balancedCycles = 6, exhaleCycles = 6;   // synthetic comparison candidates, not a dose
+    } program;
     bool valid() const;
 };
 
@@ -87,6 +95,7 @@ struct Input {
     bool start = false, consent = false, stop = false, discomfort = false;
     bool fault = false, comfort = false, previousPace = false;
     bool signalGood = false;   // instantaneous acquisition candidate; debounced in the controller
+    bool returnTiming = false; // research program: ramp back to the accepted 1:1 timing at <= .02 per cycle
 };
 
 struct Output {
@@ -102,6 +111,13 @@ struct Output {
     // Debounce evidence: the raw instantaneous candidate, how long it has held its value, and how
     // many times it was lost before the up-dwell completed.
     bool signalCandidate = false;
+    // Experimental scalar path: requested and actual palette (the actual one changes only at a cycle
+    // boundary, at exact dark), the transmitted level and the number of lit codes available.
+    bool paletteRequestedGreen = false, paletteActualGreen = false, palettePending = false, legible = false;
+    uint32_t levelsAvailable = 0, level = 0;
+    // Research timing program stage (0 none, 1 balanced, 2 ramp to 2:3, 3 2:3, 4 ramp back, 5 returned/done) and completed cycles.
+    uint8_t programStage = 0;
+    uint32_t programCycles = 0;
     uint32_t signalDwellMs = 0, signalDwellResets = 0;
     double inhaleFraction = missing(), requestedTiming = missing(), acceptedTiming = missing();
     std::array<uint8_t, 3> rgb{};
@@ -131,6 +147,9 @@ private:
     double color_ = 0, ambient_ = led::ambientFloorFraction, mix_ = 0;
     uint64_t candidateSince_ = 0;
     uint32_t dwellResets_ = 0;
+    bool paletteGreen_ = false, programActive_ = false, programReturn_ = false;
+    uint8_t programStage_ = 0;
+    uint32_t programStageCycles_ = 0, programCycles_ = 0, programStep_ = 0;
     bool candidate_ = false, good_ = false;
     led::Quantizer quantizer_;
 };
