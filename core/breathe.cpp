@@ -12,7 +12,7 @@ Estimate RespiratoryEstimator::step(uint64_t now, double raw, bool usable, bool 
         out.rate.quality = out.phase.quality = Quality::Invalid;
         return out;
     }
-    if (!initialized_ || now < last_ || now - last_ > 700) {
+    if (!initialized_ || now < last_ || now - last_ > gap_) {
         reset();
         initialized_ = true;
         last_ = now;
@@ -34,7 +34,7 @@ Estimate RespiratoryEstimator::step(uint64_t now, double raw, bool usable, bool 
         const auto crossing = now - offset;
         if (crossing_ && crossing > crossing_) {
             const double seconds = (crossing - crossing_) / 1000.0;
-            if (seconds >= 60.0 / 35 && seconds <= 12) {
+            if (seconds >= 60.0 / observedRateMax && seconds <= 60.0 / observedRateMin) {
                 periods_[cursor_] = seconds;
                 cursor_ = (cursor_ + 1) % periods_.size();
                 count_ = std::min(count_ + 1, periods_.size());
@@ -47,11 +47,18 @@ Estimate RespiratoryEstimator::step(uint64_t now, double raw, bool usable, bool 
         crossing_ = crossing;
     }
     out.cycles = cycles_;
-    if (count_ < 3 || now - crossing_ > 12500) return out;
+    if (count_ < 3 || now - crossing_ > 22000) return out;
     auto sorted = periods_;
     for (size_t i = count_; i < sorted.size(); ++i) sorted[i] = std::numeric_limits<double>::infinity();
     std::sort(sorted.begin(), sorted.end());
     const double period = (sorted[(count_ - 1) / 2] + sorted[count_ / 2]) / 2;
+    {
+        std::array<double, 5> deviation{};
+        for (size_t i = 0; i < count_; ++i) deviation[i] = std::abs(sorted[i] - period);
+        for (size_t i = count_; i < deviation.size(); ++i) deviation[i] = std::numeric_limits<double>::infinity();
+        std::sort(deviation.begin(), deviation.end());
+        out.periodSpread = (deviation[(count_ - 1) / 2] + deviation[count_ / 2]) / 2 / period;
+    }
     if ((now - crossing_) / 1000.0 > 1.35 * period) return out;
     out.rate = {60 / period, calibrated ? Quality::Valid : Quality::Unverified};
     // Positive-going crossing is the synthetic calibration reference.
@@ -65,6 +72,7 @@ bool Config::valid() const {
            std::isfinite(max) && min >= 6 && max <= 30 && min <= pace && pace <= max &&
            min <= target && target <= max && step > 0 && step <= .5 &&
            rateTolerance > 0 && rateTolerance <= 1 && phaseTolerance > 0 && phaseTolerance <= pi / 4 &&
+           std::isfinite(ceiling) && ceiling >= led::minCeiling && ceiling <= led::maxCeiling &&
            (q == .5 || (q == .4 && exhaleOptIn)) && duration > 0 && duration <= 600000 &&
            uint64_t(baseline) + post < duration && dwell >= 30000 && recovery >= 10000 &&
            loss > 0 && loss <= 2000;
@@ -104,6 +112,9 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
         if (active_ || in.start) out.reason = stop;
         active_ = false;
         mode_ = Mode::Idle;
+        quantizer_.reset();
+        candidate_ = good_ = false;
+        mix_ = 0;
         return out;
     }
 
@@ -117,7 +128,11 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
         timing_ = requestedTiming_ = lastTimingRequest_ = cfg.q;
         active_ = true;
         start_ = now;
-        phase_ = color_ = 0;
+        phase_ = color_ = mix_ = 0;
+        ambient_ = led::ambientFloorFraction;
+        candidate_ = good_ = false;
+        candidateSince_ = now;
+        quantizer_.reset();
         pace_ = goal_ = accepted_ = previousAccepted_ = cfg.pace;
         validSeen_ = invalidSeen_ = dwelling_ = comfort_ = recovering_ = false;
         mode_ = cfg.baseline ? Mode::Observe : (cfg.adaptive ? Mode::Acquire : Mode::Manual);
@@ -235,19 +250,38 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
         out.requestedTiming = lastTimingRequest_;
         out.acceptedTiming = requestedTiming_;
     }
-    // Invalid phase immediately selects blue. Fade to green only after validated lock.
+    // Production: invalid phase immediately selects blue; fade to green only after validated lock.
     color_ = locked ? std::min(1.0, color_ + dt / 2) : 0;
-    const double ambient = std::isfinite(in.lux) && in.lux >= 0 ? in.lux : 10;
-    lux_ += (ambient - lux_) * -std::expm1(-dt / 8);
-    const double cap = std::clamp(.07 + .027 * std::log1p(lux_), .07, .45);
-    out.brightnessCap = cap;
-    out.brightness = cap * std::pow(envelope(phase_, timing_), 2.2);
-    constexpr int blue[] = {155, 191, 221};
-    constexpr int green[] = {158, 217, 180};
-    for (size_t channel = 0; channel < 3; ++channel) {
-        out.rgb[channel] = std::lround(out.brightness *
-                                     (blue[channel] + color_ * (green[channel] - blue[channel])));
+    // Bench: colour follows debounced acquisition quality, with a slow slew in both directions.
+    // Continuing guidance during signal loss never changes the envelope, only the colour.
+    if (in.signalGood != candidate_) {
+        candidate_ = in.signalGood;
+        candidateSince_ = now;
     }
+    if (!good_ && candidate_ && now - candidateSince_ >= 8000) good_ = true;
+    if (good_ && !candidate_ && now - candidateSince_ >= 4000) good_ = false;
+    mix_ += std::clamp((good_ ? 1.0 : 0.0) - mix_, -dt / 3, dt / 3);
+    const bool bench = config_.palette == led::PaletteId::BenchGreenWhite;
+    const double mix = bench ? mix_ : color_;
+    // Ambient fraction: slow filter and slew limit. Missing or failed lux selects the floor.
+    const double target = led::ambientFraction(in.lux);
+    ambient_ += std::clamp((target - ambient_) * -std::expm1(-dt / led::ambientTau),
+                           -led::ambientSlew * dt, led::ambientSlew * dt);
+    const double ceiling = led::clampCeiling(config_.ceiling);
+    const double lumaCode = std::min(ceiling * ambient_, ceiling);
+    const auto colour = led::palette(config_.palette, mix);
+    const double cap = led::scaleFor(colour, lumaCode);
+    const double gain = led::startupGain(double(elapsed - config_.baseline) / 1000);
+    out.brightnessCap = cap;
+    out.brightness = cap * gain * led::perceptual(envelope(phase_, timing_));
+    out.colorMix = mix;
+    out.ceilingLuma = ceiling;
+    out.ambientLuma = lumaCode;
+    out.startupGain = gain;
+    out.palette = config_.palette;
+    out.signalGood = good_;
+    out.rgb = quantizer_.step({colour[0] * out.brightness, colour[1] * out.brightness,
+                               colour[2] * out.brightness}, phase_ / tau < timing_ ? 1 : -1);
     out.mode = mode_;
     out.closedLoop = locked;
     out.pace = pace_;

@@ -1,0 +1,106 @@
+#pragma once
+// Shared LED model. Pure, clock-free math used by the 50 Hz controller, the
+// firmware renderer task, host tests and WASM. No hardware access.
+#include <array>
+#include <cmath>
+#include <cstdint>
+
+namespace bs {
+namespace led {
+using Rgb = std::array<double, 3>;
+using Bytes = std::array<uint8_t, 3>;
+
+enum class PaletteId : uint8_t {
+    Production = 0,   // binding policy: blue fixed guidance, green on validated lock
+    BenchGreenWhite   // owner-requested, isolated bench mode pending approval
+};
+
+// Perceptual mapping exponent applied to the cosine envelope. Candidate,
+// evaluated in tests/contract.cpp (monotonicity, steps, dark plateaus); not
+// validated against real optical output.
+constexpr double gamma = 2.2;
+// Nominal Rec.709 luminance weights. The true WS2812 channel efficacies are
+// unknown until H0 optical measurement.
+constexpr Rgb lumaWeights{.2126, .7152, .0722};
+
+// Conservative bench comfort ceiling, expressed as the gray-equivalent 8-bit
+// code that has the same nominal luminance as the peak colour. The ceiling is
+// independent of ambient compensation and is never exceeded by it.
+constexpr double defaultCeiling = 10;
+constexpr double minCeiling = 4;
+constexpr double maxCeiling = 16;     // hard bound; the previous physical build reached code ~36 at 31 lux
+constexpr double ambientFloorFraction = .5;   // dark-room and missing-lux fraction of the ceiling
+constexpr double ambientFullLux = 100;        // lux at which the ceiling is fully available
+constexpr double startupSeconds = 6;          // smooth amplitude ramp after authorization
+constexpr double ambientTau = 8;              // seconds, first-order filter
+constexpr double ambientSlew = .05;           // max fraction change per second
+
+constexpr Rgb white{245, 245, 245};           // appearance reference #F5F5F5, not a calibrated drive
+constexpr Rgb softGreen{143, 217, 170};       // appearance reference #8FD9AA, not a calibrated drive
+constexpr Rgb prodBlue{155, 191, 221};
+constexpr Rgb prodGreen{158, 217, 180};
+
+inline double luma(const Rgb& color) {
+    return lumaWeights[0] * color[0] + lumaWeights[1] * color[1] + lumaWeights[2] * color[2];
+}
+inline double clamp01(double value) { return value < 0 ? 0 : value > 1 ? 1 : value; }
+inline double clampCeiling(double value) {
+    return std::isfinite(value) ? (value < minCeiling ? minCeiling : value > maxCeiling ? maxCeiling : value)
+                                : defaultCeiling;
+}
+
+// Colour at mix 0..1. Production: blue->green. Bench: neutral white->soft green.
+Rgb palette(PaletteId id, double mix);
+// Fraction of the ambient range available for a filtered illuminance. NaN (sensor failure) selects the floor.
+double ambientFraction(double lux);
+// Fraction 0..1 of the 8-bit palette corresponding to a gray-equivalent luminance code.
+double scaleFor(const Rgb& color, double lumaCode);
+// Smooth 0..1 amplitude ramp after authorization.
+double startupGain(double elapsedSeconds);
+// Perceptual mapping of the envelope: gamma power law, exactly 0 at env 0.
+double perceptual(double envelope);
+
+// Joint, monotonic 8-bit quantizer. Deterministic, no temporal dithering. Chooses among the 8
+// floor/ceil neighbours the triple with the smallest weighted luminance error plus a penalised
+// chroma error. While direction != 0 each channel is constrained to be monotone with the
+// previous output, so a fixed-envelope half-cycle cannot step backwards.
+class Quantizer {
+public:
+    Bytes step(const Rgb& target, int direction);
+    void reset() { previous_ = {}; valid_ = false; }
+    static constexpr double chromaPenalty = .15;
+private:
+    Bytes previous_{};
+    bool valid_ = false;
+};
+Bytes roundBytes(const Rgb& target);
+
+// Everything the renderer needs. Evaluated at 50 Hz by the controller and at the renderer rate by
+// firmware between snapshots. `generation` increments on start and on every termination.
+struct Snapshot {
+    uint32_t generation = 0;
+    uint64_t timeUs = 0;
+    double phase = 0, pace = NAN, inhale = .5;
+    double scale = 0, gain = 1, mix = 0;
+    PaletteId palette = PaletteId::Production;
+    bool active = false;
+};
+
+struct Frame {
+    Bytes rgb{};
+    double envelope = 0, drive = 0, phase = 0;
+    bool dark = true;
+};
+
+// Renderer evaluation. Extrapolates phase within a bounded age only; stale or inactive snapshots
+// are exactly dark. `maxAgeUs` bounds extrapolation.
+class Renderer {
+public:
+    static constexpr uint64_t maxAgeUs = 120000;
+    Frame evaluate(const Snapshot& snapshot, uint64_t nowUs);
+    void reset() { quantizer_.reset(); }
+private:
+    Quantizer quantizer_;
+};
+}
+}

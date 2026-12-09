@@ -4,11 +4,18 @@
 #include <cmath>
 #include <cstdint>
 
+#include "led.hpp"
+
 namespace bs {
 constexpr double pi = 3.14159265358979323846;
 constexpr double tau = 2 * pi;
 inline double missing() { return NAN; }
 inline double wrap(double radians) { return std::remainder(radians, tau); }
+
+// Measurement domain (breaths/min). The specified range stays 5-35 for controller gating and the
+// physical guide floor. The observation domain is extended downward so slow spontaneous breathing
+// (4 and 4.5/min, 15 and 13.3 s cycles) can be observed and explicitly labelled unverified.
+constexpr double specifiedRateMin = 5, observedRateMin = 3, observedRateMax = 35;
 
 enum class Quality { Missing, Unverified, Valid, Invalid, Stale };
 enum class Presence { Unknown, Present, Absent };
@@ -28,14 +35,27 @@ struct Estimate {
     Metric rate, phase;
     double filtered = missing();
     double cycleSeconds = missing();
+    double periodSpread = missing();   // median absolute deviation / median of recent cycle lengths
     uint32_t cycles = 0;
 };
+// Instantaneous estimator acquisition test used only to choose the bench colour. It never
+// authorizes control, adaptation or any claim of validated phase.
+inline bool signalAcquired(const Estimate& e, double spreadMax = .25) {
+    return std::isfinite(e.rate.value) && e.rate.quality != Quality::Invalid &&
+           e.rate.quality != Quality::Stale && e.rate.quality != Quality::Missing &&
+           e.rate.value >= observedRateMin && e.rate.value <= observedRateMax && e.cycles >= 3 &&
+           std::isfinite(e.periodSpread) && e.periodSpread <= spreadMax;
+}
 
 class RespiratoryEstimator {
 public:
     Estimate step(uint64_t now, double displacement, bool usable, bool calibrated);
-    void reset() { *this = {}; }
+    void reset() { const auto gap = gap_; *this = {}; gap_ = gap; }
+    // Gap beyond which consecutive samples are not bridged. Chosen from measured frame cadence.
+    void setGap(uint32_t ms) { gap_ = ms < 200 ? 200 : ms; }
+    uint32_t gap() const { return gap_; }
 private:
+    uint32_t gap_ = 700;
     uint64_t last_ = 0, crossing_ = 0;
     double drift_ = 0, filtered_ = 0;
     bool initialized_ = false, armed_ = false;
@@ -50,6 +70,10 @@ struct Config {
     uint32_t duration = 300000, baseline = 0, post = 0;
     uint32_t dwell = 30000, recovery = 10000, loss = 2000;
     bool adaptive = false, exhaleOptIn = false;
+    // Bench optical profile. Production keeps the binding blue/green policy. The ceiling is a
+    // gray-equivalent luminance code bounded independently of ambient compensation.
+    led::PaletteId palette = led::PaletteId::Production;
+    double ceiling = led::defaultCeiling;
     bool valid() const;
 };
 
@@ -62,6 +86,7 @@ struct Input {
     double lux = missing();
     bool start = false, consent = false, stop = false, discomfort = false;
     bool fault = false, comfort = false, previousPace = false;
+    bool signalGood = false;   // instantaneous acquisition candidate; debounced in the controller
 };
 
 struct Output {
@@ -71,6 +96,9 @@ struct Output {
     double pace = missing(), phase = missing(), target = missing();
     double previousTarget = missing(), error = missing(), brightness = 0;
     double brightnessCap = 0;
+    double colorMix = 0, ceilingLuma = 0, ambientLuma = 0, startupGain = 0;
+    led::PaletteId palette = led::PaletteId::Production;
+    bool signalGood = false;   // debounced acquisition quality (colour only; not validation)
     double inhaleFraction = missing(), requestedTiming = missing(), acceptedTiming = missing();
     std::array<uint8_t, 3> rgb{};
     bool active = false, closedLoop = false;
@@ -96,7 +124,10 @@ private:
     bool ticked_ = false, absenceSeen_ = false, validSeen_ = false, invalidSeen_ = false;
     bool dwelling_ = false, active_ = false, comfort_ = false, recovering_ = false;
     double phase_ = 0, pace_ = 0, goal_ = 0, accepted_ = 0, previousAccepted_ = 0;
-    double color_ = 0, lux_ = 10;
+    double color_ = 0, ambient_ = led::ambientFloorFraction, mix_ = 0;
+    uint64_t candidateSince_ = 0;
+    bool candidate_ = false, good_ = false;
+    led::Quantizer quantizer_;
 };
 
 struct HrsMeasurement {

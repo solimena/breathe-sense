@@ -3,7 +3,7 @@
 
 namespace {
 bs::Lab lab{1};
-double input[24]{};
+double input[24]{};  // [17] palette (0 production, 1 bench green/white), [18] comfort ceiling code (0 default)
 }
 extern "C" {
 void lab_reset(unsigned seed) { lab.~Lab(); new (&lab) bs::Lab(seed ? seed : 1); }
@@ -46,6 +46,8 @@ const double* lab_step(unsigned delta) {
     cfg.baseline = static_cast<unsigned>(input[14]);
     cfg.post = static_cast<unsigned>(input[15]);
     cfg.adaptive = input[16];
+    if (input[17] >= 1) cfg.palette = bs::led::PaletteId::BenchGreenWhite;
+    if (input[18] > 0) cfg.ceiling = input[18];
     return lab.tick(in, cfg, delta);
 }
 }

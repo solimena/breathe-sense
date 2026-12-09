@@ -231,7 +231,7 @@ void nominalLedTiming() {
                     if (previousPhase < tau * ratio && out.phase >= tau * ratio) {
                         if (!firstPeak) firstPeak = t;
                         peakError = std::min(peakError, std::abs(out.brightnessCap - out.brightness));
-                        CHECK(out.rgb[2] > out.rgb[1]); // blue at the inhale/exhale boundary
+                        if (t >= 8000) CHECK(out.rgb[2] > out.rgb[1]); // blue at peak once the startup ramp is complete
                     }
                     previousPhase = out.phase;
                 }

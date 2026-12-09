@@ -44,6 +44,7 @@ const double* Lab::tick(const LabInput& ctl, const Config& config, uint32_t delt
     in.rate = estimate.rate;
     in.phase = estimate.phase;
     in.cycles = estimate.cycles;
+    in.signalGood = ctl.presence == Presence::Present && signalAcquired(estimate);
     in.lux = ctl.lux;
     in.presence = ctl.presence;
     output_ = controller_.step(in, config, now_);
