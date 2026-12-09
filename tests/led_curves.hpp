@@ -33,9 +33,19 @@ struct Options {
 
 // ideal: the reference model E(t) of the directive, evaluated from elapsed time and the authorized pace only.
 inline double referenceEnvelope(double tSeconds, double pace, double q) {
-    const double period = 60.0 / pace, t = std::fmod(tSeconds, period), ti = period * q, te = period * (1 - q);
-    constexpr double pi = 3.14159265358979323846;
-    return t < ti ? (1 - std::cos(pi * t / ti)) / 2 : (1 + std::cos(pi * (t - ti) / te)) / 2;
+    const double period = 60.0 / pace;
+    return envelope(2 * 3.14159265358979323846 * std::fmod(tSeconds, period) / period, q);   // the shared implementation
+}
+// Quantization-only plateau of the reference curve per cycle: time where round(top * E^gamma) is 0 (dark) or == top (peak).
+inline double referencePlateauMs(int top, double pace, double q, bool atPeak) {
+    const double period = 60.0 / pace;
+    int n = 0;
+    for (int i = 0; i < 60000; ++i) {
+        const double e = referenceEnvelope(period * (i + .5) / 60000, pace, q);
+        const int level = static_cast<int>(std::floor(top * std::pow(e, led::experimentalGamma) + .5));
+        if (atPeak ? level >= top : level <= 0) ++n;
+    }
+    return period * 1000.0 * n / 60000;
 }
 
 inline std::vector<Frame> run(Config cfg, const Options& opt, std::vector<Output>* controllerOut = nullptr) {
@@ -165,13 +175,8 @@ inline Metrics analyze(const std::vector<Frame>& frames, double pace, double q, 
     m.transitionsPerSecond = changes / ((use.back()->tMs - use.front()->tMs) / 1000.0);
     m.rmsRequestedMinusSent = std::sqrt(requestedSq / use.size());
     m.rmsSentMinusIdeal = std::sqrt(idealSq / use.size());
-    // Analytic dark time of the quantized reference: E^p * top < 0.5.
-    if (m.top > 0) {
-        const double e0 = std::pow(.5 / m.top, 1 / led::experimentalGamma);
-        const double a = std::acos(std::max(-1.0, std::min(1.0, 1 - 2 * e0))) / 3.14159265358979323846;
-        m.predictedDarkMs = 60000.0 / pace * a;   // both flanks: Ti*a + Te*a = P*a
-    }
-    (void)q;
+    // Dark time of the quantized reference curve (numeric, from the shared envelope).
+    if (m.top > 0) m.predictedDarkMs = referencePlateauMs(m.top, pace, q, false);
     return m;
 }
 }

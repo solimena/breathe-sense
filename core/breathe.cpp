@@ -81,11 +81,27 @@ bool Config::valid() const {
                                  program.exhaleCycles >= 1 && program.exhaleCycles <= 120));
 }
 
+// Optical breathing envelope (owner directive 2026-12-10): predominantly LINEAR in brightness with short smooth endpoint
+// transitions, replacing the cosine curve whose flat top read as a breath-hold invitation. Each half-cycle is a
+// trapezoidal-velocity ramp: the slope rises over the first `envelopeEdge` of the half-cycle, stays constant, and falls
+// over the last `envelopeEdge`, so the brightness (and its slope) is continuous, monotone, exactly 0 at the cycle
+// boundary and exactly 1 at the peak, with one peak per cycle and no hold. Shared by firmware, Virtual Lab (WASM) and tests.
+namespace {
+constexpr double envelopeEdge = .05;
+double smoothRamp(double s) {
+    const double w = envelopeEdge, v = 1 / (1 - w);
+    if (s <= 0) return 0;
+    if (s >= 1) return 1;
+    if (s < w) return v * s * s / (2 * w);
+    if (s > 1 - w) return 1 - v * (1 - s) * (1 - s) / (2 * w);
+    return v * (w / 2 + s - w);
+}
+}
 double envelope(double radians, double q) {
     double p = std::fmod(radians / tau, 1.0);
     if (p < 0) p += 1;
-    if (p < q) return (1 - std::cos(pi * p / q)) / 2;
-    return (1 + std::cos(pi * (p - q) / (1 - q))) / 2;
+    if (p < q) return smoothRamp(p / q);
+    return 1 - smoothRamp((p - q) / (1 - q));
 }
 
 Output SessionController::step(const Input& in, const Config& cfg, uint64_t now) {

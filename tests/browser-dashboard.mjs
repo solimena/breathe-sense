@@ -19,7 +19,7 @@ const diag = () => {
     schema_version: 1, now_ms: 120000 + t,
     session: { active: !ended, elapsed_ms: 92000 + t, uptime_ms: 400000, duration_ms: 300000, stage: 1, last_loop_gap_ms: 20, max_loop_gap_ms: 166, baseline_ms: 0, post_ms: 0,
       ...(ended ? { termination_reason: 8, terminated_at_ms: 100, termination: { reason: 8, elapsed_ms: 92000, presence: 1, presence_age_ms: 300, fault_cause: 0, renderer_age_ms: 10, loop_gap_ms: 20, raw_good: true, dark_intervals_before: 0 } } : {}) },
-    led: { guidance: { white: '#FFFFFF', green: '#60D99A' }, command_rgb: [20, 27, 22], written_rgb: [20, 27, 22], intensity: .4, ceiling_luma_code: 96,
+    led: { guidance: { white: '#FFFFFF', green: '#20FF40' }, command_rgb: [20, 27, 22], written_rgb: [20, 27, 22], intensity: .4, ceiling_luma_code: 96,
       ambient_luma_code: 32, levels_white: 32, levels_green: 34, level_top: 32, requested_level: 25.4, min_fraction: 0, dither: false, startup_gain: 1, color_mix: acquiring ? 0 : 1,
       render_hz: 100, render_writes: 5000, render_overruns: 0, render_max_jitter_us: 2100, render_max_write_us: 800, render_failures: 0, render_blocked_before_send: 0, render_late_dark: 0,
       dark: { frames: [0, 0, 0, 0, 3100, 0, 0, 0, 0], intervals: 0, longest_ms: 0, last_cause: 0 } },
@@ -102,7 +102,7 @@ try {
     assert.ok(events > before + 1, 'live updates continued');
     assert.equal(await page.locator('details[open]').count() >= 7, true, `${width}px: sections stay open during updates`);
     const led = await page.locator('#led-detail').textContent();
-    for (const needle of ['#FFFFFF → #60D99A', 'Native levels available now', '32 / 34', 'Levels used last cycle', '31 / 32', 'Renderer interval, steady state', 'Renderer interval, first 15 s', 'Worst control gap']) assert.ok(led.includes(needle), `${width}px: LED diagnostics lack "${needle}"`);
+    for (const needle of ['#FFFFFF → #20FF40', 'Native levels available now', '32 / 34', 'Levels used last cycle', '31 / 32', 'Renderer interval, steady state', 'Renderer interval, first 15 s', 'Worst control gap']) assert.ok(led.includes(needle), `${width}px: LED diagnostics lack "${needle}"`);
     await page.waitForFunction(() => { const c = document.getElementById('led-curve'); return c.dataset.plot && JSON.parse(c.dataset.plot).points >= 100; });
     await layout(page, `${width}px expanded`);
     if (width === 390 || width === 1440) {
@@ -137,8 +137,8 @@ try {
   assert.equal(body.get('dither'), '0');
   assert.equal(body.has('palette'), false);
   assert.equal(body.has('minimum'), false);   // laboratory floor stays off unless typed
-  assert.match(await page.locator('#guidance-text').textContent(), /#FFFFFF .*#60D99A/);
-  assert.equal(await page.locator('#swatch-green').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(96, 217, 154)');
+  assert.match(await page.locator('#guidance-text').textContent(), /#FFFFFF .*#20FF40/);
+  assert.equal(await page.locator('#swatch-green').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(32, 255, 64)');
   await page.close();
 
   for (const v of ['long', 'missing', 'acquiring', 'ended']) {

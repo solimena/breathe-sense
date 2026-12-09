@@ -7,7 +7,7 @@ const frame = ({ active = true, rgb = [26, 32, 38], drive = .17, cap = .17 } = {
 
 test('enhanced and raw use engine drive, current cap and output color', () => {
   for (const cap of [.07, .17, .337]) {
-    for (const palette of [[155, 191, 221], [96, 217, 154]]) {
+    for (const palette of [[155, 191, 221], [32, 255, 64]]) {
       const peak = frame({ rgb: palette.map(value => Math.round(value * cap)), drive: cap, cap });
       const raw = lightFrame(null, peak, 1, false);
       const enhanced = lightFrame(null, peak, 1, true);

@@ -165,7 +165,7 @@ try {
     } else if (endpoint === 'diag') {
       await route.fulfill({ json: { schema_version: 1, now_ms: 1000 + 600 * eventCount, session: { active: false, elapsed_ms: 91000, uptime_ms: 400000,
         termination_reason: 8, terminated_at_ms: 900 },
-        led: { guidance: { white: '#FFFFFF', green: '#60D99A' }, command_rgb: [0, 3, 2], written_rgb: [0, 3, 2], intensity: .4, ceiling_luma_code: 10,
+        led: { guidance: { white: '#FFFFFF', green: '#20FF40' }, command_rgb: [0, 3, 2], written_rgb: [0, 3, 2], intensity: .4, ceiling_luma_code: 10,
           ambient_luma_code: 10, startup_gain: 1, color_mix: 1, render_hz: 100, render_writes: 5, render_overruns: 0, render_max_jitter_us: 90, render_max_write_us: 800, render_failures: 0, render_consecutive_failures: 0, render_blocked_before_send: 0, render_late_dark: 0, transport: 'rmtWrite timeout 4 ms, explicit GRB' },
         ambient: { lux_raw: 12, lux_effective: 12, self_illumination_estimate: 0 },
         acquisition: { raw_good: true, debounced_good: false, candidate: true, blocker: 'none', dwell_ms: 3200, dwell_up_required_ms: 8000,
@@ -197,7 +197,7 @@ try {
   assert.deepEqual(mutations, ['start', 'stop', 'ble']);
   await desktop.waitForFunction(() => document.getElementById('acq').textContent.startsWith('Stale data'));
   assert.match(await desktop.locator('#session-info').textContent(), /session elapsed 1:31 .*Stop/);
-  assert.match(await desktop.locator('#led-text').textContent(), /#FFFFFF → #60D99A/);
+  assert.match(await desktop.locator('#led-text').textContent(), /#FFFFFF → #20FF40/);
   assert.equal(await desktop.locator('#plots-main canvas, #plots-secondary canvas').count(), 5);
   // Rendered curves, not just canvases: summary of plotted points and real non-background pixels.
   await desktop.waitForFunction(() => document.querySelectorAll('#plots-main canvas, #plots-secondary canvas').length === 5 &&

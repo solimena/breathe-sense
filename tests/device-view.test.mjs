@@ -126,9 +126,9 @@ test('acquisition evidence separates raw quality from the debounced state and na
   assert.match(lines['Dwell progress'], /3\.2 \/ 8 s/);
   assert.match(lines['Interruptions before green (count / last cause)'], /2 \/ Presence report older than 5 s/);
   for (const key of ['no_data', 'stale', 'presence_expired', 'multi_target', 'warming_up', 'irregular_period_spread']) assert.ok(blockerLabels[key]);
-  assert.match(guidanceText({ led: { guidance: { white: '#FFFFFF', green: '#60D99A' } } }), /#FFFFFF .*#60D99A.*One palette/);
+  assert.match(guidanceText({ led: { guidance: { white: '#FFFFFF', green: '#20FF40' } } }), /#FFFFFF .*#20FF40.*One palette/);
   assert.equal(guidanceText({}), 'Guidance colours: —');
-  assert.ok(hexOk('#60D99A') && !hexOk('url(x)') && !hexOk('#12345'));
+  assert.ok(hexOk('#20FF40') && !hexOk('url(x)') && !hexOk('#12345'));
 });
 
 // ---- persistent session and LED diagnostics -------------------------------------------------------------
@@ -225,7 +225,7 @@ test('chart groups: main charts are rate and heart rate, secondary are waveforms
 
 test('LED diagnostics show levels, cycle summary and timing contexts; missing data stays missing', () => {
   const stats = { n: 500, hz: 100.2, p50_ms: 10, p95_ms: 10, p99_ms: 11, max_us: 12500, missed: 1 };
-  const diag = { ambient: { lux_effective: 0 }, session: { uptime_ms: 5000 }, led: { guidance: { white: '#FFFFFF', green: '#60D99A' }, level_top: 32, levels_white: 32, levels_green: 34,
+  const diag = { ambient: { lux_effective: 0 }, session: { uptime_ms: 5000 }, led: { guidance: { white: '#FFFFFF', green: '#20FF40' }, level_top: 32, levels_white: 32, levels_green: 34,
     ceiling_luma_code: 40, ambient_luma_code: 32, min_fraction: 0, command_rgb: [1, 2, 3], written_rgb: [1, 2, 3], dark: { frames: [], intervals: 0, longest_ms: 0 } },
     cycle: { valid: true, available_codes: 32, distinct_nonzero: 31, peak_code: 32, zero_plateau_ms: 190, peak_plateau_ms: 460, cycle_ms: 5000, extra_reversals: 0, requested_peak: 32.1, transmitted_peak_rgb: [32, 32, 32] },
     timing: { flags: 'f', render: { startup: stats, steady: stats, wifi_activation: { n: 0 }, dashboard: stats }, control: { startup: { ...stats, max_us: 166000, max_at_ms: 3000, max_flags: 1 }, steady: stats, wifi_activation: { n: 0 } } } };

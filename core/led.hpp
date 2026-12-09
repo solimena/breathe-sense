@@ -19,7 +19,7 @@ using Bytes = std::array<uint8_t, 3>;
 // White: acquisition, degradation, unknown presence. Soft green: acquisition quality only, never validated Bio-Sync.
 // There is no other palette, no blue guidance state and no alternative rendering path.
 constexpr uint32_t guidanceWhite = 0xFFFFFF;
-constexpr uint32_t guidanceGreen = 0x60D99A;
+constexpr uint32_t guidanceGreen = 0x20FF40;
 // =====================================================================================================================
 
 // Nominal Rec.709 luminance weights. The true WS2812 channel efficacies are
@@ -58,7 +58,7 @@ constexpr uint32_t signalDownDwellMs = 4000;  // raw loss must hold this long be
 // initial engineering candidate (issue #20): zero slope at the dark endpoint (E ~ x^2 gives
 // E^0.75 ~ x^1.5), short dark plateau. 1.0 is the reference, 1.6 the earlier baseline. No evidence
 // establishes an optimal exponent; physical comparison is pending.
-constexpr double experimentalGamma = .75;
+constexpr double experimentalGamma = 1.0;   // 2026-12-10: the envelope itself is the (near-linear) brightness curve; no extra power law
 constexpr uint8_t minLegibleLevels = 3;
 // Mandatory owner-approved requirement (supersedes the exact-dark-at-end-expiration rule of issue #20 for
 // ACTIVE guidance): RGB(0,0,0) is never transmitted while a session is active. The minimum is a fraction of

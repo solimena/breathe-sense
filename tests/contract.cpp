@@ -816,12 +816,12 @@ void ledColorFidelity() {
     // The guidance colours are defined ONLY by the two HEX constants of core/led.hpp (ADR-006 Amendment 5). The ladder
     // (one 8-bit triplet per code of the brightest channel) is derived from a hex value alone, so the renderer is
     // colour-independent: white, pure green, the soft green and an arbitrary colour are exercised below with the same code.
-    CHECK(led::guidanceWhite == 0xFFFFFF && led::guidanceGreen == 0x60D99A);
+    CHECK(led::guidanceWhite == 0xFFFFFF && led::guidanceGreen == 0x20FF40);
     CHECK(led::whiteLadder.hex == led::guidanceWhite && led::greenLadder.hex == led::guidanceGreen);
-    CHECK(led::greenLadder.rgb[255] == T3(96, 217, 154) || led::greenLadder.rgb[217] == T3(96, 217, 154));
+    CHECK(led::greenLadder.rgb[255] == T3(32, 255, 64) || led::greenLadder.rgb[217] == T3(32, 255, 64));
     for (int n = 0; n < 256; ++n) CHECK(led::whiteLadder.rgb[n] == T3(n, n, n));   // neutral white: (n,n,n)
     struct Colour { uint32_t hex; const char* name; };
-    const Colour colours[] = {{0xFFFFFF, "white"}, {0x00FF00, "pure green"}, {0x60D99A, "soft green"}, {0x7A5CFF, "arbitrary violet"}, {0xFF7F50, "arbitrary coral"}, {0x0000FF, "pure blue"}};
+    const Colour colours[] = {{0xFFFFFF, "white"}, {0x00FF00, "pure green"}, {0x20FF40, "soft green"}, {0x7A5CFF, "arbitrary violet"}, {0xFF7F50, "arbitrary coral"}, {0x0000FF, "pure blue"}};
     std::printf("colour ladders (chroma error = angle to the configured hue; near black the 8-bit grid cannot reproduce it):\n  colour | code 1..4 triplets | chroma deg at n=1,2,4,8,16,32,64,128,255 | levels at cap 16 / 32 / 64\n");
     for (const auto& c : colours) {
         const led::Ladder ladder = led::buildLadder(c.hex);
@@ -1329,6 +1329,24 @@ void continuousStandaloneAndMonotone() {
         const auto off = c.step(in, cfg, 45000ULL * 20);
         CHECK(!off.active && off.reason == Reason::Stop && dark(off.rgb));
     }
+    // Near-linear envelope (2026-12-10): at the default ceiling and 6/min the peak and dark plateaus are short (the former
+    // cosine curve gave a 518 ms peak plateau), with no extra reversal, step <= 1 code, exact period and one peak per cycle.
+    for (const double q : {.5, .4}) {
+        Config cfg;
+        cfg.pace = 6; cfg.q = q; cfg.exhaleOptIn = true; cfg.ceiling = led::defaultCeiling; cfg.duration = 600000;
+        curves::Options opt;
+        opt.lux = 0; opt.seconds = 120;
+        const auto frames = curves::run(cfg, opt);
+        const auto m = curves::analyze(frames, 6, q, 30000);
+        CHECK(m.top == 96 && m.peakPlateauMs <= 260 && m.darkPlateauMs <= 260 && m.largestStep <= 1 && m.reversals == 0 && std::abs(m.cycleErrorMs) <= 10);
+        CHECK(envelope(0, q) == 0 && envelope(tau * q, q) == 1 && envelope(tau - 1e-12, q) < 1e-9);
+        double last = 0;
+        for (int i = 0; i <= 2000; ++i) {   // monotone rise to the peak and monotone fall after it, one peak
+            const double e = envelope(tau * i / 2000, q);
+            if (i <= 2000 * q) CHECK(e >= last - 1e-15); else CHECK(e <= last + 1e-15);
+            last = e;
+        }
+    }
     // Critical faults still end a continuous session at once.
     for (int k = 0; k < 2; ++k) {
         SessionController c{false};
@@ -1804,8 +1822,7 @@ void breathingCorrectness() {
                 CHECK(unimodalRuns(frames, from, 1e18) >= 9);                // exactly one peak per cycle
                 // Dark plateau and peak plateau are the quantization of the reference curve and nothing more: no extra hold.
                 CHECK(std::abs(m.darkPlateauMs - m.predictedDarkMs) <= 25);
-                const double e1 = std::pow((m.top - .5) / m.top, 1 / led::experimentalGamma);
-                const double predictedPeak = period * 1000 * (1 - std::acos(1 - 2 * e1) / pi_);
+                const double predictedPeak = referencePlateauMs(m.top, c.pace, c.q, true);
                 CHECK(std::abs(m.peakPlateauMs - predictedPeak) <= 25);
                 // Exact zero at every natural end-expiration boundary, and the next inhalation starts at once.
                 unsigned boundaryFrames = 0;
@@ -1815,7 +1832,7 @@ void breathingCorrectness() {
                         if (into < .01 || into > period - .01) { CHECK(f.level == 0); ++boundaryFrames; }
                     }
                 CHECK(boundaryFrames >= 9);
-                CHECK(m.rmsSentMinusIdeal < 0.05);   // matches round(top * E_ref^0.75) frame for frame
+                CHECK(m.rmsSentMinusIdeal < 0.1);   // matches round(top * E_ref) frame for frame up to controller-tick phase quantization
             }
     }
     // Long-run phase accuracy under scheduler jitter: one hour of ticks with gaps of 20..450 ms; the phase equals the
