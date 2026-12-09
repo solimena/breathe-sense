@@ -202,6 +202,7 @@ void controlTask(void*) {
     LiveDiag diag;
     Command settings;
     led::AmbientEstimator ambientEstimator;
+    AcquisitionTrace trace;
     uint64_t lastLog = 0, lastDrain = 0, sessionStart = 0;
     uint32_t frameSequence = 0, dropped = 0, rawDropped = 0, generation = 0, luxSequence = 0;
     TickType_t wake = xTaskGetTickCount();
@@ -251,6 +252,7 @@ void controlTask(void*) {
         in.phase = filtered.phase;
         in.cycles = filtered.cycles;
         current.guide = controller.step(in, settings.config, now);
+        trace.update(radarDiag, current.guide.signalGood);
         if (current.guide.reason == Reason::Started) {
             ++generation;
             sessionStart = now;
@@ -330,6 +332,13 @@ void controlTask(void*) {
         diag.mix = current.guide.colorMix;
         diag.palette = static_cast<uint8_t>(current.guide.palette);
         diag.signalGood = current.guide.signalGood;
+        diag.rawGood = radarDiag.acquisitionGood;
+        diag.candidate = current.guide.signalCandidate;
+        diag.blocker = radarDiag.blocker;
+        diag.dwellMs = current.guide.signalDwellMs;
+        diag.dwellResets = current.guide.signalDwellResets;
+        diag.interruptions = trace.interruptions();
+        diag.lastInterruption = trace.lastBlocker();
         portENTER_CRITICAL(&renderLock);
         diag.renderHz = renderStats.hz;
         diag.renderFrames = renderStats.frames;

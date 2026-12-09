@@ -35,7 +35,11 @@ struct LiveDiag {
     uint8_t command[3]{}, written[3]{};
     double intensity = 0, cap = 0, ceiling = 0, ambientLuma = 0, gain = 0, mix = 0;
     uint8_t palette = 0;
-    bool signalGood = false;
+    bool signalGood = false;   // debounced acquisition (colour state)
+    // Acquisition evidence: raw instantaneous quality, the debounce state and the first blocker.
+    bool rawGood = false, candidate = false;
+    Blocker blocker = Blocker::NoData, lastInterruption = Blocker::None;
+    uint32_t dwellMs = 0, dwellResets = 0, interruptions = 0;
     uint32_t renderHz = 0, renderFrames = 0, renderWrites = 0, renderOverruns = 0, renderMaxJitterUs = 0,
              renderMaxWriteUs = 0, renderFailures = 0, renderBlocked = 0, renderLateDark = 0, renderConsecutiveFailures = 0,
              drainLimited = 0;

@@ -60,6 +60,8 @@ String row(const Snapshot& s) {
 
 const char* const signalNames[] = {"no_data", "stale", "invalid", "absent", "ambiguous_presence", "warming_up",
                                    "unsupported_range", "unverified", "ok"};
+const char* const blockerNames[] = {"none", "no_data", "stale", "non_finite", "absent", "multi_target", "presence_never_reported",
+                                    "presence_expired", "warming_up", "rate_missing", "rate_out_of_domain", "irregular_period_spread"};
 const char* const qualityNames[] = {"missing", "unverified", "valid", "invalid", "stale"};
 String jsonBool(bool value) { return value ? "true" : "false"; }
 String metric(const Metric& m) {
@@ -90,6 +92,13 @@ String diagJson(const LiveDiag& d, const Snapshot& s) {
         String(d.renderConsecutiveFailures) + ",\"transport\":\"rmtWrite timeout 4 ms, explicit GRB\"}" +
         ",\"ambient\":{\"lux_raw\":" + num(d.luxRaw, 1) + ",\"lux_effective\":" + num(d.luxEffective, 1) +
         ",\"self_illumination_estimate\":" + num(d.luxSelf, 1) + "}" +
+        ",\"acquisition\":{\"raw_good\":" + jsonBool(d.rawGood) + ",\"debounced_good\":" + jsonBool(d.signalGood) +
+        ",\"candidate\":" + jsonBool(d.candidate) + ",\"blocker\":\"" + blockerNames[static_cast<int>(d.blocker)] +
+        "\",\"dwell_ms\":" + String(d.dwellMs) + ",\"dwell_up_required_ms\":" + String(led::signalUpDwellMs) +
+        ",\"dwell_down_required_ms\":" + String(led::signalDownDwellMs) + ",\"dwell_resets\":" + String(d.dwellResets) +
+        ",\"interruptions\":" + String(d.interruptions) + ",\"last_interruption_blocker\":\"" +
+        blockerNames[static_cast<int>(d.lastInterruption)] + "\",\"cycles\":" + String(d.radar.cycles) +
+        ",\"period_spread\":" + num(d.radar.periodSpread, 3) + ",\"spread_limit\":0.25,\"presence_expiry_ms\":5000}" +
         ",\"radar\":{\"signal\":\"" + signalNames[static_cast<int>(r.signal)] + "\",\"acquisition_good\":" + jsonBool(r.acquisitionGood) +
         ",\"waveform_age_ms\":" + ms(r.waveformAgeMs) + ",\"waveform_hz\":" + num(r.waveformHz, 2) + ",\"gap_ms\":" + String(r.gapMs) +
         ",\"presence_seen\":" + jsonBool(r.presenceSeen) + ",\"presence_fresh\":" + jsonBool(r.presenceFresh) +
@@ -280,9 +289,13 @@ void routes() {
         }
         command.config.pace = number("pace");
         // Bench optical profile: explicit, off by default, bounded by Config::valid().
+        // Owner-requested default for authorized experimental sessions (ADR-006, pending approval):
+        // soft white / soft green, no blue or red guidance. The legacy production palette is
+        // available only on explicit request.
         const auto palette = server.arg("palette");
-        if (palette == "bench") command.config.palette = led::PaletteId::BenchGreenWhite;
-        else if (palette.length() && palette != "production") { reply(400); return; }
+        command.config.palette = led::PaletteId::BenchGreenWhite;
+        if (palette == "production") command.config.palette = led::PaletteId::Production;
+        else if (palette.length() && palette != "bench") { reply(400); return; }
         if (server.arg("ceiling").length()) command.config.ceiling = number("ceiling");
         if (boolean("longExhale")) {
             command.config.q = .4;
