@@ -19,6 +19,7 @@ std::atomic<unsigned> renderRequest{0};
 std::atomic<bool> benchRequest{false};
 TaskHandle_t webTask = nullptr, bleTask = nullptr;
 std::atomic<uint32_t> wakesUsb{0}, wakesWeb{0}, wakesBle{0};
+std::atomic<uint32_t> wifiStartedMs{0}, httpActiveUntilMs{0}, usbActiveUntilMs{0};
 namespace {
 portMUX_TYPE latestLock = portMUX_INITIALIZER_UNLOCKED;
 portMUX_TYPE renderLock = portMUX_INITIALIZER_UNLOCKED;
@@ -113,7 +114,6 @@ RenderExtra renderExtra;
 led::TimingBook renderTiming, controlTiming;
 led::CycleTracker cycleTracker;
 RenderExtra renderLocal;
-std::atomic<uint32_t> wifiStartedMs{0}, httpActiveUntilMs{0}, usbActiveUntilMs{0};
 std::atomic<uint64_t> sessionStartedMs{0};
 
 // What the system was doing when an interval was measured (bit 0 access point on, 1 HTTP request handled in the last
