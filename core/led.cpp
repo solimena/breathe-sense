@@ -12,6 +12,26 @@ Rgb lerp(const Rgb& a, const Rgb& b, double t) {
 }
 }
 
+void AmbientEstimator::sample(double lux) {
+    newestFailed_ = !std::isfinite(lux) || lux < 0;
+    if (newestFailed_) return;
+    ring_[cursor_] = lux;
+    cursor_ = (cursor_ + 1) % window;
+    count_ = std::min(count_ + 1, window);
+}
+double AmbientEstimator::value() const {
+    if (newestFailed_ || !count_) return NAN;
+    double low = ring_[0];
+    for (size_t i = 1; i < count_; ++i) low = std::min(low, ring_[i]);
+    return low;
+}
+double AmbientEstimator::selfIllumination() const {
+    if (newestFailed_ || count_ < 3) return NAN;
+    std::array<double, window> sorted = ring_;
+    std::sort(sorted.begin(), sorted.begin() + count_);
+    return (sorted[(count_ - 1) / 2] + sorted[count_ / 2]) / 2 - sorted[0];
+}
+
 Rgb palette(PaletteId id, double mix) {
     mix = clamp01(std::isfinite(mix) ? mix : 0);
     return id == PaletteId::BenchGreenWhite ? lerp(white, softGreen, mix) : lerp(prodBlue, prodGreen, mix);

@@ -54,6 +54,24 @@ inline double clampCeiling(double value) {
                                 : defaultCeiling;
 }
 
+// Ambient illuminance for compensation. The BH1750 sits next to the LED and sees its light, so
+// the effective ambient is the minimum of the most recent distinct samples: a breathing LED is
+// near zero for part of every cycle, which bounds positive feedback. A failed newest sample makes
+// the value unavailable (NaN), which selects the conservative floor. Self-illumination is
+// reported as median minus minimum.
+class AmbientEstimator {
+public:
+    static constexpr size_t window = 10;
+    void sample(double lux);
+    double value() const;
+    double selfIllumination() const;
+    size_t count() const { return count_; }
+private:
+    std::array<double, window> ring_{};
+    size_t count_ = 0, cursor_ = 0;
+    bool newestFailed_ = false;
+};
+
 // Colour at mix 0..1. Production: blue->green. Bench: neutral white->soft green.
 Rgb palette(PaletteId id, double mix);
 // Fraction of the ambient range available for a filtered illuminance. NaN (sensor failure) selects the floor.

@@ -505,6 +505,20 @@ void ledCeilingAndAmbient() {
     std::cout << "LED ceiling, lux failure and sudden ambient change bounded\n";
 }
 
+void ambientEstimator() {
+    led::AmbientEstimator a;
+    CHECK(!std::isfinite(a.value()));
+    for (double lux : {30.0, 34.0, 31.0, 38.0, 30.5}) a.sample(lux);   // LED breathing adds up to ~8 lux in this synthetic series
+    CHECK(a.value() == 30 && a.selfIllumination() == 1.0);
+    a.sample(NAN);   // sensor failure: unavailable immediately, never a stale value
+    CHECK(!std::isfinite(a.value()) && !std::isfinite(a.selfIllumination()));
+    a.sample(40);
+    CHECK(a.value() == 30);
+    for (int i = 0; i < 20; ++i) a.sample(100);
+    CHECK(a.value() == 100 && a.count() == led::AmbientEstimator::window);
+    std::cout << "ambient estimator: minimum of recent samples, failure is unavailable\n";
+}
+
 void ledShape() {
     // Smooth startup: dark first frame, gain ramps, no bright initial frame.
     {
@@ -833,6 +847,7 @@ int main() {
     slowObservation();
     presenceAndRawDiagnostics();
     ledCeilingAndAmbient();
+    ambientEstimator();
     ledShape();
     ledPalette();
     ledStop();
