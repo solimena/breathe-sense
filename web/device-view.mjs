@@ -10,7 +10,7 @@ export const signalLabels = {
   stale: ['Stale data', 'The last waveform frame is older than the cadence-derived gap. Raw values are greyed, never held as current.'],
   invalid: ['Invalid data', 'The last waveform frame was not a finite number.'],
   absent: ['Presence: absent', 'The radar reported no target. Vendor values are not used.'],
-  ambiguous_presence: ['Ambiguous presence', 'No presence report yet, or more than one target. Estimates are not trusted.'],
+  ambiguous_presence: ['Ambiguous presence', 'No presence report within 5 s (event-driven reports expire to unknown, not to absent), or more than one target until a single-target report arrives. The estimate and raw values keep running but green is withdrawn.'],
   warming_up: ['Estimator warming up', 'Fewer than three accepted breathing cycles; slow breathing needs about a minute.'],
   unsupported_range: ['Outside specified range (observed, unverified)', 'Rate is outside the specified 5–35/min range. It is observed only; it never reaches the guide.'],
   unverified: ['Estimate available, unverified', 'Rate and phase are not validated against an independent reference (G1).'],
@@ -161,9 +161,11 @@ export function compactDiagnostics(diag) {
     ['Non-finite / scalar 0 / scalar out of range', `${counters.non_finite} / ${counters.scalar_no_estimate} / ${counters.scalar_out_of_range}`],
     ['Estimator resets', String(counters.estimator_resets)],
     ['Estimator cycles / spread', `${estimate?.cycles ?? '—'} / ${show(estimate?.period_spread, 2)}`],
-    ['Raw sample time', `receive tick ${raw?.rx_ms} ms, uncertainty ≤ ${raw?.rx_uncertainty_ms} ms (sample time not reconstructed)`],
+    ['Raw sample time', `receive tick ${raw?.rx_ms} ms; interval since previous drain ${raw?.rx_uncertainty_ms} ms (not a verified bound on sample age; sample time not reconstructed)`],
+    ['Drain-limited ticks (receive times may be older)', String(raw?.drain_limited ?? '—')],
     ['Lux raw / effective / self-light estimate', `${show(diag.ambient?.lux_raw, 1)} / ${show(diag.ambient?.lux_effective, 1)} / ${show(diag.ambient?.self_illumination_estimate, 1)}`],
-    ['Renderer', `${diag.led.render_hz} Hz requested · ${diag.led.render_writes} writes · overruns ${diag.led.render_overruns} · max jitter ${diag.led.render_max_jitter_us} µs · max write ${diag.led.render_max_write_us} µs`]
+    ['Renderer', `${diag.led.render_hz} Hz requested · ${diag.led.render_writes} writes · overruns ${diag.led.render_overruns} · max jitter ${diag.led.render_max_jitter_us} µs · max write ${diag.led.render_max_write_us} µs`],
+    ['Transport', `failures ${diag.led.render_failures ?? '—'} (consecutive ${diag.led.render_consecutive_failures ?? '—'}) · caught before send ${diag.led.render_blocked_before_send ?? '—'} · dark after in-flight ${diag.led.render_late_dark ?? '—'} · ${diag.led.transport ?? ''}`]
   ];
 }
 

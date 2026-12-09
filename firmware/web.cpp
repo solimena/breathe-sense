@@ -85,17 +85,19 @@ String diagJson(const LiveDiag& d, const Snapshot& s) {
         ",\"signal_good\":" + jsonBool(d.signalGood) + ",\"render_hz\":" + String(d.renderHz) + ",\"render_frames\":" +
         String(d.renderFrames) + ",\"render_writes\":" + String(d.renderWrites) + ",\"render_overruns\":" +
         String(d.renderOverruns) + ",\"render_max_jitter_us\":" + String(d.renderMaxJitterUs) + ",\"render_max_write_us\":" +
-        String(d.renderMaxWriteUs) + "}" +
+        String(d.renderMaxWriteUs) + ",\"render_failures\":" + String(d.renderFailures) + ",\"render_blocked_before_send\":" +
+        String(d.renderBlocked) + ",\"render_late_dark\":" + String(d.renderLateDark) + ",\"render_consecutive_failures\":" +
+        String(d.renderConsecutiveFailures) + ",\"transport\":\"rmtWrite timeout 4 ms, explicit GRB\"}" +
         ",\"ambient\":{\"lux_raw\":" + num(d.luxRaw, 1) + ",\"lux_effective\":" + num(d.luxEffective, 1) +
         ",\"self_illumination_estimate\":" + num(d.luxSelf, 1) + "}" +
         ",\"radar\":{\"signal\":\"" + signalNames[static_cast<int>(r.signal)] + "\",\"acquisition_good\":" + jsonBool(r.acquisitionGood) +
         ",\"waveform_age_ms\":" + ms(r.waveformAgeMs) + ",\"waveform_hz\":" + num(r.waveformHz, 2) + ",\"gap_ms\":" + String(r.gapMs) +
-        ",\"presence_seen\":" + jsonBool(r.presenceSeen) + ",\"presence_latched\":" + jsonBool(r.presentLatched) +
+        ",\"presence_seen\":" + jsonBool(r.presenceSeen) + ",\"presence_fresh\":" + jsonBool(r.presenceFresh) +
         ",\"presence_age_ms\":" + ms(r.presenceAgeMs) + ",\"multi_target\":" + jsonBool(r.multiTarget) +
         ",\"frame_age_ms\":" + ms(r.frameAgeMs) +
         ",\"raw\":{\"total\":" + num(d.raw.total) + ",\"breath\":" + num(d.raw.breath) + ",\"cardiac\":" + num(d.raw.cardiac) +
         ",\"rx_ms\":" + ms(d.raw.rxMs) + ",\"rx_uncertainty_ms\":" + String(d.raw.uncertaintyMs) + ",\"sequence\":" + String(d.raw.sequence) +
-        ",\"time_basis\":\"control_tick_receive\"}" +
+        ",\"time_basis\":\"control_tick_receive_uncertainty_not_a_verified_bound\",\"drain_limited\":" + String(d.drainLimited) + "}" +
         ",\"estimate\":{\"rate\":" + metric(d.estimate.rate) + ",\"phase\":" + metric(d.estimate.phase) + ",\"filtered\":" +
         num(d.estimate.filtered) + ",\"cycles\":" + String(d.estimate.cycles) + ",\"cycle_s\":" + num(d.estimate.cycleSeconds, 2) +
         ",\"period_spread\":" + num(d.estimate.periodSpread, 3) + "}" +

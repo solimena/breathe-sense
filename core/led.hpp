@@ -89,7 +89,10 @@ double perceptual(double envelope);
 // previous output, so a fixed-envelope half-cycle cannot step backwards.
 class Quantizer {
 public:
-    Bytes step(const Rgb& target, int direction);
+    // lumaLimit is a hard bound on the nominal luminance of the transmitted bytes, applied after
+    // quantization (candidates above it are rejected; the all-floor candidate always satisfies it
+    // for a target within the limit). It is also clamped to maxCeiling regardless of the caller.
+    Bytes step(const Rgb& target, int direction, double lumaLimit = maxCeiling);
     void reset() { previous_ = {}; valid_ = false; }
     static constexpr double chromaPenalty = .15;
 private:
@@ -107,7 +110,21 @@ struct Snapshot {
     double scale = 0, gain = 1, mix = 0;
     PaletteId palette = PaletteId::Production;
     bool active = false;
+    double lumaLimit = maxCeiling;   // ambient-limited ceiling in gray-equivalent code; hard post-quantization bound
 };
+
+// WS2812 wire encoding, explicit GRB. One symbol is level 1 for `high` then level 0 for `low`, in
+// 0.1 us ticks at the 10 MHz RMT clock. Timings equal the pinned Arduino-ESP32 3.3.9 rgbLedWriteOrdered
+// (T1H 0.8/T1L 0.4, T0H 0.4/T0L 0.8 us), which is reproduced here only so that a bounded-timeout
+// transmit can be used; the host test pins the channel order and bit patterns.
+struct Symbol { uint8_t high, low; };
+inline std::array<Symbol, 24> encodeGrb(const Bytes& rgb) {
+    const uint8_t wire[3] = {rgb[1], rgb[0], rgb[2]};
+    std::array<Symbol, 24> out{};
+    for (size_t channel = 0, i = 0; channel < 3; ++channel)
+        for (int bit = 0; bit < 8; ++bit, ++i) out[i] = (wire[channel] >> (7 - bit) & 1) ? Symbol{8, 4} : Symbol{4, 8};
+    return out;
+}
 
 struct Frame {
     Bytes rgb{};
@@ -136,6 +153,79 @@ public:
     void reset() { quantizer_.reset(); }
 private:
     Quantizer quantizer_;
+};
+
+// The renderer's transport step, shared by firmware and host tests so the real decision path is
+// what gets tested. `terminated()` returns the newest terminated generation and is read before
+// evaluation, again immediately before the transmit, and again after it. `write(rgb)` transmits
+// one frame. If a termination arrives after the last pre-send check, the frame that was already
+// handed to the driver cannot be recalled: it is followed at once by a dark frame, and the event
+// is counted in `lateDark`. The exposure is bounded by one transmission plus scheduling
+// latency and is NOT verified on hardware.
+class Transport {
+public:
+    struct Result {
+        bool wrote = false, lateDark = false, blocked = false, failed = false;
+        Frame frame;
+    };
+    template <class Write, class Terminated>
+    Result step(const Snapshot& snapshot, uint64_t nowUs, Write&& write, Terminated&& terminated) {
+        Result result;
+        const bool permitted = snapshot.active && snapshot.generation > terminated();
+        if (permitted) result.frame = renderer_.evaluate(snapshot, nowUs);
+        else renderer_.reset();
+        const uint64_t refresh = result.frame.dark ? darkRefreshUs : litRefreshUs;
+        const bool changed = !haveLast_ || result.frame.rgb != last_;
+        if (!changed && nowUs - lastWriteUs_ < refresh) return result;
+        // Last chance before the transmit: a lit frame of a terminated generation is replaced.
+        if (!result.frame.dark && snapshot.generation <= terminated()) {
+            result.frame = Frame{};
+            renderer_.reset();
+            result.blocked = true;
+            ++blocked_;
+        }
+        // write() returns false on a transmit error or timeout. The LED state is then unknown, so the
+        // next step is forced to transmit again (dark if the session ended).
+        if (send(write, result.frame.rgb, nowUs)) result.wrote = true;
+        else result.failed = true;
+        if (!result.frame.dark && snapshot.generation <= terminated()) {
+            renderer_.reset();
+            result.lateDark = true;
+            result.frame = Frame{};
+            ++lateDark_;
+            if (!send(write, Bytes{}, nowUs)) result.failed = true;
+        }
+        return result;
+    }
+    void forceRefresh() { haveLast_ = false; }
+    uint32_t failures() const { return failures_; }
+    uint32_t consecutiveFailures() const { return consecutive_; }
+    uint32_t writes() const { return writes_; }
+    uint32_t blocked() const { return blocked_; }
+    uint32_t lateDark() const { return lateDark_; }
+    const Bytes& last() const { return last_; }
+    static constexpr uint64_t darkRefreshUs = 100000, litRefreshUs = 250000;
+private:
+    template <class Write>
+    bool send(Write&& write, const Bytes& rgb, uint64_t nowUs) {
+        if (write(rgb)) {
+            last_ = rgb;
+            haveLast_ = true;
+            lastWriteUs_ = nowUs;
+            consecutive_ = 0;
+            ++writes_;
+            return true;
+        }
+        haveLast_ = false;
+        ++failures_;
+        ++consecutive_;
+        return false;
+    }
+    Renderer renderer_;
+    Bytes last_{};
+    bool haveLast_ = false;
+    uint64_t lastWriteUs_ = 0;
+    uint32_t writes_ = 0, blocked_ = 0, lateDark_ = 0, failures_ = 0, consecutive_ = 0;
 };
 }
 }

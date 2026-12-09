@@ -281,7 +281,7 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
     out.palette = config_.palette;
     out.signalGood = good_;
     out.rgb = quantizer_.step({colour[0] * out.brightness, colour[1] * out.brightness,
-                               colour[2] * out.brightness}, phase_ / tau < timing_ ? 1 : -1);
+                               colour[2] * out.brightness}, phase_ / tau < timing_ ? 1 : -1, lumaCode);
     out.mode = mode_;
     out.closedLoop = locked;
     out.pace = pace_;

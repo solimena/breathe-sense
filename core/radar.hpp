@@ -38,7 +38,10 @@ struct Diagnostics {
     bool acquisitionGood = false;
     uint64_t waveformAgeMs = 0, presenceAgeMs = 0, frameAgeMs = 0;
     double waveformHz = missing();
-    bool presenceSeen = false, presentLatched = false, multiTarget = false;
+    // presenceFresh: the controller's own presence() is Present (a report within 5 s and no unresolved
+    // multi-target evidence). Event-driven presence that has expired is ambiguous, not absent.
+    bool presenceSeen = false, presenceFresh = false, multiTarget = false;
+    uint64_t targetEvidenceAgeMs = 0;
     uint32_t gapMs = 0;
 };
 
@@ -61,6 +64,9 @@ public:
     // Counters. sameTick counts valid waveform frames that share a receive time with the previous
     // integrated sample: they stay in raw(), but are not integrated because no later distinct
     // time exists for them and none is invented.
+    // drainLimited: control ticks that stopped draining at the byte limit with data left in the UART
+    // buffer. Receive times of the frames of such a tick can be older than the stated uncertainty.
+    uint32_t drainLimited = 0;
     uint32_t waveformFrames = 0, presenceFrames = 0, sameTick = 0, nonFinite = 0, estimatorResets = 0;
     uint32_t scalarNoEstimate = 0, scalarOutOfRange = 0;
     uint64_t presenceIntervalMin = 0, presenceIntervalMax = 0;
@@ -77,7 +83,7 @@ private:
     RawSample raw_;
     uint16_t lastId_ = 0, lastType_ = 0;
     uint32_t sequence_ = 0;
-    bool presenceSeen_ = false, present_ = false;
+    bool presenceSeen_ = false, present_ = false, multiAmbiguous_ = false;
     Timed rate_, heart_, distance_;
     uint32_t gapMs() const { return estimator_.gap(); }
     RespiratoryEstimator estimator_;

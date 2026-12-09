@@ -37,7 +37,8 @@ struct LiveDiag {
     uint8_t palette = 0;
     bool signalGood = false;
     uint32_t renderHz = 0, renderFrames = 0, renderWrites = 0, renderOverruns = 0, renderMaxJitterUs = 0,
-             renderMaxWriteUs = 0;
+             renderMaxWriteUs = 0, renderFailures = 0, renderBlocked = 0, renderLateDark = 0, renderConsecutiveFailures = 0,
+             drainLimited = 0;
     // Ambient light: raw sample, effective (minimum of recent samples) and estimated self-illumination.
     double luxRaw = missing(), luxEffective = missing(), luxSelf = missing();
     // Radar acquisition.

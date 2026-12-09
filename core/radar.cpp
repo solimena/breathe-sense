@@ -77,7 +77,13 @@ RadarFrame RadarProvider::feed(uint8_t byte, uint64_t now, uint32_t uncertaintyM
         raw_ = {total, breath, cardiac, now, uncertainty_, ++waveSeq_, true};
         lastWaveFinite_ = std::isfinite(breath);
         if (!lastWaveFinite_) {
+            // A non-finite sample is not a measurement and breaks continuity: the cycle history
+            // and published estimate are discarded, never carried through the invalid frame.
             ++nonFinite;
+            estimator_.reset();
+            estimate_ = {};
+            estimate_.phase.quality = estimate_.rate.quality = Quality::Invalid;
+            ++estimatorResets;
         } else if (lastPhase_ && now == lastPhase_) {
             ++sameTick;
         } else {
@@ -121,10 +127,17 @@ RadarFrame RadarProvider::feed(uint8_t byte, uint64_t now, uint32_t uncertaintyM
             lastPresence_ = now;
             presenceSeen_ = true;
             present_ = data[0];
+            if (!present_) multiAmbiguous_ = false;
         } else ++malformed;
         break;
     case 0x0a04:
-        if (length >= 4) { targets = le32(data); lastTargets_ = now; }
+        if (length >= 4) {
+            targets = le32(data);
+            lastTargets_ = now;
+            // More than one target is ambiguous until a later report says otherwise; it does not
+            // silently expire. Single-target evidence or an explicit Absent report clears it.
+            multiAmbiguous_ = targets > 1;
+        }
         else ++malformed;
         break;
     case 0xffff:
@@ -148,14 +161,18 @@ Metric RadarProvider::heart(uint64_t now) const {
 }
 Metric RadarProvider::distance(uint64_t now) const { return fresh(distance_, now, 5000); }
 Presence RadarProvider::presence(uint64_t now) const {
-    if (!presenceSeen_ || now - lastPresence_ > 5000 ||
-        (present_ && now - lastTargets_ <= 5000 && targets > 1)) return Presence::Unknown;
+    if (!presenceSeen_ || now - lastPresence_ > 5000 || (present_ && multiAmbiguous_)) return Presence::Unknown;
     return present_ ? Presence::Present : Presence::Absent;
 }
 // The estimator runs on every integrated sample regardless of presence messages. Presence only
 // gates the quality label: the controller still requires Valid, which hardware never produces.
 Estimate RadarProvider::estimate(uint64_t now) const {
-    if (!lastPhase_) return {};
+    if (!lastPhase_ && lastWaveFinite_) return {};
+    if (!lastWaveFinite_) {
+        Estimate invalid;
+        invalid.phase.quality = invalid.rate.quality = Quality::Invalid;
+        return invalid;
+    }
     if (now - lastPhase_ > gapMs()) {
         Estimate stale;
         stale.phase.quality = stale.rate.quality = Quality::Stale;
@@ -174,8 +191,9 @@ Diagnostics RadarProvider::diagnostics(uint64_t now) const {
     d.gapMs = gapMs();
     d.waveformHz = hz_;
     d.presenceSeen = presenceSeen_;
-    d.presentLatched = presenceSeen_ && present_ && now - lastFrame_ <= 5000;
-    d.multiTarget = present_ && targets > 1 && now - lastTargets_ <= 5000;
+    d.presenceFresh = presence(now) == Presence::Present;
+    d.multiTarget = present_ && multiAmbiguous_;
+    d.targetEvidenceAgeMs = lastTargets_ ? now - lastTargets_ : 0;
     d.waveformAgeMs = raw_.any ? now - raw_.rxMs : 0;
     d.presenceAgeMs = presenceSeen_ ? now - lastPresence_ : 0;
     d.frameAgeMs = lastFrame_ ? now - lastFrame_ : 0;
@@ -183,14 +201,14 @@ Diagnostics RadarProvider::diagnostics(uint64_t now) const {
     if (!raw_.any) d.signal = Signal::NoData;
     else if (d.waveformAgeMs > gapMs()) d.signal = Signal::Stale;
     else if (!lastWaveFinite_) d.signal = Signal::Invalid;
-    else if (presenceSeen_ && !present_ && now - lastFrame_ <= 5000) d.signal = Signal::Absent;
-    else if (!presenceSeen_ || d.multiTarget) d.signal = Signal::AmbiguousPresence;
+    else if (presence(now) == Presence::Absent) d.signal = Signal::Absent;
+    else if (presence(now) == Presence::Unknown) d.signal = Signal::AmbiguousPresence;
     else if (e.cycles < 3 || !std::isfinite(e.rate.value)) d.signal = Signal::WarmingUp;
     else if (e.rate.value < specifiedRateMin || e.rate.value > observedRateMax) d.signal = Signal::UnsupportedRange;
     else d.signal = e.rate.quality == Quality::Valid ? Signal::Ok : Signal::Unverified;
     const bool carriesEstimate = d.signal == Signal::UnsupportedRange || d.signal == Signal::Unverified ||
                                  d.signal == Signal::Ok;
-    d.acquisitionGood = carriesEstimate && d.presentLatched && signalAcquired(e);
+    d.acquisitionGood = carriesEstimate && d.presenceFresh && signalAcquired(e);
     return d;
 }
 }

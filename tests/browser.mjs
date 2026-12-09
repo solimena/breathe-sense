@@ -158,10 +158,10 @@ try {
       await route.fulfill({ json: { schema_version: 1, now_ms: 1000, session: { active: false, elapsed_ms: 91000, uptime_ms: 400000,
         termination_reason: 8, terminated_at_ms: 900 },
         led: { palette: 'bench_green_white', command_rgb: [0, 3, 2], written_rgb: [0, 3, 2], intensity: .4, ceiling_luma_code: 10,
-          ambient_luma_code: 10, startup_gain: 1, color_mix: 1, render_hz: 100, render_writes: 5, render_overruns: 0, render_max_jitter_us: 90, render_max_write_us: 800 },
+          ambient_luma_code: 10, startup_gain: 1, color_mix: 1, render_hz: 100, render_writes: 5, render_overruns: 0, render_max_jitter_us: 90, render_max_write_us: 800, render_failures: 0, render_consecutive_failures: 0, render_blocked_before_send: 0, render_late_dark: 0, transport: 'rmtWrite timeout 4 ms, explicit GRB' },
         ambient: { lux_raw: 12, lux_effective: 12, self_illumination_estimate: 0 },
         radar: { signal: 'stale', acquisition_good: false, waveform_age_ms: 2500, waveform_hz: 10, gap_ms: 700, presence_seen: true,
-          presence_latched: true, presence_age_ms: 9000, raw: { rx_ms: 900, rx_uncertainty_ms: 20 }, estimate: { cycles: 2, period_spread: .1 },
+          presence_fresh: false, presence_age_ms: 9000, raw: { rx_ms: 900, rx_uncertainty_ms: 20, drain_limited: 0 }, estimate: { cycles: 2, period_spread: .1 },
           counters: { waveform_frames: 9, presence_frames: 1, same_tick_samples: 0, non_finite: 0, estimator_resets: 1, scalar_no_estimate: 0,
             scalar_out_of_range: 0, malformed: 0, gaps: 0, duplicates: 0, presence_interval_min_ms: 0, presence_interval_max_ms: 0 } },
         firmware_report: { raw: 0 } } });
@@ -188,6 +188,8 @@ try {
   assert.match(await desktop.locator('#session-info').textContent(), /session elapsed 1:31 .*Stop/);
   assert.match(await desktop.locator('#led-text').textContent(), /bench green\/white/);
   assert.equal(await desktop.locator('#plots canvas').count(), 5);
+  assert.match(await desktop.locator('#diag-list').textContent(), /not a verified bound on sample age/);
+  assert.match(await desktop.locator('#diag-list').textContent(), /dark after in-flight 0/);
   await noOverflow(desktop);
   await desktop.setViewportSize({ width: 375, height: 812 });
   await noOverflow(desktop);

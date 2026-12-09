@@ -64,11 +64,15 @@ Bytes roundBytes(const Rgb& target) {
     return out;
 }
 
-Bytes Quantizer::step(const Rgb& target, int direction) {
+Bytes Quantizer::step(const Rgb& target, int direction, double lumaLimit) {
+    const double limit = std::isfinite(lumaLimit) ? std::min(lumaLimit, maxCeiling) : maxCeiling;
     Rgb clipped{};
     for (size_t c = 0; c < 3; ++c) clipped[c] = std::clamp(target[c], 0.0, 255.0);
     Bytes best{};
     double bestCost = INFINITY;
+    // Pass 0 honours the cosmetic monotone constraint; pass 1 (only when pass 0 finds nothing)
+    // drops it. The luminance limit is never dropped.
+    for (int pass = 0; pass < 2 && !std::isfinite(bestCost); ++pass)
     for (unsigned mask = 0; mask < 8; ++mask) {
         Bytes candidate{};
         bool allowed = true;
@@ -80,10 +84,11 @@ Bytes Quantizer::step(const Rgb& target, int direction) {
             error[c] = value - clipped[c];
             // The monotone constraint relaxes only when the target itself moved against the
             // envelope direction by more than one code (a hue crossfade), never for rounding.
-            if (valid_ && direction > 0 && candidate[c] < previous_[c] && clipped[c] >= previous_[c] - 1) allowed = false;
-            if (valid_ && direction < 0 && candidate[c] > previous_[c] && clipped[c] <= previous_[c] + 1) allowed = false;
+            if (pass == 0 && valid_ && direction > 0 && candidate[c] < previous_[c] && clipped[c] >= previous_[c] - 1) allowed = false;
+            if (pass == 0 && valid_ && direction < 0 && candidate[c] > previous_[c] && clipped[c] <= previous_[c] + 1) allowed = false;
         }
         if (!allowed) continue;
+        if (luma({double(candidate[0]), double(candidate[1]), double(candidate[2])}) > limit + 1e-9) continue;
         const double ey = lumaWeights[0] * error[0] + lumaWeights[1] * error[1] + lumaWeights[2] * error[2];
         const double chroma = (error[0] - ey) * (error[0] - ey) + (error[1] - ey) * (error[1] - ey) +
                               (error[2] - ey) * (error[2] - ey);
@@ -93,7 +98,13 @@ Bytes Quantizer::step(const Rgb& target, int direction) {
             best = candidate;
         }
     }
-    if (!std::isfinite(bestCost)) best = roundBytes(clipped);
+    // No candidate satisfies the limit (target above the limit, which callers must not produce):
+    // scale the floor candidate down until it does, ending in exact dark.
+    if (!std::isfinite(bestCost)) {
+        best = {static_cast<uint8_t>(clipped[0]), static_cast<uint8_t>(clipped[1]), static_cast<uint8_t>(clipped[2])};
+        while (luma({double(best[0]), double(best[1]), double(best[2])}) > limit + 1e-9 && (best[0] | best[1] | best[2]))
+            for (auto& channel : best) channel = static_cast<uint8_t>(channel * 3 / 4);
+    }
     // A target of exactly zero is always exactly dark.
     if (clipped[0] == 0 && clipped[1] == 0 && clipped[2] == 0) best = {};
     previous_ = best;
@@ -117,7 +128,7 @@ Frame Renderer::evaluate(const Snapshot& s, uint64_t nowUs) {
     const Rgb color = palette(s.palette, s.mix);
     const Rgb target{color[0] * out.drive, color[1] * out.drive, color[2] * out.drive};
     const int direction = phase / tau < s.inhale ? 1 : -1;
-    out.rgb = quantizer_.step(target, direction);
+    out.rgb = quantizer_.step(target, direction, s.lumaLimit);
     out.dark = out.rgb[0] == 0 && out.rgb[1] == 0 && out.rgb[2] == 0;
     return out;
 }

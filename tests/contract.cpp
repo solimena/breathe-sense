@@ -349,7 +349,7 @@ struct Waveform {
 void slowObservation() {
     for (double rate : {4.0, 4.5, 5.0, 6.0, 12.0, 15.0}) {
         Waveform w;
-        w.run(rate, 160, 10);
+        w.run(rate, 160, 10, 0, 0, false, 1000);   // presence reported periodically, so it stays fresh
         const auto e = w.feeder.parser.estimate(w.t);
         CHECK(std::isfinite(e.rate.value) && std::abs(e.rate.value - rate) < .35);
         CHECK(e.rate.quality == Quality::Unverified && e.cycles >= 3);   // hardware is never marked Valid
@@ -403,32 +403,142 @@ void slowObservation() {
 }
 
 void presenceAndRawDiagnostics() {
-    // Event-driven presence: one Present message, then waveform for 40 s. The strict presence goes
-    // Unknown after 5 s, but the stationary subject keeps its estimator, raw samples and acquisition.
+    // Event-driven presence: one Present report, then waveform for 40 s. The strict presence expires
+    // to Unknown after 5 s (unknown is not absent). The estimator is NOT reset by that expiry and the
+    // raw samples stay visible, but acquisition (green) is withdrawn: nothing fresh says one person.
     Waveform w;
     w.run(12, 40, 10);
     const auto d = w.feeder.parser.diagnostics(w.t);
     CHECK(w.feeder.parser.presence(w.t) == Presence::Unknown);
-    CHECK(d.presentLatched && d.signal == Signal::Unverified && d.acquisitionGood);
+    CHECK(!d.presenceFresh && d.signal == Signal::AmbiguousPresence && !d.acquisitionGood);
     CHECK(w.feeder.parser.estimatorResets == 0 && w.feeder.parser.gaps == 0);
     CHECK(std::isfinite(w.feeder.parser.raw().breath) && w.feeder.parser.raw().rxMs == w.t);
-    CHECK(std::abs(w.feeder.parser.estimate(w.t).rate.value - 12) < .3);
-    // A confirmed absent message is distinct and not latched.
-    w.feeder.present(false, w.t + 20);
+    CHECK(std::abs(w.feeder.parser.estimate(w.t).rate.value - 12) < .3 && w.feeder.parser.estimate(w.t).cycles >= 3);
+    // A fresh single-person report restores acquisition without any reset or invented history.
+    w.feeder.present(true, w.t + 10);
+    CHECK(w.feeder.parser.diagnostics(w.t + 20).acquisitionGood);
+    // Explicit Absent is distinct, invalidates the estimate and is never acquisition.
+    w.feeder.present(false, w.t + 30);
     CHECK(w.feeder.parser.diagnostics(w.t + 40).signal == Signal::Absent && !w.feeder.parser.diagnostics(w.t + 40).acquisitionGood);
-    // Multi-target interference makes presence ambiguous.
-    Waveform multi;
-    multi.run(12, 30, 10);
-    multi.feeder.frame(0xa04, {2, 0, 0, 0}, multi.t + 10);
-    CHECK(multi.feeder.parser.diagnostics(multi.t + 20).signal == Signal::AmbiguousPresence);
-    CHECK(!multi.feeder.parser.diagnostics(multi.t + 20).acquisitionGood);
-    // Link loss expires both the strict presence and the latch.
-    CHECK(w.feeder.parser.presence(w.t + 6000) != Presence::Present);
+    CHECK(w.feeder.parser.estimate(w.t + 40).rate.quality == Quality::Invalid && w.feeder.parser.presence(w.t + 40) == Presence::Absent);
+    // After 5 s the Absent report is itself old: Unknown, not a fresh Absent and not Present.
+    CHECK(w.feeder.parser.presence(w.t + 6000) == Presence::Unknown);
     // Raw samples stay visible even while the estimator is warming up or presence is unknown.
     Feeder raw;
     raw.wave(.5, 100);
     CHECK(std::isfinite(raw.parser.raw().breath) && raw.parser.diagnostics(110).signal == Signal::AmbiguousPresence);
-    std::cout << "presence: event-driven latch, absent, multi-target and raw diagnostics independent of validity\n";
+    std::cout << "presence: event-driven expiry is ambiguous (not absent), estimator kept, acquisition withdrawn; raw independent of validity\n";
+}
+
+void presenceMultiTargetAndReacquisition() {
+    // Present, then a multi-target report, then a periodic waveform and periodic Present reports with
+    // NO new target-count evidence: ambiguity must not expire into green.
+    Waveform w;
+    w.run(12, 30, 10, 0, 0, false, 1000);
+    CHECK(w.feeder.parser.diagnostics(w.t).acquisitionGood);
+    w.feeder.frame(0xa04, {2, 0, 0, 0}, w.t + 5);
+    CHECK(w.feeder.parser.diagnostics(w.t + 10).signal == Signal::AmbiguousPresence && !w.feeder.parser.diagnostics(w.t + 10).acquisitionGood);
+    w.run(12, 30, 10, 0, 0, false, 1000);   // 30 s, far beyond the old 5 s target-evidence expiry
+    CHECK(w.feeder.parser.presence(w.t) == Presence::Unknown);
+    CHECK(w.feeder.parser.diagnostics(w.t).multiTarget && !w.feeder.parser.diagnostics(w.t).acquisitionGood);
+    CHECK(w.feeder.parser.diagnostics(w.t).signal == Signal::AmbiguousPresence);
+    CHECK(w.feeder.parser.estimate(w.t).cycles >= 3 && w.feeder.parser.estimatorResets == 0);   // not reset by ambiguity
+    // Only fresh single-target evidence clears it.
+    w.feeder.frame(0xa04, {1, 0, 0, 0}, w.t + 10);
+    CHECK(w.feeder.parser.presence(w.t + 20) == Presence::Present && w.feeder.parser.diagnostics(w.t + 20).acquisitionGood);
+
+    // Explicit Absent then reacquisition: no stale cycle history survives.
+    Waveform a;
+    a.run(12, 30, 10, 0, 0, false, 1000);
+    CHECK(a.feeder.parser.estimate(a.t).cycles >= 3);
+    a.feeder.present(false, a.t + 10);
+    a.run(12, 1, 10);    // waveform keeps arriving while Absent: estimator held reset
+    CHECK(a.feeder.parser.presence(a.t) == Presence::Absent && a.feeder.parser.estimate(a.t).rate.quality == Quality::Invalid);
+    CHECK(a.feeder.parser.estimatorResets > 0);
+    a.feeder.present(true, a.t + 10);
+    a.run(12, 4, 10, 0, 0, false, 1000);
+    CHECK(a.feeder.parser.estimate(a.t).cycles < 3 && a.feeder.parser.diagnostics(a.t).signal == Signal::WarmingUp);
+    CHECK(!a.feeder.parser.diagnostics(a.t).acquisitionGood);
+    a.run(12, 40, 10, 0, 0, false, 1000);
+    CHECK(a.feeder.parser.diagnostics(a.t).acquisitionGood);
+
+    // Link loss: nothing for 8 s, then recovery. Stale during the gap, presence Unknown (not Absent,
+    // so no confirmed-absence STOP can be inferred), and the cycle history is not bridged.
+    Waveform l;
+    l.run(12, 30, 10, 0, 0, false, 1000);
+    const uint64_t before = l.t;
+    l.t += 8000;
+    CHECK(l.feeder.parser.diagnostics(l.t).signal == Signal::Stale && l.feeder.parser.presence(l.t) == Presence::Unknown);
+    CHECK(l.feeder.parser.estimate(l.t).rate.quality == Quality::Stale && !l.feeder.parser.diagnostics(l.t).acquisitionGood);
+    l.feeder.present(true, l.t + 10);
+    l.run(12, 2, 10, 0, 0, false, 1000);
+    CHECK(l.feeder.parser.estimate(l.t).cycles < 3 && l.t > before && !l.feeder.parser.diagnostics(l.t).acquisitionGood);
+
+    // Controller: Unknown presence never becomes Absent and never starts or stops anything by itself.
+    SessionController controller(false);
+    Config cfg;
+    cfg.pace = 14;
+    Input in;
+    in.start = in.consent = true;
+    controller.step(in, cfg, 0);
+    in.start = false;
+    in.presence = Presence::Unknown;
+    for (uint64_t time = 20; time <= 40000; time += 20) CHECK(controller.step(in, cfg, time).active);
+    in.presence = Presence::Absent;
+    bool stopped = false;
+    for (uint64_t time = 40020; time <= 60000 && !stopped; time += 20) stopped = !controller.step(in, cfg, time).active;
+    CHECK(stopped);   // confirmed absence still stops
+    std::cout << "presence: multi-target does not expire into acquisition; Absent and link loss leave no stale cycle history; unknown != absent\n";
+}
+
+void radarInvalidFramesAndTiming() {
+    // A non-finite frame invalidates the published estimate at once and discards the cycle history.
+    Waveform w;
+    w.run(12, 30, 10, 0, 0, false, 1000);
+    CHECK(w.feeder.parser.estimate(w.t).cycles >= 3 && w.feeder.parser.diagnostics(w.t).acquisitionGood);
+    const auto resets = w.feeder.parser.estimatorResets;
+    w.t += 100;
+    w.feeder.frame(0xa13, Feeder::floats({0.f, NAN, 0.f}), w.t);
+    CHECK(w.feeder.parser.nonFinite == 1 && w.feeder.parser.estimatorResets == resets + 1);
+    CHECK(w.feeder.parser.estimate(w.t).rate.quality == Quality::Invalid && !std::isfinite(w.feeder.parser.estimate(w.t).rate.value));
+    CHECK(w.feeder.parser.estimate(w.t + 300).rate.quality == Quality::Invalid);   // not served as fresh during the gap window
+    CHECK(w.feeder.parser.diagnostics(w.t + 10).signal == Signal::Invalid && !w.feeder.parser.diagnostics(w.t + 10).acquisitionGood);
+    CHECK(!std::isfinite(w.feeder.parser.raw().breath) && w.feeder.parser.raw().any);   // raw stays visible
+    // Recovery starts from zero cycles; stale history is never resurrected.
+    w.run(12, 3, 10, 0, 0, false, 1000);
+    CHECK(w.feeder.parser.estimate(w.t).cycles < 3 && !w.feeder.parser.diagnostics(w.t).acquisitionGood);
+    w.run(12, 40, 10, 0, 0, false, 1000);
+    CHECK(w.feeder.parser.diagnostics(w.t).acquisitionGood && std::abs(w.feeder.parser.estimate(w.t).rate.value - 12) < .3);
+    // The very first frame being non-finite is Invalid, not NoData and not a measurement.
+    Feeder first;
+    first.present(true, 5);
+    first.frame(0xa13, Feeder::floats({0.f, NAN, 0.f}), 20);
+    CHECK(first.parser.estimate(20).rate.quality == Quality::Invalid && first.parser.diagnostics(25).signal == Signal::Invalid);
+
+    // Ambiguous timing: many frames drained in one tick with a stated uncertainty (which is only the
+    // interval since the previous drain, not a verified bound). They stay raw and counted, none is
+    // integrated, and the estimator state is bit-for-bit what one frame per tick would give.
+    Feeder one, many;
+    one.uncertainty = many.uncertainty = 500;
+    one.present(true, 0);
+    many.present(true, 0);
+    uint64_t t = 0;
+    double phase = 0;
+    for (int i = 0; i < 400; ++i) {
+        t += 100;
+        phase += tau * 12 / 60 * .1;
+        one.wave(std::sin(phase), t);
+        many.wave(std::sin(phase), t);
+        many.wave(std::sin(phase + .3), t);   // same tick, different value: must not be integrated or timed
+        many.wave(std::sin(phase + .6), t);
+    }
+    CHECK(many.parser.sameTick == 800 && one.parser.sameTick == 0);
+    CHECK(many.parser.raw().uncertaintyMs == 500 && many.parser.raw().rxMs == t);
+    const auto a = one.parser.estimate(t), b = many.parser.estimate(t);
+    CHECK(a.cycles == b.cycles && a.rate.value != 0 && std::isfinite(b.rate.value));
+    CHECK(a.rate.value == b.rate.value && a.filtered == b.filtered);   // extra same-tick frames change nothing
+    CHECK(b.rate.quality == Quality::Unverified);   // ambiguous timing never upgrades quality
+    std::cout << "radar: non-finite frames invalidate and reset; same-tick frames raw only; ambiguous timing never upgrades quality\n";
 }
 
 // ---- LED -------------------------------------------------------------------------------------------
@@ -671,7 +781,7 @@ void ledStop() {
         for (int i = 0; i < 20000 && !found; ++i) {
             const auto o = s.tick();
             const led::Snapshot snap{generation, s.t * 1000, o.phase, o.pace, o.inhaleFraction, o.brightnessCap, o.startupGain,
-                                     o.colorMix, o.palette, o.active};
+                                     o.colorMix, o.palette, o.active, o.ambientLuma};
             if (!gate.allow(snap)) continue;
             renderer.evaluate(snap, snap.timeUs);
             stale = snap;
@@ -719,6 +829,108 @@ void ledStop() {
     std::cout << "LED STOP at peak and during transitions, generation invalidation, stale frames and termination\n";
 }
 
+void ledLumaBoundAndTransport() {
+    // Hard post-quantization bound: the transmitted bytes never exceed the ambient-limited ceiling,
+    // for both palettes, every ceiling, dark/bright/failed lux, including hue transitions.
+    for (auto palette : {led::PaletteId::Production, led::PaletteId::BenchGreenWhite})
+        for (double ceiling : {4.0, 6.0, 10.0, 16.0})
+            for (double lux : {0.0, 30.0, 20000.0, double(NAN)}) {
+                Session s(14, palette, ceiling);
+                s.in.lux = lux;
+                led::Renderer renderer;
+                double peak = 0;
+                for (int i = 0; i < 9000; ++i) {
+                    s.in.signalGood = (i / 1500) % 2 == 1;   // exercise white<->green crossfades
+                    const auto o = s.tick();
+                    const double y = bytesLuma(o.rgb);
+                    CHECK(y <= o.ambientLuma + 1e-9 && y <= led::maxCeiling);
+                    peak = std::max(peak, y);
+                    const led::Snapshot snap{1, s.t * 1000, o.phase, o.pace, o.inhaleFraction, o.brightnessCap, o.startupGain,
+                                             o.colorMix, o.palette, o.active, o.ambientLuma};
+                    const auto f = renderer.evaluate(snap, snap.timeUs + 7000);
+                    CHECK(bytesLuma(f.rgb) <= o.ambientLuma + 1e-9);
+                }
+                CHECK(peak <= ceiling + 1e-9);
+            }
+    // A caller that passes no limit is still bounded by the absolute maximum, and a target above
+    // the limit is reduced, never transmitted.
+    led::Quantizer q;
+    const auto bounded = q.step({255, 255, 255}, 1);
+    CHECK(bytesLuma(bounded) <= led::maxCeiling + 1e-9);
+    led::Quantizer q2;
+    CHECK(bytesLuma(q2.step({40, 40, 40}, 1, 6)) <= 6 + 1e-9);
+
+    // Transport on the real decision path. Calls to terminated() are: permit check, pre-send check,
+    // post-send check. Termination is injected after the k-th call.
+    for (int flipAfter = 0; flipAfter <= 3; ++flipAfter) {
+        led::Transport transport;
+        const led::Snapshot live{1, 1000000, pi, 14, .5, .05, 1, 1, led::PaletteId::BenchGreenWhite, true, 16};
+        uint32_t terminated = 0;
+        int calls = 0;
+        std::vector<std::array<uint8_t, 3>> sent;
+        auto terminatedNow = [&] { if (++calls > flipAfter) terminated = 1; return terminated; };
+        const auto r = transport.step(live, 1000000, [&](const led::Bytes& rgb) { sent.push_back(rgb); return true; }, terminatedNow);
+        CHECK(terminated == 1 || flipAfter == 3);
+        int lit = 0;
+        for (auto& rgb : sent) lit += !dark(rgb);
+        if (flipAfter == 0) CHECK(lit == 0);                                   // terminated before the permit check
+        if (flipAfter == 1) CHECK(lit == 0 && r.blocked && transport.blocked() == 1);   // caught before the transmit
+        if (flipAfter == 2) CHECK(lit == 1 && r.lateDark && transport.lateDark() == 1 && dark(sent.back()));   // in flight: one frame, then dark
+        if (flipAfter == 3) CHECK(lit == 1 && !r.lateDark && !dark(sent.back()));   // terminated after the whole step: next step must be dark
+        if (flipAfter == 3) {
+            terminated = 1;
+            sent.clear();
+            transport.step(live, 1020000, [&](const led::Bytes& rgb) { sent.push_back(rgb); return true; }, [&] { return terminated; });
+            CHECK(!sent.empty() && dark(sent.back()));
+        }
+        CHECK(flipAfter == 3 || dark(transport.last()));
+    }
+    // Delayed stale snapshots of a terminated generation never light, across many renderer ticks;
+    // a new generation lights again.
+    led::Transport transport;
+    uint32_t terminated = 1;
+    const led::Snapshot stale{1, 5000000, pi, 14, .5, .05, 1, 1, led::PaletteId::BenchGreenWhite, true, 16};
+    int lit = 0;
+    for (uint64_t t = 5000000; t < 5100000; t += 5000)
+        transport.step(stale, t, [&](const led::Bytes& rgb) { lit += !dark(rgb); return true; }, [&] { return terminated; });
+    CHECK(lit == 0);
+    led::Snapshot next = stale;
+    next.generation = 2;
+    for (uint64_t t = 5100000; t < 5400000; t += 5000)
+        transport.step(next, t, [&](const led::Bytes& rgb) { lit += !dark(rgb); return true; }, [&] { return terminated; });
+    CHECK(lit > 0);
+    // Writes happen only on change plus a refresh: a constant dark output is refreshed, not streamed.
+    led::Transport idle;
+    int writes = 0;
+    led::Snapshot off = stale;
+    off.active = false;
+    for (uint64_t t = 0; t < 1000000; t += 5000) idle.step(off, t, [&](const led::Bytes&) { ++writes; return true; }, [] { return 0u; });
+    CHECK(writes >= 9 && writes <= 12);
+    // Transmit failure: the state is unknown, the next step retransmits (dark after termination) and
+    // consecutive failures are counted for escalation.
+    led::Transport failing;
+    bool fail = true;
+    std::vector<std::array<uint8_t, 3>> attempts;
+    auto flaky = [&](const led::Bytes& rgb) { attempts.push_back(rgb); return !fail; };
+    uint32_t gen = 0;
+    const led::Snapshot lit1{1, 7000000, pi, 14, .5, .05, 1, 1, led::PaletteId::BenchGreenWhite, true, 16};
+    auto r1 = failing.step(lit1, 7000000, flaky, [&] { return gen; });
+    CHECK(r1.failed && failing.consecutiveFailures() == 1 && failing.writes() == 0);
+    gen = 1;   // session terminated while the driver is failing
+    auto r2 = failing.step(lit1, 7005000, flaky, [&] { return gen; });
+    CHECK(r2.failed && failing.consecutiveFailures() == 2 && dark(attempts.back()));
+    fail = false;
+    auto r3 = failing.step(lit1, 7010000, flaky, [&] { return gen; });
+    CHECK(r3.wrote && dark(attempts.back()) && failing.consecutiveFailures() == 0);
+    // Explicit GRB wire order and bit timing, pinned for the bounded-timeout transmit.
+    const auto grb = led::encodeGrb({0x80, 0x01, 0x00});   // R=0x80 G=0x01 B=0x00
+    for (int i = 0; i < 24; ++i) {
+        const bool one = i == 7 /* G lsb */ || i == 8 /* R msb */;
+        CHECK((grb[i].high == (one ? 8 : 4)) && (grb[i].low == (one ? 4 : 8)));
+    }
+    std::cout << "LED hard luma bound after quantization; transport race: before-permit, before-send, in-flight and stale generations\n";
+}
+
 void rendererParity() {
     // The renderer evaluated at snapshot time reproduces the controller's own 50 Hz output, and
     // higher-rate extrapolation stays continuous (no phase jump between snapshots).
@@ -729,7 +941,7 @@ void rendererParity() {
         for (int i = 0; i < 6000; ++i) {
             const auto o = s.tick();
             const led::Snapshot snap{1, s.t * 1000, o.phase, o.pace, o.inhaleFraction, o.brightnessCap, o.startupGain,
-                                     o.colorMix, o.palette, o.active};
+                                     o.colorMix, o.palette, o.active, o.ambientLuma};
             CHECK(exact.evaluate(snap, snap.timeUs).rgb == o.rgb);
             for (uint64_t offset : {5000, 10000, 15000}) {
                 const auto f = fast.evaluate(snap, snap.timeUs + offset);
@@ -846,11 +1058,14 @@ int main() {
     radarTiming();
     slowObservation();
     presenceAndRawDiagnostics();
+    presenceMultiTargetAndReacquisition();
+    radarInvalidFramesAndTiming();
     ledCeilingAndAmbient();
     ambientEstimator();
     ledShape();
     ledPalette();
     ledStop();
+    ledLumaBoundAndTransport();
     rendererParity();
     synthetic();
     randomized();
