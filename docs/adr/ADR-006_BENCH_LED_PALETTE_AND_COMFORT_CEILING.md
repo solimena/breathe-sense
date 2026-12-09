@@ -1,15 +1,15 @@
 # ADR-006 — Bench green/white palette, comfort ceiling, acquisition semantics and renderer transport
 
-Status: **PROPOSED — awaiting Product Owner approval.** Issue [#20](https://github.com/solimena/breathe-sense/issues/20). This text describes the behaviour actually implemented in PR #26 (reconciled with the independent review of that PR). Every number below is a **bench candidate, not a validated physical default**: the ceiling range 4–16, default 10, gamma 1.6, palette weights, the 8 s / 4 s acquisition hysteresis, the 6 s startup ramp, the 0.25 period-spread limit and the 3–35 breaths/min observation domain. The physical adaptive lock, authorization, consent and STOP gates are unchanged.
+Status: **PROPOSED — awaiting Product Owner approval** (amended after the physical test of `00959b2`). Issue [#20](https://github.com/solimena/breathe-sense/issues/20). This text describes the behaviour actually implemented in PR #26 (reconciled with the independent review of that PR). Every number below is a **bench candidate, not a validated physical default**: the ceiling range 4–16, default 10, gamma 1.6, palette weights, the 8 s / 4 s acquisition hysteresis, the 6 s startup ramp, the 0.25 period-spread limit and the 3–35 breaths/min observation domain. The physical adaptive lock, authorization, consent and STOP gates are unchanged.
 
 ## What applies to which build
 
-- **Opt-in bench profile** (`palette=bench` on an authorized start): the green/white colour logic and the colour-mix hysteresis.
+- **Experimental device default** (`/api/v1/start` without `palette`, or `palette=bench`): the soft white / soft green colour logic and the colour-mix hysteresis. This is the Product Owner's explicit request for authorized experimental sessions on the physical prototype; the legacy blue/green production palette is selected only by `palette=production`. The core `Config` default (Virtual Lab, replay, parity) stays Production. See the UX_SPEC proposed amendment.
 - **All builds, including the production blue/green palette:** the new renderer task and transport, the comfort ceiling and ambient compensation (so peak production brightness is lower than the previous build, which reached code ~36 at 31 lux), the hard post-quantization bound, the startup ramp, and the radar/estimator diagnostics and observation domain. Production **hues** and their selection policy are unchanged; production **brightness** is not. This is a request for owner decision, not a claim of preserved behaviour.
 
 ## Decisions requested
 
-1. **Bench palette (isolated).** `BenchGreenWhite`: soft green (reference #8FD9AA) when the respiratory signal is acquired, soft neutral white (reference #F5F5F5) otherwise. White↔green is a slew of 1/3 per second behind an 8 s (to green) / 4 s (to white) debounce. Guidance continues through signal loss. Dark after STOP, confirmed absence, fatal fault, deadline or reset.
+1. **Experimental palette (device default).** `BenchGreenWhite`: soft green (reference #8FD9AA) when the respiratory signal is acquired, soft neutral white (reference #F5F5F5) otherwise. White↔green is a slew of 1/3 per second behind an 8 s (to green) / 4 s (to white) debounce. Guidance continues through signal loss. Dark after STOP, confirmed absence, fatal fault, deadline or reset.
 2. **Green means acquisition quality only.** It is true only when all of the following hold at the same time: the controller's own `presence()` is `Present` (a presence report within the last 5 s and no unresolved multi-target report), the newest waveform frame is finite and within the cadence-derived gap, and the estimator has at least three accepted cycles with period spread ≤ 0.25. It conveys no physiological, calm, anxiety or safety state.
 3. **Independent comfort ceiling.** A gray-equivalent luminance code (nominal Rec.709 weights over the byte values, not a photometric measurement), default 10, bounded 4–16 by `Config::valid()` and again by the quantizer.
    - Ambient compensation can only lower the ceiling. The ambient fraction ranges from 0.5 (dark or sensor failure) to 1.0 (≥100 lux) on a logarithmic scale, filtered with an 8 s time constant and limited to 5 %/s.
@@ -30,9 +30,33 @@ Status: **PROPOSED — awaiting Product Owner approval.** Issue [#20](https://gi
    - **Residual limitation:** a termination that lands after the last pre-send check cannot recall the frame already handed to the driver. It is followed immediately by a dark frame and counted (`render_late_dark`). The exposure is one transmission plus scheduling latency; it is bounded by design and **not measured**. No STOP-to-dark time is claimed as verified.
    - The renderer statistics are published as one coherent structure under the lock once per iteration.
 
-## Quantization (candidate evidence, gamma 1.6)
+## Quantization (colour fidelity first)
 
-G-channel codes / max luma step, joint vs plain / dark fraction: ceiling 6 → 7 codes, 13.1 % vs 16.7 %, 28.4 %; 8 → 9, 9.8 vs 12.5, 25.8 %; 10 → 11, 7.9 vs 10.0, 24 %; 12 → 13, 6.6 vs 8.3, 22.6 %; 16 → 17, 4.9 vs 6.3, 20.6 %. The hard bound did not change these figures. Gamma 2.2 gave a ~32 % dark plateau and 1.0 gave 12–14 % with unchanged maximum step.
+**Defect found by physical test.** The first quantizer minimised luminance error with a weak chroma term and a per-channel monotone rule. For a rising sweep at nominal luma cap 7.2 its first lit output was (1,0,0) for production blue, neutral white and soft green: a red pulse before every rising cycle, independent of driver or optics.
+
+**Current algorithm.** `Quantizer::step` searches the integer triplets near the target, admits only exact black or a triplet whose direction in RGB space is within 6° of the target colour (angle bound; a candidate, not photometric), then picks the smallest luminance error plus a strong hue penalty (weight 300). Luminance is kept monotone with the envelope direction, never above the ambient-limited ceiling. No temporal dithering. If no hue-preserving code is near the target the output is exact black.
+
+**Cost, stated not hidden** (soft green, session path, gamma 1.6; white is exact neutral triplets with 1-code steps, first lit luma 1.0):
+
+| ceiling | distinct lit codes | first lit luma | largest luma step (% of peak) | max hue error | dark fraction of cycle |
+|---|---|---|---|---|---|
+| 6 | 4 | 2.72 | 49 % | 4.2° | 47 % |
+| 8 | 6 | 2.72 | 38 % | 4.2° | 42 % |
+| 10 | 9 | 2.72 | 27 % | 4.2° | 39 % |
+| 12 | 12 | 2.72 | 23 % | 4.2° | 36 % |
+| 16 | 18 | 2.72 | 17 % | 4.2° | 33 % |
+
+Compared with the previous quantizer (24 % dark at ceiling 10, first step ~1 code) green now has a longer dark plateau and a visible first step in exchange for correct hue. A diffuser or a higher ceiling (12–16) reduces the step; neither is applied. Whether it looks acceptable is NOT RUN.
+
+## Acquisition: raw quality, debounce and presence cadence
+
+- **Two states are separate.** Raw acquisition (instantaneous: all criteria in decision 2 hold) and the displayed colour (debounced: raw must hold continuously for 8 s to turn green, and be lost for 4 s to return to white). The dashboard and `/api/v1/diag` show both, the first blocker in precedence order (no data, stale, non-finite, absent, multi-target, presence never reported, presence expired, warming up, rate missing, rate out of domain, irregular period spread), dwell progress, the number of times raw acquisition was lost before green and the blocker at the last loss.
+- **Known conflict, not resolved by assumption.** The 8 s dwell needs presence to be fresh (≤ 5 s old) continuously. If the radar reports presence only on change, or more slowly than every 5 s, green is unreachable by design and the blocker reads "presence report older than 5 s". The cadence is undocumented and unverified; nothing here assumes it and no latch or vendor-rate agreement substitutes for fresh evidence. Evidence comes from the owner's next capture (observed report interval, interruptions and blockers). If the protocol is shown to be event-driven, separating acquisition quality from presence freshness is a proposal to be approved with regression tests; it is not implemented.
+- **Why green was not seen before.** The owner's session had the production palette selected, for which green requires a validated lock the hardware never reports. That alone explains no green. The missing "signal acquired" label with Present and an unverified estimate is **not explained**: it can be presence age, cycles, period spread, an overdue crossing or flapping that restarts the dwell. Synthetic end-to-end tests show green is reachable (about 28 s after start at 12/min with presence every 1 s) and unreachable with a single presence report or reports every 6 s, with the correct blocker; real-signal behaviour is NOT RUN.
+
+## Dashboard (regression fixed)
+
+`drawChart` extracted y values incorrectly (it filtered flattened `[time, value]` pairs by index), so the axis bounds were NaN and the RR, HR, raw and filtered charts were blank while the fixed-range phase chart still drew. Bounds, constant series, isolated points, missing values, phase wrap and multi-series drawing are now tested in `tests/device-view.test.mjs` and the browser test checks plotted points and real curve pixels. The estimated phase is plotted from diagnostics with explicit "unverified" provenance; the row phase column stays validated-only.
 
 ## Known limitations (not hidden)
 
@@ -40,5 +64,5 @@ G-channel codes / max luma step, joint vs plain / dark fraction: ceiling 6 → 7
 - Equal-weight white on a GRB LED will probably look bluish; an optical trim is documented as pending and not implemented.
 - BH1750 self-illumination is bounded by an estimate, not measured; the BH1750 is not an optical safety instrument. PWM and flicker are unmeasured.
 - Renderer rate (50/100/200 Hz) is selectable and benchmarked on hardware with the dark-frame `ledbench`; results are NOT RUN.
-- Optical comfort, STOP-to-dark timing, radar presence cadence and any reference accuracy are NOT RUN. Robust estimation algorithms are out of scope (PR #27 documents them).
+- Hue fidelity, dark plateau and first-step visibility on the real LED, optical comfort, STOP-to-dark timing, radar presence cadence and any reference accuracy are NOT RUN. Robust estimation algorithms are out of scope (PR #27 documents them).
 - Physical adaptive guidance stays disabled.

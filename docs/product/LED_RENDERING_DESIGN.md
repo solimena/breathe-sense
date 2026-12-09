@@ -73,3 +73,7 @@ Use deterministic native/WASM tests, browser reduced-motion and accelerated mode
 - **Rate.** Renderer rate is selectable (serial `led50`/`led100`/`led200`, idle only); `ledbench` writes dark frames for 5 s at each rate and prints write time, wake lateness and overruns. Results are pending hardware.
 - **Ceiling and quantization.** Conservative independently bounded ceiling (default 10 gray-code, candidate), joint monotone 8-candidate quantizer with a hard post-quantization luminance bound, no temporal dithering by default. These apply to the production palette's brightness as well; only the bench palette changes hue logic. See ADR-006 for the table and limits.
 - **Palette.** Bench green/white as in ADR-006; production colours unchanged.
+
+## Amendment (proposed, ADR-006): hue-preserving quantization and experimental default palette
+
+The quantizer admits only exact black or a triplet within 6° (RGB-space angle, candidate) of the palette colour, so no red, blue-only or other off-palette code is transmitted; luminance stays monotone and below the ceiling. Consequence: longer dark plateau and a larger first lit step at low ceilings (table in ADR-006). The device default is the soft white / soft green palette for authorized experimental sessions; legacy production colours require `palette=production`. Physical appearance is NOT RUN.
