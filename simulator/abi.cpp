@@ -48,6 +48,15 @@ const double* lab_step(unsigned delta) {
     cfg.adaptive = input[16];
     if (input[17] >= 1) cfg.palette = bs::led::PaletteId::BenchGreenWhite;
     if (input[18] > 0) cfg.ceiling = input[18];
+    // Research-only open-loop timing program (issue #24): preauthorized by the explicit input, never measurement-driven.
+    if (input[19] >= 1) {
+        cfg.program.enabled = true;
+        cfg.exhaleOptIn = true;
+        if (input[20] >= 1) cfg.program.balancedCycles = static_cast<uint32_t>(input[20]);
+        if (input[21] >= 1) cfg.program.exhaleCycles = static_cast<uint32_t>(input[21]);
+        cfg.program.repeat = input[22] >= 1;
+        in.control.returnTiming = input[23] >= 1;
+    }
     return lab.tick(in, cfg, delta);
 }
 }

@@ -1148,6 +1148,33 @@ void timingProgram() {
         a.start = a.consent = false;
         for (int i = 0; i < 2000; ++i) { x = l3.step(a, cfg, 20 * (i + 1)); CHECK(x.active && x.pace == 12); }
     }
+    // Protocol comparison (synthetic, 12/min): fixed 1:1, fixed 2:3 and the alternating program, same frequency.
+    {
+        std::printf("protocol comparison (12/min, 300 s): protocol  mean inhale s  mean exhale s  cycles  frequency\n");
+        struct Row { const char* name; double q; bool program; };
+        for (const Row& row : {Row{"fixed 1:1", .5, false}, Row{"fixed 2:3", .4, false}, Row{"alternating 1:1>2:3>1:1", .5, true}}) {
+            Config c = make(true);
+            c.q = row.q;
+            c.exhaleOptIn = row.q == .4 || row.program;
+            c.program.enabled = row.program;
+            SessionController lab4{true, true};
+            Input a;
+            a.lux = 100;
+            a.start = a.consent = true;
+            auto x = lab4.step(a, c, 0);
+            a.start = a.consent = false;
+            double inhale = 0, exhale = 0, last = x.phase;
+            unsigned cycles = 0;
+            for (uint64_t tt = 20; tt <= 300000; tt += 20) {
+                x = lab4.step(a, c, tt);
+                (x.phase < tau * x.inhaleFraction ? inhale : exhale) += .02;
+                cycles += x.phase < last;
+                last = x.phase;
+            }
+            std::printf("  %-24s %6.2f  %6.2f  %3u  %.2f/min\n", row.name, inhale / std::max(1u, cycles), exhale / std::max(1u, cycles), cycles, cycles / 5.0);
+            CHECK(cycles >= 58 && cycles <= 61);   // identical frequency across protocols
+        }
+    }
     std::cout << "research timing program: constant frequency, <= .02 per boundary, return/cancel, STOP, physical refusal\n";
 }
 
