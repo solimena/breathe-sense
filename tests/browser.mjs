@@ -154,6 +154,17 @@ try {
     }
     if (endpoint === 'events') {
       await route.fulfill({ contentType: 'text/event-stream', body: 'data: ' + JSON.stringify(sample) + '\n\n' });
+    } else if (endpoint === 'diag') {
+      await route.fulfill({ json: { schema_version: 1, now_ms: 1000, session: { active: false, elapsed_ms: 91000, uptime_ms: 400000,
+        termination_reason: 8, terminated_at_ms: 900 },
+        led: { palette: 'bench_green_white', command_rgb: [0, 3, 2], written_rgb: [0, 3, 2], intensity: .4, ceiling_luma_code: 10,
+          ambient_luma_code: 10, startup_gain: 1, color_mix: 1, render_hz: 100, render_writes: 5, render_overruns: 0, render_max_jitter_us: 90, render_max_write_us: 800 },
+        ambient: { lux_raw: 12, lux_effective: 12, self_illumination_estimate: 0 },
+        radar: { signal: 'stale', acquisition_good: false, waveform_age_ms: 2500, waveform_hz: 10, gap_ms: 700, presence_seen: true,
+          presence_latched: true, presence_age_ms: 9000, raw: { rx_ms: 900, rx_uncertainty_ms: 20 }, estimate: { cycles: 2, period_spread: .1 },
+          counters: { waveform_frames: 9, presence_frames: 1, same_tick_samples: 0, non_finite: 0, estimator_resets: 1, scalar_no_estimate: 0,
+            scalar_out_of_range: 0, malformed: 0, gaps: 0, duplicates: 0, presence_interval_min_ms: 0, presence_interval_max_ms: 0 } },
+        firmware_report: { raw: 0 } } });
     } else if (endpoint === 'history') {
       await route.fulfill({ json: ['facefeed'] });
     } else if (endpoint === 'ble') {
@@ -173,6 +184,10 @@ try {
   await desktop.locator('#subject').check();
   await desktop.locator('#connect').click();
   assert.deepEqual(mutations, ['start', 'stop', 'ble']);
+  await desktop.waitForFunction(() => document.getElementById('acq').textContent.startsWith('Stale data'));
+  assert.match(await desktop.locator('#session-info').textContent(), /session elapsed 1:31 .*Stop/);
+  assert.match(await desktop.locator('#led-text').textContent(), /bench green\/white/);
+  assert.equal(await desktop.locator('#plots canvas').count(), 5);
   await noOverflow(desktop);
   await desktop.setViewportSize({ width: 375, height: 812 });
   await noOverflow(desktop);

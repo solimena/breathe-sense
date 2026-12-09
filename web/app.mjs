@@ -1,3 +1,4 @@
+import { compactDiagnostics, duration, firmwareText, ledText, renderCharts, sessionElapsed, signalLabels, swatches } from './device-view.mjs';
 import { csv, modes, qualities, readSession, reasons, samples, show, summarize, validate } from './report.mjs';
 export const $ = id => document.getElementById(id);
 export function node(tag, text = '') {
@@ -32,7 +33,8 @@ export function live(row, previous) {
     div.append(node('span', label), node('strong', value ?? '—'));
     return div;
   }));
-  plots($('plots'), previous);
+  if (row.length === 40 && document.body.dataset.mode === 'device') renderCharts($('plots'), previous);
+  else plots($('plots'), previous);
 }
 
 const colors = ['#246c51', '#306d9c', '#c15037'];
@@ -231,9 +233,33 @@ if (document.body.dataset.mode === 'device') {
       liveRows.push(row);
       liveRows = liveRows.slice(-120);
       live(row, liveRows);
+      if (updates % 2 === 0) {
+        try { const next = await (await api('diag')).json(); if (next?.radar) diag = next; } catch { /* older firmware or fixture: keep last */ }
+      }
+      renderDiag(row[0]);
       if (updates++ % 3 === 0) await discover();
     } catch (error) { showError(error); }
     finally { reading = false; }
+  }
+  let diag = null;
+  function renderDiag(rowNow) {
+    if (!diag?.radar) return;
+    const [title, why] = signalLabels[diag.radar.signal] ?? [String(diag.radar.signal), ''];
+    $('acq').textContent = `${title}${diag.radar.acquisition_good ? ' · signal acquired (green only means acquisition quality)' : ''}`;
+    $('acq-why').textContent = why;
+    const elapsed = sessionElapsed(diag, rowNow);
+    $('session-info').textContent = `${diag.session.active ? 'Session active' : 'No active session'} · session elapsed ${duration(elapsed)} · device uptime ${duration(diag.session.uptime_ms)}` +
+      (!diag.session.active && diag.session.terminated_at_ms ? ` · last ended: ${reasons[diag.session.termination_reason] ?? 'unknown'}` : '');
+    $('led-text').textContent = ledText(diag.led);
+    const sw = swatches(diag.led);
+    $('led-literal').style.backgroundColor = sw.literal;
+    $('led-hue').style.backgroundColor = sw.hue;
+    $('firmware').textContent = firmwareText(diag.firmware_report);
+    $('diag-list').replaceChildren(...compactDiagnostics(diag).map(([label, value]) => {
+      const div = node('div');
+      div.append(node('span', label), node('strong', value));
+      return div;
+    }));
   }
   async function history() {
     const list = await (await api('history')).json();
@@ -271,6 +297,7 @@ if (document.body.dataset.mode === 'device') {
     const data = { pace: $('pace').value };
     for (const id of ['consent', 'record', 'raw', 'evaluation']) data[id] = +$(id).checked;
     data.longExhale = +$('long-exhale').checked;
+    if ($('bench').checked) { data.palette = 'bench'; if ($('ceiling').value) data.ceiling = $('ceiling').value; }
     api('start', data).then(() => {
       $('consent').checked = $('record').checked = $('raw').checked = false;
       $('message').textContent = 'Start accepted.';

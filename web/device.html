@@ -6,12 +6,18 @@
 <section class="panel" id="onboarding"><h2>Unlock local access</h2><p>Connect to the kit’s private Wi-Fi network. Enter the access code issued over USB. The local connection uses HTTP inside the kit’s WPA-protected network.</p>
 <form id="login" class="row"><label>Access code <input id="code" type="password" autocomplete="off" required></label><button class="primary">Unlock</button></form><p id="login-status" role="status"></p></section>
 <section class="grid" id="care" hidden>
-<div class="panel"><h2>Live session</h2><div id="state" class="status"></div><small id="reason"></small><div class="stats" id="stats"></div><p>Adaptive guidance is locked pending hardware gates. Fixed guidance uses the onboard LED.</p></div>
+<div class="panel"><h2>Live session</h2><div id="state" class="status"></div><small id="reason"></small><div class="stats" id="stats"></div><p id="acq" role="status"><strong>Acquisition</strong></p><small id="acq-why"></small><p id="session-info"></p>
+<h3>LED command preview</h3><div class="row"><span id="led-literal" class="swatch" title="Literal command colour" role="img" aria-label="Literal LED command colour"></span><span id="led-hue" class="swatch" title="Hue, normalised" role="img" aria-label="Normalised hue"></span></div><small id="led-text"></small>
+<p><small>Radar firmware: <span id="firmware">—</span></small></p>
+<details><summary>Compact diagnostics</summary><div class="stats" id="diag-list"></div></details>
+<p>Adaptive guidance is locked pending hardware gates. Fixed guidance uses the onboard LED.</p></div>
 <div class="panel"><h2>Start fixed guidance</h2><form id="start-form">
 <label>Comfortable pace (breaths/min) <input id="pace" type="number" min="6" max="30" step=".5" required></label>
 <div class="checks"><label><input id="consent" type="checkbox" required> I authorize this voluntary session</label>
 <label><input id="record" type="checkbox"> Save session data on this device</label><label><input id="raw" type="checkbox"> Include a separate raw radar capture</label>
 <label><input id="long-exhale" type="checkbox"> Opt in to inhale:exhale 2:3</label>
+<label><input id="bench" type="checkbox"> Bench optical profile: green/white, low-glare (pending owner approval)</label>
+<label>Comfort ceiling (gray code 4–16, default 10) <input id="ceiling" type="number" min="4" max="16" step="1" placeholder="10"></label>
 <label><input id="evaluation" type="checkbox"> V0 baseline, guidance and post</label></div>
 <div class="row"><button class="primary" type="submit">Start</button><button id="discomfort" type="button">Discomfort · stop</button></div></form></div>
 </section>
