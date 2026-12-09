@@ -97,7 +97,7 @@ String diagJson(const LiveDiag& d, const Snapshot& s) {
         "\"},\"command_rgb\":[" +
         String(d.command[0]) + "," + String(d.command[1]) + "," + String(d.command[2]) + "],\"written_rgb\":[" +
         String(d.written[0]) + "," + String(d.written[1]) + "," + String(d.written[2]) + "],\"intensity\":" + num(d.intensity, 6) +
-        ",\"scale_cap\":" + num(d.cap, 6) + ",\"ceiling_luma_code\":" + num(d.ceiling, 1) + ",\"dark_fraction\":" + num(d.darkFraction, 2) +
+        ",\"scale_cap\":" + num(d.cap, 6) + ",\"ceiling_luma_code\":" + num(d.ceiling, 1) +
         ",\"levels_white\":" + String(led::scalarMaxLevel(d.ambientLuma, false)) + ",\"levels_green\":" + String(led::scalarMaxLevel(d.ambientLuma, true)) +
         ",\"ambient_luma_code\":" +
         num(d.ambientLuma, 3) + ",\"startup_gain\":" + num(d.gain, 3) + ",\"color_mix\":" + num(d.mix, 3) +
@@ -328,7 +328,6 @@ void routes() {
         // Brightness calibration (ADR-006 Amendment 5), bounded by Config::valid(): ceiling = peak at full ambient light,
         // dark = share of the ceiling available at 0 lux / missing sensor (0.2-1).
         if (server.arg("ceiling").length()) command.config.ceiling = number("ceiling");
-        if (server.arg("dark").length()) command.config.darkFraction = number("dark");
         // Laboratory options, both OFF by default after the owner rejected always-lit guidance: an optional floor as a
         // percentage of the permitted peak (0 = natural zero endpoint, else 2-50) and renderer dithering (A/B).
         if (server.arg("minimum").length()) command.config.minimum = number("minimum") / 100.0;

@@ -44,7 +44,7 @@ int main(int argc, char** argv) {
                         cfg.q = q;
                         cfg.exhaleOptIn = q == .4;
                         cfg.ceiling = p.ceiling;
-                        cfg.darkFraction = p.dark;
+                        cfg.ceiling = p.ceiling * p.dark;   // fixed ceiling equal to the former dark-room cap
                         curves::Options opt;
                         opt.lux = lux;
                         opt.seconds = 90 + 12 * 60.0 / pace;
@@ -78,7 +78,7 @@ int main(int argc, char** argv) {
                 Config cfg;
                 cfg.pace = 12;
                 cfg.ceiling = p.ceiling;
-                cfg.darkFraction = p.dark;
+                cfg.ceiling = p.ceiling * p.dark;   // fixed ceiling equal to the former dark-room cap
                 curves::Options opt;
                 opt.lux = 0;
                 opt.seconds = 60;

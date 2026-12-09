@@ -28,7 +28,6 @@ int main(int argc, char** argv) {
                             cfg.q = q;
                             cfg.exhaleOptIn = q == .4;
                             cfg.ceiling = ceiling;
-                            cfg.darkFraction = led::firmware6ece14fFloor;   // the historical comparison keeps the 6865f2f/6ece14f dark fraction
                             cfg.minimum = v.minimum;
                             cfg.dither = v.dither;
                             curves::Options opt;
@@ -69,7 +68,6 @@ int main(int argc, char** argv) {
                 Config cfg;
                 cfg.pace = 12;
                 cfg.ceiling = led::firmware6ece14fCeiling;
-                cfg.darkFraction = led::firmware6ece14fFloor;
                 cfg.minimum = v.minimum;
                 cfg.dither = v.dither;
                 curves::Options opt;

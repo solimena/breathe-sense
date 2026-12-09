@@ -168,7 +168,7 @@ export function ledText(led) {
   const [r, g, b] = led.command_rgb ?? [];
   return `command RGB ${r},${g},${b} · written ${led.written_rgb?.join(',') ?? '—'} · intensity ${show(led.intensity * 100, 2)} % of palette · ` +
     `guidance ${led.guidance?.white ?? '—'} → ${led.guidance?.green ?? '—'} · ` +
-    `ceiling ${show(led.ceiling_luma_code, 0)} (gray-equivalent code) · ambient-limited ${show(led.ambient_luma_code, 1)} · ` +
+    `ceiling ${show(led.ceiling_luma_code, 0)} (gray-equivalent code) · fixed cap ${show(led.ambient_luma_code, 1)} · ` +
     `startup gain ${show(led.startup_gain, 2)} · colour mix ${show(led.color_mix, 2)}`;
 }
 
@@ -379,7 +379,7 @@ export function ledLines(diag) {
   const [r, g, b] = l.command_rgb ?? [], w = l.written_rgb ?? [];
   return [
     ['Guidance colours (single palette)', `${l.guidance?.white ?? '—'} → ${l.guidance?.green ?? '—'}`],
-    ['Effective lux / ambient limit', `${show(diag.ambient?.lux_effective, 1)} lux · ceiling ${show(l.ceiling_luma_code, 0)} · dark fraction ${show(l.dark_fraction, 2)} · limit ${show(l.ambient_luma_code, 1)} (gray-equivalent code)`],
+    ['Fixed ceiling / ambient light (diagnostic only)', `ceiling ${show(l.ceiling_luma_code, 0)} (gray-equivalent code, never changed by ambient light) · measured ${show(diag.ambient?.lux_effective, 1)} lux, not used for brightness`],
     ['Native levels available now (white / soft green)', `${l.levels_white ?? '—'} / ${l.levels_green ?? '—'} non-zero codes${l.level_top < 3 ? ' (too few for a smooth cue)' : ''}${l.min_fraction > 0 ? `; laboratory floor ${show(l.min_fraction * 100, 0)} %` : ''}`],
     ['Requested vs controller vs transmitted', `requested ${show(l.requested_level, 2)} codes · controller RGB ${r},${g},${b} · last transmitted RGB ${w.join(',') || '—'}`],
     ['Renderer', `${l.render_hz} Hz · max jitter ${l.render_max_jitter_us} µs · overruns ${l.render_overruns} · failures ${l.render_failures} · blocked ${l.render_blocked_before_send} · late dark ${l.render_late_dark}`],

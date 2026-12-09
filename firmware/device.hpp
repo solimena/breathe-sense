@@ -46,7 +46,7 @@ struct LiveDiag {
     uint32_t darkFrames[led::darkCauseCount]{}, darkIntervals = 0, darkLongestMs = 0;
     uint8_t lastDarkCause = 0;
     uint64_t lastDarkAtMs = 0;
-    double requestedLevel = 0, minFraction = 0, darkFraction = led::ambientFloorFraction;
+    double requestedLevel = 0, minFraction = 0;
     uint32_t levelTop = 0;
     bool dither = false;
     // Software power / scheduling measurements (NOT electrical or thermal measurements). Wall time per loop iteration

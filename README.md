@@ -6,6 +6,8 @@ BreatheSense is an experimental, contactless cardiorespiratory biofeedback proje
 
 > Research prototype only. Not validated for diagnosis, treatment, emergency detection or clinical use. Physical adaptive guidance is locked until validation and protocol approval.
 
+> **Developers:** [Local development guide](docs/development/LOCAL_DEVELOPMENT.md) · **Install a firmware on a Mac:** [macOS quick start](docs/hardware/MACOS_QUICK_START.md)
+
 ## Try the Virtual Lab — no installation
 
 [**Launch BreatheSense Virtual Lab**](https://solimena.github.io/breathe-sense/)

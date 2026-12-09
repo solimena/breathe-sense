@@ -584,40 +584,19 @@ void ledCeilingAndAmbient() {
                     CHECK(std::max({o.rgb[0], o.rgb[1], o.rgb[2]}) <= 1.1 * ceiling + 1);   // the ladder code never exceeds the luminance cap by more than the colour's weight
                 }
                 CHECK(peak <= ceiling + .75);
-                if (!std::isfinite(lux)) CHECK(peak <= ceiling * led::ambientFloorFraction + .75);   // missing lux: conservative floor
             }
         }
     }
-    // A sudden ambient step never jumps the amplitude: bounded slew per control tick.
-    Session s(14);
-    s.in.lux = 0;
-    for (int i = 0; i < 1500; ++i) s.tick();
-    double previous = s.out.ambientLuma, worst = 0, previousPhase = s.out.phase;
-    s.in.lux = 20000;
-    unsigned raises = 0;
-    for (int i = 0; i < 2500; ++i) {
-        const auto o = s.tick();
-        const double change = o.ambientLuma - previous;
-        if (change > 1e-12) {   // a higher cap is applied only at a cycle boundary, never inside a phase
-            CHECK(o.phase < previousPhase);
-            CHECK(change <= led::defaultCeiling * led::ambientSlew * (60.0 / 14 + .04) + 1e-9);   // at most one period (plus a tick) of slow rise
-            ++raises;
+    // Ambient light never influences the transmitted RGB: identical sequences for dark, bright, failed and changing lux.
+    {
+        Session a(14), b(14), c(14), d(14);
+        a.in.lux = 0; b.in.lux = 20000; c.in.lux = NAN;
+        for (int i = 0; i < 4000; ++i) {
+            d.in.lux = (i / 65) % 2 ? 0 : 500;   // changes in the middle of cycles
+            const auto x = a.tick(), y = b.tick(), z = c.tick(), w = d.tick();
+            CHECK(x.rgb == y.rgb && x.rgb == z.rgb && x.rgb == w.rgb && x.ambientLuma == led::defaultCeiling);
         }
-        worst = std::max(worst, std::abs(change));
-        previous = o.ambientLuma;
-        previousPhase = o.phase;
     }
-    CHECK(raises >= 3);
-    CHECK(previous <= led::defaultCeiling + 1e-12);   // ambient compensation never overrides the ceiling
-    // Sensor failure afterwards falls back gradually, not abruptly.
-    s.in.lux = NAN;
-    worst = 0;
-    for (int i = 0; i < 1000; ++i) {
-        const auto o = s.tick();
-        worst = std::max(worst, std::abs(o.ambientLuma - previous));
-        previous = o.ambientLuma;
-    }
-    CHECK(worst <= led::defaultCeiling * led::ambientSlewDown * (60.0 / 14 + .04) + 1e-9);   // latched at cycle boundaries: at most one period of fall
     // Invalid configured ceilings are refused and bounded.
     Config bad;
     bad.pace = 12;
@@ -629,91 +608,20 @@ void ledCeilingAndAmbient() {
 }
 
 void ledAmbientAdaptive() {
-    // Ambient map (ADR-006 Amendment 5): monotone, never above 1, and the dark-room / missing-lux fraction is the
-    // configured dark fraction. The older candidates are kept for the comparison table only.
-    std::cout << "ambient map  lux:      0     1     5    10    30   100   500   (fraction of ceiling)\n";
-    std::printf("ambient map  current   ");
-    const double luxes[] = {0, 1, 5, 10, 30, 100, 500};
-    double last = 0;
-    for (double lux : luxes) {
-        const double f = led::ambientFraction(lux);
-        std::printf("%5.2f ", f);
-        CHECK(f >= last && f <= 1 && f >= led::ambientFloorFraction - 1e-12);
-        CHECK(std::abs(led::ambientFraction(lux, .5) - (.5 + .5 * std::min(1.0, std::log1p(lux) / std::log1p(led::ambientFullLux)))) < 1e-12);
-        last = f;
+    CHECK(led::defaultCeiling == 96 && led::maxCeiling == 255);   // owner directive 2026-12-09 23:27
+    CHECK(led::scalarMaxLevel(led::defaultCeiling, false) == 96 && led::scalarMaxLevel(led::maxCeiling, false) == 255 && led::scalarMaxLevel(led::maxCeiling, true) == 255);
+    // Fixed ceiling: an authorized start has no bright first frame; light grows with the gain ramp and every transmitted
+    // code stays at or below the fixed cap.
+    Session s(12);
+    CHECK(dark(s.out.rgb) && s.out.startupGain == 0);
+    double first = 0, peak = 0;
+    for (int i = 0; i < 2000; ++i) {
+        const auto o = s.tick();
+        if (i < 50) first = std::max(first, bytesLuma(o.rgb));
+        peak = std::max(peak, bytesLuma(o.rgb));
     }
-    std::printf("\n");
-    CHECK(led::ambientFraction(NAN) == led::ambientFloorFraction && led::ambientFraction(-5) == led::ambientFloorFraction);
-    CHECK(led::ambientFraction(NAN, .5) == .5 && led::ambientFraction(0, 7) == 1 && led::ambientFraction(0, -1) == led::darkFractionLow);
-    // Resolution objective: at 0 lux the default offers at least 32 distinct non-zero native codes per colour, and the
-    // hard bound is never exceeded by any configuration.
-    const double darkCap = led::ambientFraction(0) * led::defaultCeiling;
-    CHECK(led::scalarMaxLevel(darkCap, false) >= 32 && led::scalarMaxLevel(darkCap, true) >= 32);
-    CHECK(led::defaultCeiling == 96 && led::maxCeiling == 255 && led::ambientFloorFraction == .8);   // owner correction 2026-12-09 23:12
-    CHECK(led::scalarMaxLevel(led::maxCeiling, false) == 255 && led::scalarMaxLevel(led::maxCeiling, true) == 255);   // the 8-bit range is the hard bound; soft green stays below the nominal luma cap
-
-    // Startup: authorized start in a dark room has no bright first frame; light grows with the gain
-    // ramp and every transmitted code stays at or below the dark-room cap.
-    {
-        Session s(12);
-        s.in.lux = 0;
-        CHECK(dark(s.out.rgb) && s.out.startupGain == 0);
-        double first = 0, peak = 0;
-        for (int i = 0; i < 2000; ++i) {
-            const auto o = s.tick();
-            if (i < 50) first = std::max(first, bytesLuma(o.rgb));
-            peak = std::max(peak, bytesLuma(o.rgb));
-            CHECK(o.ambientLuma <= led::defaultCeiling * led::ambientFloorFraction + 1e-9);
-        }
-        const double darkCap = led::defaultCeiling * led::ambientFloorFraction;
-        CHECK(first <= .2 * darkCap + 1 && peak <= darkCap + 1e-9);   // no bright first frame: <= 20 % of the cap in the first second
-    }
-
-    // Downward response: a room darkening from 500 lux reaches the dark cap quickly, without
-    // overshoot (never below the target) and without a jump larger than the slew per tick.
-    {
-        Session s(12);
-        s.in.lux = 500;
-        for (int i = 0; i < 9000; ++i) s.tick();          // 180 s: settled at the bright cap
-        const double bright = s.out.ambientLuma, dim = led::defaultCeiling * led::ambientFraction(0);
-        CHECK(std::abs(bright - led::defaultCeiling) < 1e-3);
-        s.in.lux = 0;
-        double previousCap = bright, worst = 0;
-        uint64_t within10 = 0;
-        const uint64_t t0 = s.t;
-        for (int i = 1; i <= 2500; ++i) {
-            const auto o = s.tick();
-            worst = std::max(worst, previousCap - o.ambientLuma);
-            CHECK(o.ambientLuma >= dim - 1e-9 && o.ambientLuma <= previousCap + 1e-12);   // monotone, no overshoot
-            previousCap = o.ambientLuma;
-            if (!within10 && o.ambientLuma <= dim + .1 * (bright - dim)) within10 = s.t - t0;
-        }
-        CHECK(worst <= led::defaultCeiling * led::ambientSlewDown * (5.0 + .04) + 1e-9);   // one cycle boundary (12/min) of bounded fall
-        CHECK(within10 > 0 && within10 <= 20000);   // within 10 % of the dark cap in <= 15 s plus the wait for the next cycle boundary
-        std::printf("ambient: 500 -> 0 lux reaches 10 %% of the dark cap in %.1f s (bound 15 s, slew %.2f/s)\n", within10 / 1000.0, led::ambientSlewDown);
-    }
-    // Upward response is slower than downward and still bounded: darkness to a bright room never
-    // exceeds the ceiling and rises no faster than the up slew.
-    Session up(12);
-    up.in.lux = 0;
-    for (int i = 0; i < 1500; ++i) up.tick();
-    double before = up.out.ambientLuma, fastest = 0;
-    up.in.lux = 20000;
-    for (int i = 0; i < 4000; ++i) {
-        const auto o = up.tick();
-        fastest = std::max(fastest, o.ambientLuma - before);
-        before = o.ambientLuma;
-    }
-    // The higher cap is applied at cycle boundaries only (5 s apart at 12/min): one step is at most one period of slow rise.
-    CHECK(fastest <= led::defaultCeiling * led::ambientSlewUp * (5.0 + .04) + 1e-9 && led::ambientSlewUp < led::ambientSlewDown);
-    // A stale or failed sensor goes to the conservative floor and never above the previous cap.
-    Session failed(12);
-    failed.in.lux = 500;
-    for (int i = 0; i < 9000; ++i) failed.tick();
-    failed.in.lux = NAN;
-    for (int i = 0; i < 2500; ++i) failed.tick();
-    CHECK(std::abs(failed.out.ambientLuma - led::defaultCeiling * led::ambientFloorFraction) < 1e-6);
-    std::cout << "LED ambient map, startup in the dark, downward latency without overshoot, slow upward rise, failed sensor\n";
+    CHECK(first <= .2 * led::defaultCeiling + 1 && peak <= led::defaultCeiling + 1e-9);   // <= 20 % of the cap in the first second
+    std::cout << "LED fixed ceiling: startup without a bright first frame\n";
 }
 
 void ambientEstimator() {
@@ -1357,7 +1265,7 @@ void continuousStandaloneAndMonotone() {
         cfg.duration = 600000;   // timed manual session, longer than the 6 min run
         Input in;
         double prevCap = -1, prevPhase = 0, last = 0;
-        int boundaries = 0, capChanges = 0;
+        int boundaries = 0;
         for (int i = 0; i < 18000; ++i) {   // 6 min, lux flips between dark and bright every 1.3 s (worst case for mid-cycle changes)
             in.start = in.consent = i == 0;
             in.lux = (i / 65) % 2 ? 0 : 500;
@@ -1365,7 +1273,7 @@ void continuousStandaloneAndMonotone() {
             CHECK(o.active && o.ambientLuma <= ceiling + 1e-9);
             const bool wrapped = o.phase < prevPhase;
             if (wrapped) ++boundaries;
-            if (prevCap >= 0 && o.ambientLuma != prevCap) { CHECK(wrapped); ++capChanges; }   // cap changes only at a boundary
+            if (prevCap >= 0) CHECK(o.ambientLuma == prevCap);   // fixed cap: ambient light never moves it
             const double level = std::max({o.rgb[0], o.rgb[1], o.rgb[2]});
             if (i > 0 && !wrapped) {
                 if (o.phase <= tau * .5) CHECK(level >= last);   // inhalation: never decreases
@@ -1373,7 +1281,7 @@ void continuousStandaloneAndMonotone() {
             }
             prevCap = o.ambientLuma; prevPhase = o.phase; last = level;
         }
-        CHECK(boundaries >= 70 && capChanges >= 20);
+        CHECK(boundaries >= 70);
     }
     // (2) Continuous standalone: 15 minutes, 60 s of absence, signal loss and recovery. Nothing terminates it, the phase
     // never restarts or jumps, white while unreliable, soft green when reliable (and again after recovery), and the
@@ -2020,7 +1928,7 @@ void breathingCorrectness() {
         falling.tick = [](uint64_t t, Input& in) -> uint64_t { in.lux = t > 250000 ? 0 : 500; return 20; };
         const auto down = run(cfg, falling);
         const auto md = analyze(down, 6, .5, 300000);   // after the faster, bounded fall has settled
-        CHECK(std::abs(md.cycleErrorMs) <= 10 && md.top <= led::scalarMaxLevel(led::defaultCeiling * led::ambientFloorFraction, true) + 1 && md.darkFramesUnexpected == 0);
+        CHECK(std::abs(md.cycleErrorMs) <= 10 && md.top <= led::scalarMaxLevel(led::defaultCeiling, true) + 1 && md.darkFramesUnexpected == 0);
     }
     // Colour changes happen at the natural cycle boundary (zero on both sides) without resetting respiratory timing.
     {
@@ -2093,25 +2001,22 @@ void opticalResolution() {
         int peak = 0;
         for (const auto& f : frames) peak = std::max(peak, f.level);
         const bool infinite = std::isinf(lux);
-        const double cap = led::defaultCeiling * (infinite ? led::ambientFloorFraction : led::ambientFloorFraction);
+        const double cap = led::defaultCeiling * 1;
         CHECK(peak <= led::scalarMaxLevel(cap, false) && peak >= 28);
     }
-    // Dark fraction is a bounded calibration parameter: 16 / 32 / 64 level candidates.
-    struct Candidate { double ceiling, dark; int white; };
-    for (const Candidate c : {Candidate{20, .8, 16}, Candidate{40, .8, 32}, Candidate{80, .8, 64}}) {
+    // Fixed ceiling (ambient light never influences RGB): the code range follows the ceiling; out-of-range ceilings are refused.
+    for (const double ceiling : {20.0, 76.0, 96.0}) {
         Config cfg;
         cfg.pace = 12;
-        cfg.ceiling = c.ceiling;
-        cfg.darkFraction = c.dark;
+        cfg.ceiling = ceiling;
         CHECK(cfg.valid());
         Options opt;
         opt.lux = 0;
         opt.seconds = 60;
         const auto m = curves::analyze(curves::run(cfg, opt), 12, .5, 20000);
-        CHECK(m.top == c.white && m.reversals == 0 && m.distinctCodes >= .9 * c.white);
+        CHECK(m.top == led::scalarMaxLevel(ceiling, false) && m.reversals == 0 && m.distinctCodes >= .9 * m.top);
     }
-    { Config bad; bad.darkFraction = .1; CHECK(!bad.valid()); bad.darkFraction = 1.2; CHECK(!bad.valid()); bad.darkFraction = NAN; CHECK(!bad.valid());
-      bad.darkFraction = .5; bad.ceiling = led::maxCeiling + 1; CHECK(!bad.valid()); }
+    { Config bad; bad.ceiling = led::maxCeiling + 1; CHECK(!bad.valid()); bad.ceiling = led::minCeiling - 1; CHECK(!bad.valid()); }
     // Colour change and ambient change in one session: still one rise and one fall per constant-ambient cycle, exact zero at
     // the boundary, timing unchanged. Scheduler delays: 20 ms controller ticks with periodic 90-130 ms stalls.
     {
@@ -2152,7 +2057,7 @@ void opticalResolution() {
             tracker.observe(true, lf, static_cast<uint64_t>(f.tMs * 1000));
         }
         const auto& c = tracker.last;
-        const int availableDark = led::scalarMaxLevel(led::defaultCeiling * led::ambientFloorFraction, false);   // 76 at the default 96 x 0.8
+        const int availableDark = led::scalarMaxLevel(led::defaultCeiling, false);   // 76 at the default 96 x 0.8
         CHECK(c.valid && c.peakCode == availableDark && c.distinctNonZero >= availableDark - 4 && c.availableCodes == availableDark);
         CHECK(c.extraReversals == 0 && std::abs(int(c.cycleMs) - 5000) <= 20);
         std::printf("cycle tracker: peak %u distinct %u avail %u zero %u ms peak-plateau %u ms cycle %u ms rev %u\n", c.peakCode, c.distinctNonZero, c.availableCodes, c.zeroPlateauMs, c.peakPlateauMs, c.cycleMs, c.extraReversals);

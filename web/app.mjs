@@ -330,7 +330,6 @@ if (document.body.dataset.mode === 'device') {
     for (const id of ['consent', 'record', 'raw', 'evaluation']) data[id] = +$(id).checked;
     data.longExhale = +$('long-exhale').checked;
     if ($('ceiling').value) data.ceiling = $('ceiling').value;
-    if ($('dark').value) data.dark = $('dark').value;
     if ($('minimum').value) data.minimum = $('minimum').value;
     data.dither = $('dither').checked ? '1' : '0';   // laboratory A/B only, default off
     api('start', data).then(() => {

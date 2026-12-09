@@ -73,7 +73,6 @@ bool Config::valid() const {
            min <= target && target <= max && step > 0 && step <= .5 &&
            rateTolerance > 0 && rateTolerance <= 1 && phaseTolerance > 0 && phaseTolerance <= pi / 4 &&
            std::isfinite(ceiling) && ceiling >= led::minCeiling && ceiling <= led::maxCeiling &&
-           std::isfinite(darkFraction) && darkFraction >= led::darkFractionLow && darkFraction <= led::darkFractionHigh &&
            std::isfinite(minimum) && (minimum == 0 || (minimum >= led::minFractionLow && minimum <= led::minFractionHigh)) &&
            (q == .5 || (q == .4 && exhaleOptIn)) && (continuous ? !adaptive && baseline == 0 && post == 0 : duration > 0 && duration <= 600000) &&
            (continuous || uint64_t(baseline) + post < duration) && dwell >= 30000 && recovery >= 10000 &&
@@ -143,7 +142,6 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
         active_ = true;
         start_ = now;
         phase_ = 0;
-        ambient_ = led::clampDarkFraction(config_.darkFraction);
         capValid_ = false;
         candidate_ = good_ = false;
         candidateSince_ = now;
@@ -313,21 +311,11 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
     out.signalCandidate = candidate_;
     out.signalDwellMs = static_cast<uint32_t>(std::min<uint64_t>(now - candidateSince_, 0xffffffffu));
     out.signalDwellResets = dwellResets_;
-    // Ambient fraction: slow, bounded rise and a faster bounded fall (no overshoot). Missing, failed
-    // or stale lux selects the conservative floor through the same limits, never a jump.
-    const double target = led::ambientFraction(in.lux, config_.darkFraction);
-    if (target > ambient_) ambient_ += std::min((target - ambient_) * -std::expm1(-dt / led::ambientTauUp), led::ambientSlewUp * dt);
-    else ambient_ -= std::min((ambient_ - target) * -std::expm1(-dt / led::ambientTauDown), led::ambientSlewDown * dt);
+    // Fixed brightness (owner directive 2026-12-09 23:27): the peak is the configured ceiling. Ambient light (BH1750)
+    // is diagnostic only and never influences the transmitted RGB. STOP, discomfort and faults end the session above.
     const double ceiling = led::clampCeiling(config_.ceiling);
-    // Ambient compensation never changes period or phase and never moves the cap inside a phase: ordinary increases AND
-    // decreases are latched at the next cycle boundary (exact dark / zero envelope), so the brightness has one rise and
-    // one fall per cycle (a mid-cycle decrease produced a visible dip, owner test 2026-12-09). Genuine safety
-    // interventions (STOP, discomfort, fault, clock fault) end the session above and are not delayed.
-    const double lumaWanted = std::min(ceiling * ambient_, ceiling);
-    if (!capValid_ || boundary) {
-        capApplied_ = lumaWanted;
-        capValid_ = true;
-    }
+    capApplied_ = ceiling;
+    capValid_ = true;
     const double lumaCode = capApplied_;
     // Startup ramp: bounded to the first inhalation so the first peak is the intended peak (see led::startupGain).
     const double gain = led::startupGain(double(elapsed - config_.baseline) / 1000, 60.0 / pace_ * timing_);

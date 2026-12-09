@@ -1,5 +1,7 @@
 # BreatheSense C1 hardware runbook
 
+> **Installing a precompiled firmware on a Mac?** Follow the [macOS quick start](hardware/MACOS_QUICK_START.md). **Building from source?** See the [local development guide](development/LOCAL_DEVELOPMENT.md).
+
 C1 targets Seeed kit SKU 114993387 with the XIAO ESP32-C6, MR60BHA2 radar, one onboard WS2812 GRB and BH1750. Verify the exact kit label and PCB revisions before applying this pin map. This is a technical research prototype. Physical adaptation is disabled in the firmware and cannot be enabled by the dashboard. Complete the stop checks before any voluntary test with a participant.
 
 | Peripheral | Pins and setup |
@@ -20,15 +22,15 @@ Pin and protocol references
 ## Back up the original flash
 
 1. Photograph PCB/radar labels, record factory version where available, and check that the device is the documented 4 MiB kit. Use a data-capable USB cable. Keep any real capture or backup off Git and CI.
-2. Install the official flashing utility locally with `python -m pip install esptool==5.3.0`. Close the serial monitor. If USB does not enter download mode automatically, hold BOOT while connecting USB or while pressing and releasing RESET, then release BOOT. Identify the port afresh after each mode change. Use `/dev/ttyACM0` below as an example only.
+2. Use the pinned esptool through uv as in the [macOS quick start](hardware/MACOS_QUICK_START.md) (no global `pip install`, which macOS rejects as externally managed). Define once: `esptool() { uvx --python 3.13 --with "cryptography==48.0.1" --no-build-package cryptography --from esptool==5.3.0 esptool "$@"; }`. The commands below then use `esptool`. Close the serial monitor. If USB does not enter download mode automatically, hold BOOT while connecting USB or while pressing and releasing RESET, then release BOOT. Identify the port afresh after each mode change. Use `/dev/ttyACM0` below as an example only.
 3. Read the flash ID, then take two complete copies. The backup may contain Wi-Fi credentials. Restrict permissions and store it privately. If the copies fail verification, resolve the backup before proceeding.
 
 ```sh
 PORT=/dev/ttyACM0
 umask 077
-python -m esptool --chip esp32c6 --port "$PORT" flash-id
-python -m esptool --chip esp32c6 --port "$PORT" --after no-reset read-flash 0x0 0x400000 seeed-original.bin
-python -m esptool --chip esp32c6 --port "$PORT" read-flash 0x0 0x400000 seeed-original-check.bin
+esptool --chip esp32c6 --port "$PORT" flash-id
+esptool --chip esp32c6 --port "$PORT" --after no-reset read-flash 0x0 0x400000 seeed-original.bin
+esptool --chip esp32c6 --port "$PORT" read-flash 0x0 0x400000 seeed-original-check.bin
 cmp seeed-original.bin seeed-original-check.bin
 sha256sum seeed-original.bin > seeed-original.sha256
 ```
@@ -38,8 +40,8 @@ sha256sum seeed-original.bin > seeed-original.sha256
 Use the `breathesense-xiao-esp32c6` CI bundle for the desired PR commit. The four files form one versioned set. An initial install replaces the factory flash layout and initializes the C1 LittleFS image. Reflashing the LittleFS image also replaces local session history. Export sessions first when upgrading.
 
 ```sh
-sha256sum -c SHA256SUMS
-python -m esptool --chip esp32c6 --port "$PORT" write-flash \
+shasum -a 256 -c SHA256SUMS   # on Linux: sha256sum -c SHA256SUMS
+esptool --chip esp32c6 --port "$PORT" write-flash \
   0x0000 bootloader.bin 0x8000 partitions.bin \
   0x10000 firmware.bin 0x2a0000 littlefs.bin
 ```
@@ -56,9 +58,9 @@ Prefer the verified same-device full image from the H0 backup. Check its SHA-256
 
 ```sh
 sha256sum -c seeed-original.sha256
-python -m esptool --chip esp32c6 --port "$PORT" --after no-reset erase-flash
-python -m esptool --chip esp32c6 --port "$PORT" --after no-reset write-flash 0x0 seeed-original.bin
-python -m esptool --chip esp32c6 --port "$PORT" verify-flash 0x0 seeed-original.bin
+esptool --chip esp32c6 --port "$PORT" --after no-reset erase-flash
+esptool --chip esp32c6 --port "$PORT" --after no-reset write-flash 0x0 seeed-original.bin
+esptool --chip esp32c6 --port "$PORT" verify-flash 0x0 seeed-original.bin
 ```
 
 Reset the device and confirm the original USB log, AP or configured factory behavior, UART readings and RGB/lux functions. If the backup is unusable, use Seeed’s web installer for the exact kit in desktop Chrome or Edge with USB access. The currently inspected installer identifies its ESP32-C6 factory image as v3.5. It cannot restore the owner’s original settings. The procedures here write only the XIAO flash. Leave the radar module firmware in its original state.
@@ -78,7 +80,7 @@ There is **one guidance palette** (Amendment 5): soft white `#FFFFFF` while the 
 
 A manual session is authorized through the dashboard as usual and nothing starts on its own, except for the one-shot standalone start below. Expect: white `(n,n,n)` while acquiring or uncertain, soft green (the ladder of `#60D99A`, e.g. (25,34,28) at the top of the 32-level default in a dark room) when the dashboard shows an acquired signal, the colour changing only at a cycle boundary (no crossfade, **no black frame**), intensity following the guide envelope and **exact RGB (0,0,0) at the end of every exhalation**. There is no always-lit minimum and no default dithering. Laboratory-only options (brightness floor 2–50 %, temporal dithering A/B) remain off unless explicitly set.
 
-**Brightness calibration (WP-01, comfort NOT validated).** The default is the P32 profile: comfort ceiling 40 (gray-equivalent code, range 4–96) and dark-room fraction 0.8, giving 32 white / 34 soft-green distinct non-zero codes at 0 lux (previous firmware: 3 / 3). The dashboard start form has a collapsible *LED brightness calibration* section with *comfort ceiling* and *dark-room fraction*; both are bounded by the device. Candidates: P16 (ceiling 20), P32 (40), P64 (80), all with dark fraction 0.8; see `docs/assets/led-profiles.svg` and ADR-006 Amendment 5. Procedure with the smoked diffuser: for each profile start a session in a dark room and at room light, film at ≥ 60 fps, and record whether the cue is smooth, whether the peak is comfortable, and whether steps or flicker are visible. Do not raise the ceiling beyond what is comfortable; a physical comfort result is the owner's to record.
+**Brightness calibration (comfort NOT validated).** Brightness is a fixed ceiling (gray-equivalent code, default 96, range 4–255; ADR-006 Amendments 6–7), unaffected by ambient light. Earlier P16/P32/P64 profiles (ceiling 20/40/80 with a dark-room fraction) are historical comparisons in `docs/assets/led-profiles.svg`. The dashboard start form has a collapsible *LED brightness calibration* section with the fixed *brightness ceiling* (4–255, default 96); ambient light does not change it (Amendment 7). Procedure with the smoked diffuser: for each ceiling (for example 40, 77 and 96) start a session in a dark room and at room light, film at ≥ 60 fps, and record whether the cue is smooth, whether the peak is comfortable, and whether steps or flicker are visible. Do not raise the ceiling beyond what is comfortable; a physical comfort result is the owner's to record.
 
 **Timing measurement.** In the dashboard open *Technical details → LED diagnostics*: it lists the renderer and control intervals (frequency, p50/p95/p99/max, missed deadlines) separately for the first 15 s after power-on, steady state, the first 3 s after Wi-Fi activation and dashboard activity, with the worst gap and the activity flags present when it occurred. Compare the *startup* and *steady* rows to decide whether the earlier 166 ms control gap and ~170 ms renderer jitter belong to startup or to steady operation. These are firmware software timings; none has been measured on hardware by the author (**NOT RUN**).
 
@@ -88,8 +90,8 @@ A manual session is authorized through the dashboard as usual and nothing starts
 
 - **What you should see:** LED dark at power-on, the first rise within about three seconds of a healthy cold start (software figure: ≈ 1 s after the first control tick; **hardware timing NOT RUN, record it with a phone video**), then smooth breathing that returns to zero at the end of every exhalation. White while the signal is unacquired or degraded, green once acquisition is reliable (acquisition quality only; adaptive guidance is locked). After five minutes, STOP, discomfort, confirmed absence or a fault the light turns off and stays off until USB is reconnected.
 - **Reset classes:** only a power-on reset starts a session. Software reset, watchdog, brownout, panic, external (reset button), deep sleep and unknown resets never do. `standalone` over USB prints the reset class, boot reason and start outcome; the dashboard shows the same in plain words.
-- **Policy control (optional, USB 115200):** `standalone` (status), `standalone off` (persistent disable, also cancels a pending start), `standalone on 12` (persistent enable at a pace 6–30), `standalone default` (back to the built-in profile). Dashboard: *Standalone USB start* section.
-- **Corrupt policy:** a readable but invalid record fails closed (dark, reported as `persisted policy corrupt`); `standalone default` or `standalone on 12` repairs it. An unreadable store does not block a start.
+- **Policy control (optional, USB 115200):** `standalone` (status), `standalone off` (persistent disable, also cancels a pending start), `standalone on 6` (persistent enable at a pace 6–30), `standalone default` (back to the built-in profile). Dashboard: *Standalone USB start* section.
+- **Corrupt policy:** a readable but invalid record fails closed (dark, reported as `persisted policy corrupt`); `standalone default` or `standalone on 6` repairs it. An unreadable store does not block a start.
 - **Absence:** if the radar reports "no human" for 2 s (and no "present" report follows) the session ends. If you plug the device in and sit down afterwards the first seconds may end the session; sit in view first, or reconnect. This rule is NOT weakened; the owner decision on a startup grace is open (ADR-007).
 - **Power restoration:** a cold power restoration is indistinguishable from a deliberate reconnection. Do not leave the device on a switched or unattended supply. Unplugging USB is the physical stop.
 
@@ -113,7 +115,7 @@ Renderer benchmark (idle device, USB serial 115200): `ledbench`; `led50`, `led10
 
 ### Reading the diagnostics after an unexpected stop
 
-The dashboard section *Session and LED diagnostics* stays populated after the LED stops (until the next start). **The default authorized duration is 300 s (5 min)**: a stop near that time with *Deadline reached* is expected, and the remaining time is shown while the session runs. For any other stop read *Last termination*: *Confirmed absence* shows the presence state and report age; *Fatal fault* names the cause (flag or renderer heartbeat older than 250 ms); *Clock fault* shows the control-loop gap (limit 500 ms). Darkness at the end of exhalation and quantization plateaus are listed as *expected dark frames*; only stale snapshots, invalid input and a zero cap are *unexpected dark intervals*. Reset class and boot outcome of the current boot are shown in the standalone line. Paste the *Last termination* text, the unexpected-dark counters and `power` (USB) into the issue.
+The dashboard section *Session and LED diagnostics* stays populated after the LED stops (until the next start). **Timed manual sessions default to 300 s (5 min)** (a stop near that time with *Deadline reached* is expected; the remaining time is shown while they run). **Standalone USB sessions are continuous** (dashboard: *Continuous*) and end only on STOP, discomfort or a critical fault. For any other stop read *Last termination*: *Confirmed absence* shows the presence state and report age; *Fatal fault* names the cause (flag or renderer heartbeat older than 250 ms); *Clock fault* shows the control-loop gap (limit 500 ms). Darkness at the end of exhalation and quantization plateaus are listed as *expected dark frames*; only stale snapshots, invalid input and a zero cap are *unexpected dark intervals*. Reset class and boot outcome of the current boot are shown in the standalone line. Paste the *Last termination* text, the unexpected-dark counters and `power` (USB) into the issue.
 
 ### Thermal and power measurement runbook (physical; NOT RUN — no thermal or electrical result is claimed)
 

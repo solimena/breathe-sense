@@ -19,8 +19,7 @@
 <label><input id="evaluation" type="checkbox"> V0 baseline, guidance and post</label></div>
 <details id="calibration" class="tech"><summary>LED brightness calibration <small>(bounded, optional)</small></summary><div class="body">
 <p><small>Experimental, comfort not validated. Defaults come from the firmware. Out-of-range values are rejected or clamped by the device; zero at the end of expiration is never changed.</small></p>
-<div class="fields"><label>Comfort ceiling (gray code 4–255, experimental above 40) <input id="ceiling" type="number" min="4" max="255" step="1" inputmode="numeric" placeholder="96"></label>
-<label>Dark-room fraction (0.3–1.0) <input id="dark" type="number" min="0.3" max="1" step="0.05" inputmode="decimal" placeholder="0.8"></label>
+<div class="fields"><label>Fixed brightness ceiling (gray code 4–255, experimental above 40) <input id="ceiling" type="number" min="4" max="255" step="1" inputmode="numeric" placeholder="96"></label>
 <label>Lab only: brightness floor (% of peak, 2–50) <input id="minimum" type="number" min="2" max="50" step="1" placeholder="off"></label></div>
 <label><input id="dither" type="checkbox"> Laboratory only: temporal dithering A/B (default off)</label>
 <div class="row"><span id="swatch-white" class="swatch" role="img" aria-label="Uncertain or acquiring colour"></span><span id="swatch-green" class="swatch" role="img" aria-label="Acquired colour"></span><small id="guidance-text"></small></div></div></details>

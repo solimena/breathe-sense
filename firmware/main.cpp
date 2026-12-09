@@ -520,7 +520,6 @@ void controlTask(void*) {
         diag.intensity = current.guide.brightness;
         diag.cap = current.guide.brightnessCap;
         diag.ceiling = current.guide.ceilingLuma;
-        diag.darkFraction = settings.config.darkFraction;
         diag.ambientLuma = current.guide.ambientLuma;
         diag.gain = current.guide.startupGain;
         diag.mix = current.guide.colorMix;

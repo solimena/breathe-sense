@@ -2,6 +2,8 @@
 
 Our aim is to investigate accessible, low-cost, voluntary contactless breathing guidance, and share reproducible engineering work with researchers and contributors. BreatheSense is source available under the adopted [PolyForm Noncommercial License 1.0.0](LICENSE.md), subject to the scope and adoption conditions in [LICENSING.md]. Third-party terms remain independent. Check rights before submitting code or assets.
 
+> **Start here:** the [local development guide](docs/development/LOCAL_DEVELOPMENT.md) reproduces our build, test and hardware installation workflow from a clean machine.
+
 ## Where help is useful
 - Embedded and radar engineers: inspect hardware revisions, improve signal quality, document timing and reproducibility.
 - Physiologists / researchers: critique evidence, measurement and safety gates; propose controlled protocols.

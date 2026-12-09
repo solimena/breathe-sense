@@ -226,7 +226,7 @@ test('chart groups: main charts are rate and heart rate, secondary are waveforms
 test('LED diagnostics show levels, cycle summary and timing contexts; missing data stays missing', () => {
   const stats = { n: 500, hz: 100.2, p50_ms: 10, p95_ms: 10, p99_ms: 11, max_us: 12500, missed: 1 };
   const diag = { ambient: { lux_effective: 0 }, session: { uptime_ms: 5000 }, led: { guidance: { white: '#FFFFFF', green: '#60D99A' }, level_top: 32, levels_white: 32, levels_green: 34,
-    ceiling_luma_code: 40, dark_fraction: .8, ambient_luma_code: 32, min_fraction: 0, command_rgb: [1, 2, 3], written_rgb: [1, 2, 3], dark: { frames: [], intervals: 0, longest_ms: 0 } },
+    ceiling_luma_code: 40, ambient_luma_code: 32, min_fraction: 0, command_rgb: [1, 2, 3], written_rgb: [1, 2, 3], dark: { frames: [], intervals: 0, longest_ms: 0 } },
     cycle: { valid: true, available_codes: 32, distinct_nonzero: 31, peak_code: 32, zero_plateau_ms: 190, peak_plateau_ms: 460, cycle_ms: 5000, extra_reversals: 0, requested_peak: 32.1, transmitted_peak_rgb: [32, 32, 32] },
     timing: { flags: 'f', render: { startup: stats, steady: stats, wifi_activation: { n: 0 }, dashboard: stats }, control: { startup: { ...stats, max_us: 166000, max_at_ms: 3000, max_flags: 1 }, steady: stats, wifi_activation: { n: 0 } } } };
   const lines = Object.fromEntries(ledLines(diag));

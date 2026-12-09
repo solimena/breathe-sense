@@ -19,7 +19,7 @@ const diag = () => {
     schema_version: 1, now_ms: 120000 + t,
     session: { active: !ended, elapsed_ms: 92000 + t, uptime_ms: 400000, duration_ms: 300000, stage: 1, last_loop_gap_ms: 20, max_loop_gap_ms: 166, baseline_ms: 0, post_ms: 0,
       ...(ended ? { termination_reason: 8, terminated_at_ms: 100, termination: { reason: 8, elapsed_ms: 92000, presence: 1, presence_age_ms: 300, fault_cause: 0, renderer_age_ms: 10, loop_gap_ms: 20, raw_good: true, dark_intervals_before: 0 } } : {}) },
-    led: { guidance: { white: '#FFFFFF', green: '#60D99A' }, command_rgb: [20, 27, 22], written_rgb: [20, 27, 22], intensity: .4, ceiling_luma_code: 40, dark_fraction: .8,
+    led: { guidance: { white: '#FFFFFF', green: '#60D99A' }, command_rgb: [20, 27, 22], written_rgb: [20, 27, 22], intensity: .4, ceiling_luma_code: 96,
       ambient_luma_code: 32, levels_white: 32, levels_green: 34, level_top: 32, requested_level: 25.4, min_fraction: 0, dither: false, startup_gain: 1, color_mix: acquiring ? 0 : 1,
       render_hz: 100, render_writes: 5000, render_overruns: 0, render_max_jitter_us: 2100, render_max_write_us: 800, render_failures: 0, render_blocked_before_send: 0, render_late_dark: 0,
       dark: { frames: [0, 0, 0, 0, 3100, 0, 0, 0, 0], intervals: 0, longest_ms: 0, last_cause: 0 } },
@@ -124,7 +124,6 @@ try {
   let page = await open(390);
   await page.locator('#calibration summary').click();
   await page.locator('#ceiling').fill('64');
-  await page.locator('#dark').fill('0.8');
   await page.locator('#pace').fill('12');
   await page.locator('#consent').check();
   await page.locator('#start-form button[type=submit]').click();
@@ -134,7 +133,7 @@ try {
   assert.ok(start, 'start was posted');
   const body = new URLSearchParams(start[1]);
   assert.equal(body.get('ceiling'), '64');
-  assert.equal(body.get('dark'), '0.8');
+  assert.equal(body.has('dark'), false);   // no dark-room fraction exists
   assert.equal(body.get('dither'), '0');
   assert.equal(body.has('palette'), false);
   assert.equal(body.has('minimum'), false);   // laboratory floor stays off unless typed

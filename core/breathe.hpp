@@ -76,7 +76,6 @@ struct Config {
     // Bench optical profile. Production keeps the binding blue/green policy. The ceiling is a
     // gray-equivalent luminance code bounded independently of ambient compensation.
     double ceiling = led::defaultCeiling;
-    double darkFraction = led::ambientFloorFraction;   // share of the ceiling available at 0 lux / missing or stale lux (calibration)
     // LABORATORY options (bench palette), both off by default after the owner rejected always-lit guidance
     // (ADR-006 Amendment 4): `minimum` is an optional floor as a fraction of the permitted peak (0 = natural zero
     // endpoint, otherwise labMinFraction-style 0.02..0.5), `dither` the renderer's temporal accumulation A/B.
@@ -154,7 +153,6 @@ private:
     bool ticked_ = false, absenceSeen_ = false, validSeen_ = false, invalidSeen_ = false;
     bool dwelling_ = false, active_ = false, comfort_ = false, recovering_ = false;
     double phase_ = 0, pace_ = 0, goal_ = 0, accepted_ = 0, previousAccepted_ = 0;
-    double ambient_ = led::ambientFloorFraction;
     double capApplied_ = 0;   // ambient-limited cap in effect: raised only at cycle boundaries, lowered at once
     bool capValid_ = false;
     uint64_t candidateSince_ = 0;
