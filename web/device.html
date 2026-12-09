@@ -5,38 +5,47 @@
 <main>
 <section class="panel" id="onboarding"><h2>Unlock local access</h2><p>Connect to the kit’s private Wi-Fi network. Enter the access code issued over USB. The local connection uses HTTP inside the kit’s WPA-protected network.</p>
 <form id="login" class="row"><label>Access code <input id="code" type="password" autocomplete="off" required></label><button class="primary">Unlock</button></form><p id="login-status" role="status"></p></section>
-<section class="grid" id="care" hidden>
-<div class="panel"><h2>Live session</h2><div id="state" class="status"></div><small id="reason"></small><div class="stats" id="stats"></div><p id="acq" role="status"><strong>Acquisition</strong></p><small id="acq-why"></small><p id="session-info"></p>
-<p id="palette-active" role="status"></p>
-<details id="standalone"><summary>Standalone USB start (recurring, owner-approved bench profile)</summary>
+<section id="care" hidden>
+<div class="panel overview" id="overview"><div class="between row"><div><h2>Live overview</h2><div id="state" class="status"></div><small id="reason"></small></div>
+<button class="stop" id="stop2" type="button" aria-label="Stop guidance now">Stop</button></div>
+<div class="stats cards" id="stats"></div>
+<p id="acq" role="status"><strong>Acquisition</strong></p><small id="acq-why"></small><p id="session-info"></p></div>
+<div class="panel" id="main-charts"><h2>Respiration and heart rate</h2><div class="charts" id="plots-main"></div></div>
+<div class="grid2"><div class="panel" id="start-panel"><h2>Start fixed guidance</h2><form id="start-form">
+<label>Comfortable pace (breaths/min) <input id="pace" type="number" min="6" max="30" step=".5" required></label>
+<div class="checks"><label><input id="consent" type="checkbox" required> I authorize this voluntary session</label>
+<label><input id="record" type="checkbox"> Save session data on this device</label><label><input id="raw" type="checkbox"> Include a separate raw radar capture</label>
+<label><input id="long-exhale" type="checkbox"> Opt in to inhale:exhale 2:3</label>
+<label><input id="evaluation" type="checkbox"> V0 baseline, guidance and post</label></div>
+<details id="calibration" class="tech"><summary>LED brightness calibration <small>(bounded, optional)</small></summary><div class="body">
+<p><small>Experimental, comfort not validated. Defaults come from the firmware. Out-of-range values are rejected or clamped by the device; zero at the end of expiration is never changed.</small></p>
+<div class="fields"><label>Comfort ceiling (gray code 4–96) <input id="ceiling" type="number" min="4" max="96" step="1" inputmode="numeric" placeholder="40"></label>
+<label>Dark-room fraction (0.3–1.0) <input id="dark" type="number" min="0.3" max="1" step="0.05" inputmode="decimal" placeholder="0.8"></label>
+<label>Lab only: brightness floor (% of peak, 2–50) <input id="minimum" type="number" min="2" max="50" step="1" placeholder="off"></label></div>
+<label><input id="dither" type="checkbox"> Laboratory only: temporal dithering A/B (default off)</label>
+<div class="row"><span id="swatch-white" class="swatch" role="img" aria-label="Uncertain or acquiring colour"></span><span id="swatch-green" class="swatch" role="img" aria-label="Acquired colour"></span><small id="guidance-text"></small></div></div></details>
+<div class="row"><button class="primary" type="submit">Start</button><button id="discomfort" type="button">Discomfort · stop</button></div></form>
+<p>Adaptive guidance is locked pending hardware gates. Fixed guidance uses the onboard LED.</p></div>
+<div class="panel" id="secondary-charts"><h2>Waveform and phase</h2><div class="charts" id="plots-secondary"></div></div></div>
+<div class="panel" id="technical"><h2>Technical details</h2>
+<details id="tech-led" class="tech"><summary>LED diagnostics</summary><div class="body"><p id="led-text-wrap"><small id="led-text"></small></p>
+<div class="row"><span id="led-literal" class="swatch" title="Literal command colour" role="img" aria-label="Literal LED command colour"></span><span id="led-hue" class="swatch" title="Hue, normalised" role="img" aria-label="Normalised hue"></span></div>
+<h3>Transmitted vs requested code</h3><canvas id="led-curve" class="chart"></canvas><p class="legend">Green stairs: transmitted brightest-channel code · dashed blue: requested code</p>
+<div class="stats wide" id="led-detail"></div></div></details>
+<details id="tech-acq" class="tech"><summary>Acquisition evidence</summary><div class="body"><div class="stats wide" id="acq-detail"></div></div></details>
+<details id="tech-power" class="tech"><summary>Power, load and temperature</summary><div class="body"><div class="stats wide" id="power-detail"></div></div></details>
+<details id="standalone" class="tech"><summary>Standalone USB start <small>(recurring, owner-approved bench profile)</small></summary><div class="body">
 <p><small>This firmware starts the bounded fixed-guidance bench profile (12 breaths/min, 1:1, conservative ceiling, 5-minute limit, no recording, no Wi-Fi) by itself after every deliberate USB power-on. Nothing here is needed for ordinary use. STOP, discomfort, confirmed absence, a fault or the time limit end a session and nothing restarts it while power stays connected; only a new power-on can. Power restoration cannot be told apart from a deliberate reconnection, so an unexpected restoration may start one bounded session. Unplugging USB is the independent physical stop.</small></p>
 <p id="sa-status" role="status"></p>
 <div class="row"><label>Pace /min <input id="sa-pace" type="number" min="6" max="30" step="0.5" inputmode="decimal"></label>
 <label><input id="sa-consent" type="checkbox"> I accept this bounded profile</label>
 <label><input id="sa-risk" type="checkbox"> I understand the restoration risk</label></div>
-<div class="row"><button id="sa-enable">Save pace and enable</button><button id="sa-disable">Disable standalone start</button><button id="sa-default">Restore built-in profile</button></div></details>
-<h3>Acquisition evidence</h3><div class="stats" id="acq-detail"></div>
-<h3>LED command preview</h3><div class="row"><span id="led-literal" class="swatch" title="Literal command colour" role="img" aria-label="Literal LED command colour"></span><span id="led-hue" class="swatch" title="Hue, normalised" role="img" aria-label="Normalised hue"></span></div><small id="led-text"></small>
-<h3>Session and LED diagnostics</h3><div class="stats" id="session-detail"></div><div class="stats" id="led-detail"></div>
-<h3>Software load, startup and chip temperature</h3><div class="stats" id="power-detail"></div>
-<p><small>Radar firmware: <span id="firmware">—</span></small></p>
-<details><summary>Compact diagnostics</summary><div class="stats" id="diag-list"></div></details>
-<p>Adaptive guidance is locked pending hardware gates. Fixed guidance uses the onboard LED.</p></div>
-<div class="panel"><h2>Start fixed guidance</h2><form id="start-form">
-<label>Comfortable pace (breaths/min) <input id="pace" type="number" min="6" max="30" step=".5" required></label>
-<div class="checks"><label><input id="consent" type="checkbox" required> I authorize this voluntary session</label>
-<label><input id="record" type="checkbox"> Save session data on this device</label><label><input id="raw" type="checkbox"> Include a separate raw radar capture</label>
-<label><input id="long-exhale" type="checkbox"> Opt in to inhale:exhale 2:3</label>
-<label>Guidance colour <select id="palette"><option value="bench" selected>White → green (default)</option><option value="production">Legacy blue/green</option></select></label>
-<small id="palette-next"></small>
-<label>Comfort ceiling (gray code 4–16, default 10) <input id="ceiling" type="number" min="4" max="16" step="1" placeholder="10"></label>
-<label>Laboratory only: brightness floor (% of permitted peak, 2–50; empty = natural zero endpoint) <input id="minimum" type="number" min="2" max="50" step="1" placeholder="off"></label>
-<label><input id="dither" type="checkbox"> Laboratory only: temporal dithering A/B (default off)</label>
-<label><input id="evaluation" type="checkbox"> V0 baseline, guidance and post</label></div>
-<div class="row"><button class="primary" type="submit">Start</button><button id="discomfort" type="button">Discomfort · stop</button></div></form></div>
-</section>
-<section class="panel" id="lab" hidden><h2>Lab</h2><p id="message" role="status"></p><div id="plots"></div>
-<h3>Bluetooth Heart Rate Service</h3><p id="ble-status"></p>
+<div class="row"><button id="sa-enable">Save pace and enable</button><button id="sa-disable">Disable standalone start</button><button id="sa-default">Restore built-in profile</button></div></div></details>
+<details id="tech-session" class="tech"><summary>Session</summary><div class="body"><div class="stats wide" id="session-detail"></div></div></details>
+<details id="tech-other" class="tech"><summary>Other diagnostics</summary><div class="body"><p><small>Radar firmware: <span id="firmware">—</span></small></p><div class="stats wide" id="diag-list"></div></div></details>
+</div></section>
+<section class="panel" id="lab" hidden><h2>Bluetooth Heart Rate Service</h2><p id="message" role="status"></p>
+<p id="ble-status"></p>
 <div class="row"><button id="scan">Scan for 15 seconds</button><label>Sensor <select id="candidates"></select></label>
 <label><input id="subject" type="checkbox"> This sensor belongs to the session participant</label>
 <button id="connect">Connect selected</button><button id="forget">Forget</button></div></section>

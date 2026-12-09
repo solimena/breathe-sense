@@ -73,6 +73,7 @@ bool Config::valid() const {
            min <= target && target <= max && step > 0 && step <= .5 &&
            rateTolerance > 0 && rateTolerance <= 1 && phaseTolerance > 0 && phaseTolerance <= pi / 4 &&
            std::isfinite(ceiling) && ceiling >= led::minCeiling && ceiling <= led::maxCeiling &&
+           std::isfinite(darkFraction) && darkFraction >= led::darkFractionLow && darkFraction <= led::darkFractionHigh &&
            std::isfinite(minimum) && (minimum == 0 || (minimum >= led::minFractionLow && minimum <= led::minFractionHigh)) &&
            (q == .5 || (q == .4 && exhaleOptIn)) && duration > 0 && duration <= 600000 &&
            uint64_t(baseline) + post < duration && dwell >= 30000 && recovery >= 10000 &&
@@ -119,9 +120,7 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
         if (active_ || in.start) out.reason = stop;
         active_ = false;
         mode_ = Mode::Idle;
-        quantizer_.reset();
         candidate_ = good_ = false;
-        mix_ = 0;
         paletteGreen_ = false;
         programActive_ = false;
         programStage_ = 0;
@@ -143,13 +142,12 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
         timing_ = requestedTiming_ = lastTimingRequest_ = cfg.q;
         active_ = true;
         start_ = now;
-        phase_ = color_ = mix_ = 0;
-        ambient_ = led::ambientFloorFraction;
+        phase_ = 0;
+        ambient_ = led::clampDarkFraction(config_.darkFraction);
         capValid_ = false;
         candidate_ = good_ = false;
         candidateSince_ = now;
         dwellResets_ = 0;
-        quantizer_.reset();
         pace_ = goal_ = accepted_ = previousAccepted_ = cfg.pace;
         validSeen_ = invalidSeen_ = dwelling_ = comfort_ = recovering_ = false;
         mode_ = cfg.baseline ? Mode::Observe : (cfg.adaptive ? Mode::Acquire : Mode::Manual);
@@ -303,9 +301,7 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
         out.requestedTiming = lastTimingRequest_;
         out.acceptedTiming = requestedTiming_;
     }
-    // Production: invalid phase immediately selects blue; fade to green only after validated lock.
-    color_ = locked ? std::min(1.0, color_ + dt / 2) : 0;
-    // Bench: colour follows debounced acquisition quality, with a slow slew in both directions.
+    // Colour follows debounced acquisition quality (white <-> guidanceGreen), switching only at the cycle boundary.
     // Continuing guidance during signal loss never changes the envelope, only the colour.
     if (in.signalGood != candidate_) {
         if (candidate_ && !good_) ++dwellResets_;
@@ -317,10 +313,9 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
     out.signalCandidate = candidate_;
     out.signalDwellMs = static_cast<uint32_t>(std::min<uint64_t>(now - candidateSince_, 0xffffffffu));
     out.signalDwellResets = dwellResets_;
-    const bool bench = config_.palette == led::PaletteId::BenchGreenWhite;
     // Ambient fraction: slow, bounded rise and a faster bounded fall (no overshoot). Missing, failed
     // or stale lux selects the conservative floor through the same limits, never a jump.
-    const double target = led::ambientFraction(in.lux);
+    const double target = led::ambientFraction(in.lux, config_.darkFraction);
     if (target > ambient_) ambient_ += std::min((target - ambient_) * -std::expm1(-dt / led::ambientTauUp), led::ambientSlewUp * dt);
     else ambient_ -= std::min((ambient_ - target) * -std::expm1(-dt / led::ambientTauDown), led::ambientSlewDown * dt);
     const double ceiling = led::clampCeiling(config_.ceiling);
@@ -337,40 +332,31 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
     out.ceilingLuma = ceiling;
     out.ambientLuma = lumaCode;
     out.startupGain = gain;
-    out.palette = config_.palette;
     out.signalGood = good_;
     out.programStage = programStage_;
     out.programCycles = programCycles_;
     const double env = envelope(phase_, timing_);
-    if (bench) {
-        // Experimental path: pure green (0,n,0) or neutral white (n,n,n) only. The requested palette
-        // follows the debounced acquisition state; the actual palette changes only at a natural cycle
-        // boundary (exact dark) so no cycle is reset or held and no hue crossfade exists. White after
-        // a quality loss therefore resumes no later than the next end-expiration (<= one period, up to
-        // 10 s at 6/min) after the existing 4 s loss debounce. STOP and every termination are handled
-        // above and never wait for a boundary.
+    // White while acquisition is unreliable or unknown, guidanceGreen once reliable. The requested colour follows the
+    // debounced acquisition state; the actual colour changes only at a natural cycle boundary (exact dark), so no cycle
+    // is reset or held and no crossfade exists. After a quality loss white resumes no later than the next end-expiration
+    // (<= one period, up to 10 s at 6/min) after the 4 s loss debounce. STOP and every termination are handled above and
+    // never wait for a boundary.
+    {
         if (boundary) paletteGreen_ = good_;
         out.paletteRequestedGreen = good_;
         out.paletteActualGreen = paletteGreen_;
         out.palettePending = good_ != paletteGreen_;
-        const int top = led::scalarMaxLevel(lumaCode, paletteGreen_);
-        const int level = led::scalarLevel(env, gain, lumaCode, paletteGreen_, led::experimentalGamma, config_.minimum);
-        out.levelTarget = led::scalarTarget(env, gain, lumaCode, paletteGreen_, led::experimentalGamma, config_.minimum);
+        const led::Ladder& ladder = paletteGreen_ ? *green_ : *white_;
+        const int top = led::scalarMaxLevel(ladder, lumaCode);
+        const int level = led::scalarLevel(ladder, env, gain, lumaCode, led::experimentalGamma, config_.minimum);
+        out.levelTarget = led::scalarTarget(ladder, env, gain, lumaCode, led::experimentalGamma, config_.minimum);
         out.levelsAvailable = static_cast<uint32_t>(top);
         out.legible = top >= led::minLegibleLevels;
         out.level = static_cast<uint32_t>(level);
         out.colorMix = paletteGreen_ ? 1 : 0;
-        out.brightnessCap = lumaCode / led::scalarWeight(paletteGreen_) / 255;
+        out.brightnessCap = ladder.codeLuma > 0 ? lumaCode / ladder.codeLuma / 255 : 0;
         out.brightness = level / 255.0;
-        out.rgb = led::scalarRgb(paletteGreen_, level);
-    } else {
-        const auto colour = led::palette(config_.palette, color_);
-        const double cap = led::scaleFor(colour, lumaCode);
-        out.brightnessCap = cap;
-        out.brightness = cap * gain * led::perceptual(env);
-        out.colorMix = color_;
-        out.rgb = quantizer_.step({colour[0] * out.brightness, colour[1] * out.brightness,
-                                   colour[2] * out.brightness}, phase_ / tau < timing_ ? 1 : -1, lumaCode);
+        out.rgb = led::scalarRgb(ladder, level);
     }
     out.mode = mode_;
     out.closedLoop = locked;

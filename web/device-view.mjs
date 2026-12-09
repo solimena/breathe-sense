@@ -145,9 +145,11 @@ export const chartSpecs = [
     { column: 4, label: 'Guide phase', wrap: true, dash: [2, 3], color: '#b4472f' }] }
 ];
 
-export function renderCharts(target, rows, extra = {}) {
+export const mainChartIds = ['chart-rr', 'chart-hr'];
+export const secondaryChartIds = ['chart-raw', 'chart-filtered', 'chart-phase'];
+export function renderCharts(target, rows, extra = {}, ids = chartSpecs.map(spec => spec.id)) {
   if (!target) return;
-  const groups = chartSpecs.map(spec => {
+  const groups = chartSpecs.filter(spec => ids.includes(spec.id)).map(spec => {
     const group = target.querySelector('#' + spec.id) ?? Object.assign(document.createElement('div'), { id: spec.id });
     if (!group.firstChild) {
       group.append(Object.assign(document.createElement('h3'), { textContent: spec.title }),
@@ -165,7 +167,7 @@ export function ledText(led) {
   if (!led) return '—';
   const [r, g, b] = led.command_rgb ?? [];
   return `command RGB ${r},${g},${b} · written ${led.written_rgb?.join(',') ?? '—'} · intensity ${show(led.intensity * 100, 2)} % of palette · ` +
-    `palette ${led.palette === 'bench_green_white' ? 'bench green/white' : 'production blue/green'} · ` +
+    `guidance ${led.guidance?.white ?? '—'} → ${led.guidance?.green ?? '—'} · ` +
     `ceiling ${show(led.ceiling_luma_code, 0)} (gray-equivalent code) · ambient-limited ${show(led.ambient_luma_code, 1)} · ` +
     `startup gain ${show(led.startup_gain, 2)} · colour mix ${show(led.color_mix, 2)}`;
 }
@@ -240,17 +242,12 @@ export function acquisitionLines(diag) {
   ];
 }
 
-export const paletteNames = { bench_green_white: 'soft white / soft green (experimental default)', production: 'legacy production blue/green' };
-export function activePaletteText(diag) {
-  const led = diag?.led;
-  if (!led) return 'Active session palette: —';
-  return diag.session?.active
-    ? `Active session palette: ${paletteNames[led.palette] ?? led.palette}`
-    : 'Active session palette: none (no session running)';
+// The two guidance colours come from the firmware constants (core/led.hpp) and are only displayed here.
+export function guidanceText(diag) {
+  const g = diag?.led?.guidance;
+  return g ? `Guidance colours: ${g.white} (uncertain or acquiring) → ${g.green} (acquired). One palette for every mode.` : 'Guidance colours: —';
 }
-export function nextPaletteText(value) {
-  return `Next session will use: ${value === 'production' ? paletteNames.production : paletteNames.bench_green_white}`;
-}
+export const hexOk = value => typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value);
 
 // ---- persistent session and LED diagnostics (issue #20 hardware remediation) -------------------------
 // Index = led::DarkCause. Expected darkness is part of normal breathing or by design; unexpected darkness is a fault-class event.
@@ -306,6 +303,71 @@ export function sessionLines(diag, rowNow) {
   ];
 }
 
+const ms = us => finite(us) ? (us / 1000).toFixed(us < 10000 ? 2 : 1) + ' ms' : '—';
+export function intervalText(stats) {
+  if (!stats || !stats.n) return 'no samples yet';
+  return `${show(stats.hz, 1)} Hz · p50 ${stats.p50_ms} / p95 ${stats.p95_ms} / p99 ${stats.p99_ms} ms · max ${ms(stats.max_us)} · missed ${stats.missed} · n ${stats.n}`;
+}
+export function timingLines(diag) {
+  const t = diag?.timing;
+  if (!t) return [];
+  const rows = [];
+  for (const [key, name] of [['startup', 'first 15 s after power-on'], ['steady', 'steady state'], ['wifi_activation', 'first 3 s after Wi-Fi start'], ['dashboard', 'dashboard activity']]) {
+    rows.push([`Renderer interval, ${name}`, intervalText(t.render?.[key])]);
+  }
+  for (const [key, name] of [['startup', 'first 15 s after power-on'], ['steady', 'steady state'], ['wifi_activation', 'first 3 s after Wi-Fi start']]) {
+    rows.push([`Control interval, ${name}`, intervalText(t.control?.[key])]);
+  }
+  const worst = ['startup', 'steady', 'wifi_activation', 'dashboard'].map(k => [k, t.control?.[k]]).filter(([, v]) => v?.n).sort((a, b) => b[1].max_us - a[1].max_us)[0];
+  if (worst) rows.push(['Worst control gap (context · when · activity flags)', `${ms(worst[1].max_us)} · ${worst[0]} · at ${duration(worst[1].max_at_ms)} · flags ${worst[1].max_flags} (${t.flags})`]);
+  return rows;
+}
+export function cycleLines(diag) {
+  const c = diag?.cycle;
+  if (!c) return [];
+  if (!c.valid) return [['Last completed breathing cycle', 'none yet']];
+  return [
+    ['Levels used last cycle (distinct non-zero / available)', `${c.distinct_nonzero} / ${c.available_codes} · peak code ${c.peak_code} · peak RGB ${c.transmitted_peak_rgb.join(',')} (requested peak ${show(c.requested_peak, 1)})`],
+    ['Longest plateaus last cycle (zero / peak)', `${c.zero_plateau_ms} ms / ${c.peak_plateau_ms} ms · cycle ${c.cycle_ms} ms · extra reversals ${c.extra_reversals}`]
+  ];
+}
+
+// Transmitted (stairs) against requested (line) code for the last ~13 s. Plain canvas, no dependency.
+export function drawLedCurve(canvas, curve) {
+  const W = canvas.width = 820, H = canvas.height = 170;
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#0d1416';
+  context.fillRect(0, 0, W, H);
+  const n = curve?.level?.length ?? 0;
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', 'Transmitted against requested LED code over the last seconds');
+  const summary = { points: n, high: null };
+  canvas.dataset.plot = JSON.stringify(summary);
+  context.font = '12px system-ui';
+  context.fillStyle = '#b6c8c6';
+  if (n < 2) { context.fillText('Waiting for a running session', 320, 90); return summary; }
+  const top = Math.max(4, ...curve.level, ...curve.requested.filter(finite)) * 1.08;
+  const x = i => 44 + 766 * i / (n - 1), y = v => 140 - 120 * v / top;
+  context.fillText(String(Math.ceil(top)), 4, 24);
+  context.fillText('0', 4, 140);
+  context.strokeStyle = '#344449';
+  context.beginPath(); context.moveTo(44, 140); context.lineTo(810, 140); context.stroke();
+  context.strokeStyle = '#9bbfdd'; context.setLineDash([4, 3]); context.lineWidth = 1.4;
+  context.beginPath();
+  curve.requested.forEach((v, i) => i ? context.lineTo(x(i), y(v)) : context.moveTo(x(i), y(v)));
+  context.stroke();
+  context.setLineDash([]); context.strokeStyle = '#9ed9b4'; context.lineWidth = 1.9;
+  context.beginPath();
+  curve.level.forEach((v, i) => { if (i) context.lineTo(x(i), y(curve.level[i - 1])); i ? context.lineTo(x(i), y(v)) : context.moveTo(x(i), y(v)); });
+  context.stroke();
+  context.fillStyle = '#b6c8c6';
+  context.fillText(`−${show(n * (curve.step_ms ?? 80) / 1000, 0)} s`, 44, 162);
+  context.fillText('now', 782, 162);
+  summary.high = top;
+  canvas.dataset.plot = JSON.stringify(summary);
+  return summary;
+}
+
 export function ledLines(diag) {
   const l = diag?.led;
   if (!l) return [];
@@ -315,12 +377,16 @@ export function ledLines(diag) {
   const unexpected = frames.filter(([i]) => unexpectedDark.has(i)).map(([i, n]) => `${darkCauseLabels[i]}: ${n}`);
   const [r, g, b] = l.command_rgb ?? [], w = l.written_rgb ?? [];
   return [
-    ['Effective brightness levels available', `${l.level_top ?? '—'} lit codes at the current cap${l.level_top < 3 ? ' (too few for a smooth cue)' : ''}; ${l.min_fraction > 0 ? `laboratory floor ${show(l.min_fraction * 100, 0)} % of the permitted peak` : 'natural zero endpoint (no floor)'}; dithering ${l.dither ? 'on (laboratory A/B)' : 'off'}`],
+    ['Guidance colours (single palette)', `${l.guidance?.white ?? '—'} → ${l.guidance?.green ?? '—'}`],
+    ['Effective lux / ambient limit', `${show(diag.ambient?.lux_effective, 1)} lux · ceiling ${show(l.ceiling_luma_code, 0)} · dark fraction ${show(l.dark_fraction, 2)} · limit ${show(l.ambient_luma_code, 1)} (gray-equivalent code)`],
+    ['Native levels available now (white / soft green)', `${l.levels_white ?? '—'} / ${l.levels_green ?? '—'} non-zero codes${l.level_top < 3 ? ' (too few for a smooth cue)' : ''}${l.min_fraction > 0 ? `; laboratory floor ${show(l.min_fraction * 100, 0)} %` : ''}`],
     ['Requested vs controller vs transmitted', `requested ${show(l.requested_level, 2)} codes · controller RGB ${r},${g},${b} · last transmitted RGB ${w.join(',') || '—'}`],
     ['Renderer', `${l.render_hz} Hz · max jitter ${l.render_max_jitter_us} µs · overruns ${l.render_overruns} · failures ${l.render_failures} · blocked ${l.render_blocked_before_send} · late dark ${l.render_late_dark}`],
     ['Unexpected dark intervals during sessions (count / longest)', `${dark.intervals} / ${dark.longest_ms} ms${dark.intervals ? ` · last cause: ${darkCauseLabels[dark.last_cause] ?? dark.last_cause}` : ' (none)'}`],
     ['Expected dark frames (normal breathing, by design)', expected.length ? expected.join(' · ') : 'none'],
-    ['Unexpected dark frames by cause', unexpected.length ? unexpected.join(' · ') : 'none']
+    ['Unexpected dark frames by cause', unexpected.length ? unexpected.join(' · ') : 'none'],
+    ...cycleLines(diag),
+    ...timingLines(diag)
   ];
 }
 

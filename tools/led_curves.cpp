@@ -27,8 +27,8 @@ int main(int argc, char** argv) {
                             cfg.pace = pace;
                             cfg.q = q;
                             cfg.exhaleOptIn = q == .4;
-                            cfg.palette = led::PaletteId::BenchGreenWhite;
                             cfg.ceiling = ceiling;
+                            cfg.darkFraction = led::firmware6ece14fFloor;   // the historical comparison keeps the 6865f2f/6ece14f dark fraction
                             cfg.minimum = v.minimum;
                             cfg.dither = v.dither;
                             curves::Options opt;
@@ -68,7 +68,8 @@ int main(int argc, char** argv) {
             for (double lux : {0.0, 500.0}) {
                 Config cfg;
                 cfg.pace = 12;
-                cfg.palette = led::PaletteId::BenchGreenWhite;
+                cfg.ceiling = led::firmware6ece14fCeiling;
+                cfg.darkFraction = led::firmware6ece14fFloor;
                 cfg.minimum = v.minimum;
                 cfg.dither = v.dither;
                 curves::Options opt;

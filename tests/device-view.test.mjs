@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { acquisitionLines, activePaletteText, blockerLabels, bounds, chartSpecs, drawChart, nextPaletteText, plot, segments } from '../web/device-view.mjs';
+import { acquisitionLines, blockerLabels, bounds, chartSpecs, cycleLines, drawChart, drawLedCurve, guidanceText, hexOk, intervalText, mainChartIds, plot, secondaryChartIds, segments, timingLines } from '../web/device-view.mjs';
 
 // A recording canvas: every drawing call is kept so the plotted geometry can be asserted.
 function canvas() {
@@ -126,10 +126,9 @@ test('acquisition evidence separates raw quality from the debounced state and na
   assert.match(lines['Dwell progress'], /3\.2 \/ 8 s/);
   assert.match(lines['Interruptions before green (count / last cause)'], /2 \/ Presence report older than 5 s/);
   for (const key of ['no_data', 'stale', 'presence_expired', 'multi_target', 'warming_up', 'irregular_period_spread']) assert.ok(blockerLabels[key]);
-  assert.match(activePaletteText({ led: { palette: 'bench_green_white' }, session: { active: true } }), /soft white \/ soft green/);
-  assert.match(activePaletteText({ led: { palette: 'production' }, session: { active: false } }), /none/);
-  assert.match(nextPaletteText('bench'), /soft white/);
-  assert.match(nextPaletteText('production'), /legacy production blue\/green/);
+  assert.match(guidanceText({ led: { guidance: { white: '#FFFFFF', green: '#9ED9B4' } } }), /#FFFFFF .*#9ED9B4.*One palette/);
+  assert.equal(guidanceText({}), 'Guidance colours: —');
+  assert.ok(hexOk('#9ED9B4') && !hexOk('url(x)') && !hexOk('#12345'));
 });
 
 // ---- persistent session and LED diagnostics -------------------------------------------------------------
@@ -178,9 +177,10 @@ test('session lines show state, remaining time and persist after termination', (
 
 test('LED lines expose levels, requested vs transmitted, renderer and every dark interval cause', () => {
   const lines = Object.fromEntries(ledLines(liveDiag()));
-  assert.match(lines['Effective brightness levels available'], /^3 lit codes/);
-  assert.match(lines['Effective brightness levels available'], /laboratory floor 10 % of the permitted peak; dithering on \(laboratory A\/B\)/);
-  assert.match(Object.fromEntries(ledLines(liveDiag({ led: { min_fraction: 0, dither: false } })))['Effective brightness levels available'], /natural zero endpoint \(no floor\); dithering off/);
+  const levelsKey = 'Native levels available now (white / soft green)';
+  assert.match(lines[levelsKey], /non-zero codes/);
+  assert.match(lines[levelsKey], /laboratory floor 10 %/);
+  assert.doesNotMatch(Object.fromEntries(ledLines(liveDiag({ led: { min_fraction: 0, dither: false } })))[levelsKey], /laboratory floor/);
   assert.match(lines['Requested vs controller vs transmitted'], /requested 1\.31 codes · controller RGB 1,1,1 · last transmitted RGB 1,1,1/);
   assert.match(lines.Renderer, /100 Hz · max jitter 120 µs · overruns 0 · failures 0/);
   assert.match(lines['Unexpected dark intervals during sessions (count / longest)'], /2 \/ 130 ms · last cause: stale snapshot/);
@@ -216,4 +216,38 @@ test('standalone text states the recurring policy, reset class and outcome of th
   assert.match(standaloneText({ profile: true, profilePace: 12, persisted: 'enabled', pace: 9, bootReason: 1, resetClass: 0, outcome: 2 }), /persisted policy enabled at 9\/min/);
   assert.match(standaloneText({ profile: true, profilePace: 12, persisted: 'none', bootReason: 5, resetClass: 2, outcome: 0 }), /watchdog → not eligible: not a power-on reset/);
   assert.match(standaloneText({ profile: true, profilePace: 12, persisted: 'corrupt', bootReason: 6, resetClass: 0, outcome: 0 }), /corrupt.*fail closed/);
+});
+
+test('chart groups: main charts are rate and heart rate, secondary are waveforms and phase, all five exist once', () => {
+  assert.deepEqual(mainChartIds, ['chart-rr', 'chart-hr']);
+  assert.deepEqual([...mainChartIds, ...secondaryChartIds].sort(), chartSpecs.map(c => c.id).sort());
+});
+
+test('LED diagnostics show levels, cycle summary and timing contexts; missing data stays missing', () => {
+  const stats = { n: 500, hz: 100.2, p50_ms: 10, p95_ms: 10, p99_ms: 11, max_us: 12500, missed: 1 };
+  const diag = { ambient: { lux_effective: 0 }, session: { uptime_ms: 5000 }, led: { guidance: { white: '#FFFFFF', green: '#9ED9B4' }, level_top: 32, levels_white: 32, levels_green: 34,
+    ceiling_luma_code: 40, dark_fraction: .8, ambient_luma_code: 32, min_fraction: 0, command_rgb: [1, 2, 3], written_rgb: [1, 2, 3], dark: { frames: [], intervals: 0, longest_ms: 0 } },
+    cycle: { valid: true, available_codes: 32, distinct_nonzero: 31, peak_code: 32, zero_plateau_ms: 190, peak_plateau_ms: 460, cycle_ms: 5000, extra_reversals: 0, requested_peak: 32.1, transmitted_peak_rgb: [32, 32, 32] },
+    timing: { flags: 'f', render: { startup: stats, steady: stats, wifi_activation: { n: 0 }, dashboard: stats }, control: { startup: { ...stats, max_us: 166000, max_at_ms: 3000, max_flags: 1 }, steady: stats, wifi_activation: { n: 0 } } } };
+  const lines = Object.fromEntries(ledLines(diag));
+  assert.match(lines['Native levels available now (white / soft green)'], /32 \/ 34/);
+  assert.match(lines['Levels used last cycle (distinct non-zero / available)'], /31 \/ 32/);
+  assert.match(lines['Renderer interval, steady state'], /100\.2 Hz/);
+  assert.match(lines['Worst control gap (context · when · activity flags)'], /166\.0 ms · startup/);
+  assert.equal(intervalText({ n: 0 }), 'no samples yet');
+  assert.deepEqual(cycleLines({ cycle: { valid: false } }), [['Last completed breathing cycle', 'none yet']]);
+  assert.deepEqual(timingLines({}), []);
+  assert.ok(ledLines({ led: { dark: { frames: [] } } }).length > 0);
+});
+
+test('LED curve draws transmitted stairs and requested line, and a waiting message without data', () => {
+  const calls = [];
+  const context = new Proxy({}, { get: (_, name) => (...args) => calls.push([name, ...args]), set: (_, name, value) => { calls.push(['set', name, value]); return true; } });
+  const canvas = { getContext: () => context, setAttribute() {}, dataset: {} };
+  assert.equal(drawLedCurve(canvas, { level: [], requested: [] }).high, null);
+  const n = 40;
+  const summary = drawLedCurve(canvas, { step_ms: 80, level: Array.from({ length: n }, (_, i) => Math.round(16 + 16 * Math.sin(i / 6))), requested: Array.from({ length: n }, (_, i) => 16 + 16 * Math.sin(i / 6)) });
+  assert.equal(summary.points, n);
+  assert.ok(summary.high > 32);
+  assert.ok(calls.filter(c => c[0] === 'lineTo').length >= 2 * n - 2);
 });

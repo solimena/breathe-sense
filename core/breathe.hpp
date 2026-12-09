@@ -72,8 +72,8 @@ struct Config {
     bool adaptive = false, exhaleOptIn = false;
     // Bench optical profile. Production keeps the binding blue/green policy. The ceiling is a
     // gray-equivalent luminance code bounded independently of ambient compensation.
-    led::PaletteId palette = led::PaletteId::Production;
     double ceiling = led::defaultCeiling;
+    double darkFraction = led::ambientFloorFraction;   // share of the ceiling available at 0 lux / missing or stale lux (calibration)
     // LABORATORY options (bench palette), both off by default after the owner rejected always-lit guidance
     // (ADR-006 Amendment 4): `minimum` is an optional floor as a fraction of the permitted peak (0 = natural zero
     // endpoint, otherwise labMinFraction-style 0.02..0.5), `dither` the renderer's temporal accumulation A/B.
@@ -111,7 +111,6 @@ struct Output {
     double previousTarget = missing(), error = missing(), brightness = 0;
     double brightnessCap = 0;
     double colorMix = 0, ceilingLuma = 0, ambientLuma = 0, startupGain = 0;
-    led::PaletteId palette = led::PaletteId::Production;
     bool signalGood = false;   // debounced acquisition quality (colour only; not validation)
     // Debounce evidence: the raw instantaneous candidate, how long it has held its value, and how
     // many times it was lost before the up-dwell completed.
@@ -139,6 +138,8 @@ public:
     explicit SessionController(bool adaptiveAllowed, bool researchAllowed = false)
         : adaptiveAllowed_(adaptiveAllowed), researchAllowed_(researchAllowed) {}
     Output step(const Input& input, const Config& config, uint64_t now);
+    // Colour ladders (default: the guidance constants in core/led.hpp). Tests may substitute ladders of other HEX colours.
+    void setGuidance(const led::Ladder* white, const led::Ladder* green) { white_ = white ? white : &led::whiteLadder; green_ = green ? green : &led::greenLadder; }
 private:
     const bool adaptiveAllowed_, researchAllowed_;
     bool timingResearch_ = false;
@@ -150,7 +151,7 @@ private:
     bool ticked_ = false, absenceSeen_ = false, validSeen_ = false, invalidSeen_ = false;
     bool dwelling_ = false, active_ = false, comfort_ = false, recovering_ = false;
     double phase_ = 0, pace_ = 0, goal_ = 0, accepted_ = 0, previousAccepted_ = 0;
-    double color_ = 0, ambient_ = led::ambientFloorFraction, mix_ = 0;
+    double ambient_ = led::ambientFloorFraction;
     double capApplied_ = 0;   // ambient-limited cap in effect: raised only at cycle boundaries, lowered at once
     bool capValid_ = false;
     uint64_t candidateSince_ = 0;
@@ -159,7 +160,8 @@ private:
     uint8_t programStage_ = 0;
     uint32_t programStageCycles_ = 0, programCycles_ = 0, programStep_ = 0;
     bool candidate_ = false, good_ = false;
-    led::Quantizer quantizer_;
+    const led::Ladder* white_ = &led::whiteLadder;
+    const led::Ladder* green_ = &led::greenLadder;
 };
 
 struct HrsMeasurement {

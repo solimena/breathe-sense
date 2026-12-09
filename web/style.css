@@ -18,3 +18,16 @@ input[type=file]{display:block;width:100%;max-width:100%;padding:.35rem}
 
 .swatch{display:inline-block;width:3rem;height:2rem;border:1px solid #263537;border-radius:6px;background:#000}.legend{font-size:.8rem;margin:.1rem 0 .8rem}details summary{cursor:pointer;min-height:2.75rem}
 select{max-width:100%}
+
+/* WP-02 responsive dashboard: single column on phones, two columns from tablet, no horizontal overflow */
+body[data-mode=device] main{grid-template-columns:minmax(0,1fr)}#care{display:grid;gap:1rem;min-width:0}#care[hidden]{display:none}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem}@media(min-width:900px){.grid2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.stats.cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5rem),1fr))}.stats.wide{grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))}
+.stats div{min-width:0;overflow-wrap:anywhere}.stats strong{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.stats.wide strong{font-size:1rem;font-weight:600}
+.cards strong{font-variant-numeric:tabular-nums}.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:1rem}.charts>div{min-width:0}
+.chart{max-width:100%}.panel p,.panel small,#reason,#acq-why,#session-info,#message,#sa-status,.legend{overflow-wrap:anywhere;word-break:break-word}
+#message,#login-status,#acq,#session-info{width:100%}
+details.tech{border:1px solid var(--edge);border-radius:.7rem;margin:.6rem 0;background:#142024}details.tech>summary{padding:.5rem .8rem;font-weight:600;overflow-wrap:anywhere}details.tech>.body{padding:0 .8rem .8rem;min-width:0}
+header .stop,.overview .stop{min-width:5.5rem}.between{justify-content:space-between}.checks{display:grid;gap:.5rem;margin:.6rem 0}
+.fields label,.checks label{display:block}.fields input{width:100%}
+@media(max-width:480px){.charts{grid-template-columns:minmax(0,1fr)}.stats.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.stats strong{font-size:1.2rem}}

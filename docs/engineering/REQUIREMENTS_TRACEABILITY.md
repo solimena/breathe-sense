@@ -76,3 +76,4 @@ All physical and clinical checks NOT RUN.
 | Power: idle polling removed, load/wake/heap/die-temperature telemetry, runbook | `firmware/main.cpp`, `web.cpp`, `ble.cpp`, `web/device-view.mjs`; [power audit](../hardware/POWER_THERMAL_AUDIT.md); AC-PWR01 | source guards, dashboard tests | Electrical power, enclosure temperature (AC-PWR02) |
 
 All physical, optical, thermal and clinical checks NOT RUN.
+| Final LED fluidity and dashboard remediation (ADR-006 Amendment 5): ladder quantization, single palette from two HEX constants, brightness constants, timing and cycle diagnostics, responsive dashboard | `core/led.hpp/.cpp`, `core/breathe.*`, `firmware/main.cpp`, `firmware/web.cpp`, `web/device.html`, `web/app.mjs`, `web/device-view.mjs`, `web/style.css` | `contract`: ledOpticalResolution, ledColorFidelity, rendererParity; `tools/led_profiles.cpp`; node `device-view`/`firmware-policy`; `tests/browser-dashboard.mjs`; physical results NOT RUN |

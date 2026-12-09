@@ -26,6 +26,9 @@ struct Options {
     unsigned renderHz = 100;
     // Called before every controller tick (time in ms) to vary the input; returns the next tick interval in ms.
     std::function<uint64_t(uint64_t, Input&)> tick;
+    // Optional colour ladders (default: the guidance constants): used to show the renderer is colour-independent.
+    const led::Ladder* white = nullptr;
+    const led::Ladder* green = nullptr;
 };
 
 // ideal: the reference model E(t) of the directive, evaluated from elapsed time and the authorized pace only.
@@ -38,6 +41,7 @@ inline double referenceEnvelope(double tSeconds, double pace, double q) {
 inline std::vector<Frame> run(Config cfg, const Options& opt, std::vector<Output>* controllerOut = nullptr) {
     cfg.duration = 600000;   // the longest authorizable session: the replay measures the curve, not the deadline
     SessionController controller{false};
+    controller.setGuidance(opt.white, opt.green);
     Input in;
     in.lux = opt.lux;
     in.start = in.consent = true;
@@ -45,10 +49,11 @@ inline std::vector<Frame> run(Config cfg, const Options& opt, std::vector<Output
     Output o = controller.step(in, cfg, t);
     in.start = in.consent = false;
     led::Renderer renderer;
+    renderer.setGuidance(opt.white, opt.green);
     std::vector<Frame> frames;
     const double renderPeriodUs = 1e6 / opt.renderHz;
     double nextRenderUs = 0;
-    led::Snapshot snap{1, 0, o.phase, o.pace, o.inhaleFraction, o.brightnessCap, o.startupGain, o.colorMix, o.palette, o.active,
+    led::Snapshot snap{1, 0, o.phase, o.pace, o.inhaleFraction, o.startupGain, o.colorMix >= .5, o.active,
                        o.ambientLuma, cfg.minimum, cfg.dither, o.stage};
     const uint64_t endMs = static_cast<uint64_t>(opt.seconds * 1000);
     uint64_t nextTick = 20;
@@ -65,7 +70,7 @@ inline std::vector<Frame> run(Config cfg, const Options& opt, std::vector<Output
             fr.level = std::max({f.rgb[0], f.rgb[1], f.rgb[2]});
             fr.top = f.top;
             fr.rgb = f.rgb;
-            fr.green = f.rgb[0] == 0 && f.rgb[2] == 0 && f.rgb[1] > 0;
+            fr.green = f.green;
             fr.cause = f.cause;
             frames.push_back(fr);
             nextRenderUs += renderPeriodUs;
@@ -75,7 +80,7 @@ inline std::vector<Frame> run(Config cfg, const Options& opt, std::vector<Output
         o = controller.step(in, cfg, t);
         if (controllerOut) controllerOut->push_back(o);
         snap = led::Snapshot{1, t * 1000, std::isfinite(o.phase) ? o.phase : 0.0, o.pace, std::isfinite(o.inhaleFraction) ? o.inhaleFraction : .5,
-                             o.brightnessCap, o.startupGain, o.colorMix, o.palette, o.active, o.ambientLuma, cfg.minimum, cfg.dither, o.stage};
+                             o.startupGain, o.colorMix >= .5, o.active, o.ambientLuma, cfg.minimum, cfg.dither, o.stage};
     }
     return frames;
 }
@@ -152,9 +157,9 @@ inline Metrics analyze(const std::vector<Frame>& frames, double pace, double q, 
         m.cycleMs = (rising.back() - rising.front()) / double(rising.size() - 1);
         m.cycleErrorMs = m.cycleMs - 60000.0 / pace;
     }
-    // Natural sign changes: down->up at the zero endpoint and up->down at the peak, i.e. 2 per cycle, plus the one that
-    // closes the final partial cycle of the window.
-    m.reversals = std::max(0, signChanges - (2 * std::max(1, m.cycles) + 1));
+    // Natural sign changes: down->up at the zero endpoint and up->down at the peak, i.e. 2 per rising edge in the window
+    // (a window may start mid-fall and end mid-rise). A genuine extra reversal adds two more changes (up-down).
+    m.reversals = std::max(0, signChanges - 2 * static_cast<int>(std::max<size_t>(1, rising.size())));
     m.minDwellMs = dwell > 1e17 ? 0 : dwell;
     m.effectiveModulationHz = m.minDwellMs > 0 ? 500.0 / m.minDwellMs : 0;
     m.transitionsPerSecond = changes / ((use.back()->tMs - use.front()->tMs) / 1000.0);

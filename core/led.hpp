@@ -1,6 +1,7 @@
 #pragma once
 // Shared LED model. Pure, clock-free math used by the 50 Hz controller, the
 // firmware renderer task, host tests and WASM. No hardware access.
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -11,38 +12,40 @@ namespace led {
 using Rgb = std::array<double, 3>;
 using Bytes = std::array<uint8_t, 3>;
 
-enum class PaletteId : uint8_t {
-    Production = 0,   // binding policy: blue fixed guidance, green on validated lock
-    BenchGreenWhite   // owner-requested, isolated bench mode pending approval
-};
+// ===== The ONE place where guidance colours are defined =============================================================
+// Single source of truth (ADR-006 Amendment 5, Product Owner 2026-12-09). The controller, the firmware renderer, the
+// dashboard preview, the optical tests and the Virtual Lab all derive their channel ratios, luminance weights, available
+// levels and ambient limits from these two constants. Changing a guidance colour means editing exactly one line below.
+// White: acquisition, degradation, unknown presence. Soft green: acquisition quality only, never validated Bio-Sync.
+// There is no other palette, no blue guidance state and no alternative rendering path.
+constexpr uint32_t guidanceWhite = 0xFFFFFF;
+constexpr uint32_t guidanceGreen = 0x9ED9B4;
+// =====================================================================================================================
 
-// Perceptual mapping exponent applied to the cosine envelope. Candidate 1.6 (previous build: 2.2).
-// Chosen from quantization arithmetic: higher exponents lengthen the dark plateau at a low ceiling
-// (about 32% of a cycle at 2.2, 12-14% at 1.0) without reducing the largest code step. Candidate,
-// evaluated in tests/contract.cpp (monotonicity, steps, dark plateaus); not
-// validated against real optical output.
-#ifndef BS_LED_GAMMA
-#define BS_LED_GAMMA 1.6
-#endif
-constexpr double gamma = BS_LED_GAMMA;
 // Nominal Rec.709 luminance weights. The true WS2812 channel efficacies are
 // unknown until H0 optical measurement.
 constexpr Rgb lumaWeights{.2126, .7152, .0722};
 
-// Conservative bench comfort ceiling, expressed as the gray-equivalent 8-bit
-// code that has the same nominal luminance as the peak colour. The ceiling is
-// independent of ambient compensation and is never exceeded by it.
-constexpr double defaultCeiling = 10;
+// Bench comfort ceiling, expressed as the gray-equivalent 8-bit code that has the same nominal luminance as the peak
+// colour. The ceiling is independent of ambient compensation and is never exceeded by it.
+// ADR-006 Amendment 5 (Product Owner, 2026-12-09): the previous constants (default 10, hard bound 16, dark-room fraction
+// 0.3 = 3 white / 4 green codes at 0 lux) produced only a three-state staircase. They were engineering candidates, not
+// validated comfort or safety limits, and are recalibrated for resolution, not "set to maximum":
+//   defaultCeiling 40 = peak at full ambient light; darkFraction 0.8 -> 32 white (44 green) codes at 0 lux;
+//   minCeiling 4 (laboratory); maxCeiling 96 = hard bound (~38 % of the 8-bit range), never exceeded by any setting.
+// Selected default and the 16/32/64-level candidates: see ADR-006 Amendment 5 and docs/assets/led-profiles.svg.
+// Physical comfort of these values has NOT been validated.
+constexpr double defaultCeiling = 40;
 constexpr double minCeiling = 4;
-constexpr double maxCeiling = 16;     // hard bound; the previous physical build reached code ~36 at 31 lux
-// Ambient map candidates (issue #20 addendum). The previous map (floor 0.5, full at 100 lux) still
-// allowed code 5 at ceiling 10 in a dark room. The current candidate lowers the dark/missing-lux
-// floor to 0.3 and reaches the full ceiling only at 300 lux; it is below the previous map at every
-// lux and never above 1. Not a validated lux-to-comfort calibration; BH1750 reads ambient
-// illuminance, not source luminance or retinal exposure.
-constexpr double ambientFloorFraction = .3;   // dark-room, missing-lux and stale-lux fraction of the ceiling
+constexpr double maxCeiling = 96;
+// Ambient map. The dark-room / missing-lux / stale-lux fraction of the ceiling is a configurable "dark fraction"
+// (Config::darkFraction, default below); the map reaches the full ceiling at ambientFullLux. Not a validated
+// lux-to-comfort calibration; BH1750 reads ambient illuminance, not source luminance or retinal exposure.
+constexpr double ambientFloorFraction = .8;   // default dark-room, missing-lux and stale-lux fraction of the ceiling
+constexpr double darkFractionLow = .2, darkFractionHigh = 1;   // bounds of the configurable dark fraction
 constexpr double ambientFullLux = 300;        // lux at which the ceiling is fully available
-constexpr double previousFloorFraction = .5, previousFullLux = 100;   // previous candidate, kept for the comparison test
+constexpr double previousFloorFraction = .5, previousFullLux = 100;   // older candidate, kept for the comparison test
+constexpr double firmware6ece14fCeiling = 10, firmware6ece14fFloor = .3;   // the build of PR #26 head 6ece14f (3 white / 4 green codes at 0 lux), for comparison tests/plots
 constexpr double startupSeconds = 6;          // upper bound of the smooth amplitude ramp after authorization (see startupGain)
 constexpr double ambientTauUp = 8, ambientTauDown = 2;   // seconds, first-order filters (slow up, faster bounded down)
 constexpr double ambientSlewUp = .02, ambientSlewDown = .25;   // max fraction change per second
@@ -65,11 +68,6 @@ constexpr uint8_t minLegibleLevels = 3;
 // look lit most of the time and hid the breathing cycle. Default minimum is 0 = the natural zero endpoint. A
 // non-zero floor remains only as a laboratory option (Config::minimum); labMinFraction is its calibration start.
 constexpr double defaultMinFraction = 0, labMinFraction = .10, minFractionLow = .02, minFractionHigh = .5;       // fewer lit codes than this cannot show a smooth rise/fall: reported, never compensated
-
-constexpr Rgb white{245, 245, 245};           // appearance reference #F5F5F5, not a calibrated drive
-constexpr Rgb softGreen{143, 217, 170};       // appearance reference #8FD9AA, not a calibrated drive
-constexpr Rgb prodBlue{155, 191, 221};
-constexpr Rgb prodGreen{158, 217, 180};
 
 inline double luma(const Rgb& color) {
     return lumaWeights[0] * color[0] + lumaWeights[1] * color[1] + lumaWeights[2] * color[2];
@@ -98,22 +96,114 @@ private:
     bool newestFailed_ = false;
 };
 
-// Scalar experimental output. weight is the nominal Rec.709 luma weight of the channel set
-// (white 1, pure green 0.7152); lumaCap is the tightest of hard ceiling, ambient cap and the
-// user-selected comfort limit. The largest code is floor(lumaCap / weight) and is applied AFTER
-// rounding, so the transmitted nominal luma can never exceed the cap. Exactly zero at envelope 0.
-inline double scalarWeight(bool green) { return green ? lumaWeights[1] : 1.0; }
-inline int scalarMaxLevel(double lumaCap, bool green) {
-    if (!std::isfinite(lumaCap) || lumaCap <= 0) return 0;
-    const double n = std::floor(lumaCap / scalarWeight(green) + 1e-9);
-    return n > 255 ? 255 : static_cast<int>(n);
+// Colour ladder: for every code n = 0..255 of the BRIGHTEST channel, the 8-bit triplet that best reproduces the configured
+// HEX colour at that intensity. Built at compile time (or at run time for tests) from the hex value alone:
+//  * channel ratios r_i = c_i / max(c); ideal triplet n * r;
+//  * candidates are the floor/ceil of each ideal channel (<= n, brightest channel exactly n);
+//  * chosen to minimise the angle to the colour direction (equivalently maximise cos^2), ties by luminance error;
+//  * no channel ever decreases from one code to the next, so the nominal luminance is monotone non-decreasing;
+//  * n = 0 is exactly RGB(0,0,0).
+// Near black the 8-bit grid cannot reproduce the hue (e.g. code 1 of a soft green cannot be a green tint): the residual is
+// characterised by chromaErrorDegrees() and reported by tools/led_profiles, never hidden. No dithering is involved.
+struct Ladder {
+    uint32_t hex = 0;
+    std::array<Bytes, 256> rgb{};
+    double codeLuma = 0;   // nominal Rec.709 luminance per unit code of the brightest channel (sum of weight * ratio)
+    constexpr double lumaAt(int n) const {
+        return lumaWeights[0] * rgb[static_cast<size_t>(n)][0] + lumaWeights[1] * rgb[static_cast<size_t>(n)][1] +
+               lumaWeights[2] * rgb[static_cast<size_t>(n)][2];
+    }
+    // Largest code whose transmitted triplet has nominal luminance <= cap (hard post-quantization bound).
+    constexpr int maxLevel(double cap) const {
+        int best = 0;
+        for (int n = 1; n < 256; ++n) {
+            if (lumaAt(n) <= cap + 1e-9) best = n; else break;
+        }
+        return best;
+    }
+};
+constexpr Ladder buildLadder(uint32_t hex) {
+    Ladder out;
+    out.hex = hex;
+    const int c[3] = {static_cast<int>(hex >> 16 & 255), static_cast<int>(hex >> 8 & 255), static_cast<int>(hex & 255)};
+    int m = c[0] > c[1] ? c[0] : c[1];
+    m = m > c[2] ? m : c[2];
+    if (m == 0) return out;
+    double r[3] = {double(c[0]) / m, double(c[1]) / m, double(c[2]) / m};
+    out.codeLuma = lumaWeights[0] * r[0] + lumaWeights[1] * r[1] + lumaWeights[2] * r[2];
+    const double rr = r[0] * r[0] + r[1] * r[1] + r[2] * r[2];
+    Bytes previous{0, 0, 0};
+    for (int n = 1; n < 256; ++n) {
+        int lo[3] = {0, 0, 0}, hi[3] = {0, 0, 0};
+        for (int i = 0; i < 3; ++i) {
+            const double ideal = n * r[i];
+            lo[i] = static_cast<int>(ideal);
+            hi[i] = lo[i] + (ideal > lo[i] + 1e-12 ? 1 : 0);
+            if (hi[i] > n) hi[i] = n;
+        }
+        bool found = false;
+        int best[3] = {0, 0, 0};
+        double bestCos = -1, bestLumaError = 0;
+        for (int mask = 0; mask < 8; ++mask) {
+            int cand[3] = {0, 0, 0};
+            bool ok = true;
+            int top = 0;
+            for (int i = 0; i < 3; ++i) {
+                cand[i] = (mask >> i & 1) ? hi[i] : lo[i];
+                if (cand[i] < previous[static_cast<size_t>(i)]) ok = false;   // channels never decrease: monotone luminance
+                if (cand[i] > top) top = cand[i];
+            }
+            if (!ok || top != n) continue;
+            const double dot = cand[0] * r[0] + cand[1] * r[1] + cand[2] * r[2];
+            const double norm = double(cand[0]) * cand[0] + double(cand[1]) * cand[1] + double(cand[2]) * cand[2];
+            const double cosSquared = dot * dot / (norm * rr);
+            const double lumaError = lumaWeights[0] * cand[0] + lumaWeights[1] * cand[1] + lumaWeights[2] * cand[2] - n * out.codeLuma;
+            const double absError = lumaError < 0 ? -lumaError : lumaError;
+            if (!found || cosSquared > bestCos + 1e-12 || (cosSquared > bestCos - 1e-12 && absError < bestLumaError)) {
+                found = true;
+                bestCos = cosSquared;
+                bestLumaError = absError;
+                for (int i = 0; i < 3; ++i) best[i] = cand[i];
+            }
+        }
+        if (!found) {   // monotonicity forced above every candidate: keep the previous channels, raise the brightest
+            for (int i = 0; i < 3; ++i) best[i] = previous[static_cast<size_t>(i)] > lo[i] ? previous[static_cast<size_t>(i)] : lo[i];
+            int top = best[0] > best[1] ? best[0] : best[1];
+            top = top > best[2] ? top : best[2];
+            if (top < n) { for (int i = 0; i < 3; ++i) if (r[i] == 1) best[i] = n; }
+        }
+        for (int i = 0; i < 3; ++i) { out.rgb[static_cast<size_t>(n)][static_cast<size_t>(i)] = static_cast<uint8_t>(best[i]); previous[static_cast<size_t>(i)] = static_cast<uint8_t>(best[i]); }
+    }
+    return out;
 }
-// Continuous (fractional) target in transmitted codes. minFraction > 0 selects the always-lit mapping
-// frac = m + (1 - m) * gain * E^gamma (continuous, >= m, <= 1) and a hard floor of one code; 0 selects the
-// legacy mapping that reaches exact zero. The target never exceeds `top`, the hard luma bound.
-inline double scalarTarget(double envelope, double gain, double lumaCap, bool green, double exponent = experimentalGamma,
+inline constexpr Ladder whiteLadder = buildLadder(guidanceWhite);
+inline constexpr Ladder greenLadder = buildLadder(guidanceGreen);
+inline const Ladder& ladderFor(bool green) { return green ? greenLadder : whiteLadder; }
+// Angle in degrees between ladder.rgb[n] and the configured colour direction (0 = exact hue). Characterisation only.
+inline double chromaErrorDegrees(const Ladder& ladder, int n) {
+    if (n <= 0 || n > 255) return 0;
+    const int c[3] = {static_cast<int>(ladder.hex >> 16 & 255), static_cast<int>(ladder.hex >> 8 & 255), static_cast<int>(ladder.hex & 255)};
+    double dot = 0, a = 0, b = 0;
+    for (size_t i = 0; i < 3; ++i) { dot += ladder.rgb[static_cast<size_t>(n)][i] * double(c[i]); a += double(ladder.rgb[static_cast<size_t>(n)][i]) * ladder.rgb[static_cast<size_t>(n)][i]; b += double(c[i]) * c[i]; }
+    if (a == 0 || b == 0) return 0;
+    const double cosine = std::min(1.0, dot / std::sqrt(a * b));
+    return std::acos(cosine) * 180 / 3.14159265358979323846;
+}
+
+// Scalar guidance output. lumaCap is the tightest of hard ceiling, ambient cap and user comfort limit; the largest code is
+// the largest ladder entry whose NOMINAL luminance is <= lumaCap, checked on the quantized triplet, so the transmitted
+// luminance can never exceed the cap. Exactly zero at envelope 0.
+inline double scalarWeight(bool green) { return ladderFor(green).codeLuma; }
+inline int scalarMaxLevel(const Ladder& ladder, double lumaCap) {
+    if (!std::isfinite(lumaCap) || lumaCap <= 0) return 0;
+    return ladder.maxLevel(lumaCap);
+}
+inline int scalarMaxLevel(double lumaCap, bool green) { return scalarMaxLevel(ladderFor(green), lumaCap); }
+// Continuous (fractional) target in ladder codes. minFraction > 0 (laboratory) selects frac = m + (1 - m) * gain * E^gamma
+// and a floor of one code; 0 reaches exact zero. The target never exceeds `top`.
+inline double scalarTarget(const Ladder& ladder, double envelope, double gain, double lumaCap, double exponent = experimentalGamma,
                            double minFraction = 0) {
-    const int top = scalarMaxLevel(lumaCap, green);
+    const int top = scalarMaxLevel(ladder, lumaCap);
     if (top == 0) return 0;
     const double e = envelope > 0 ? (envelope > 1 ? 1 : envelope) : 0, g = gain > 0 ? (gain > 1 ? 1 : gain) : 0;
     const double m = std::isfinite(minFraction) && minFraction > 0 ? (minFraction > minFractionHigh ? minFractionHigh : minFraction) : 0;
@@ -121,65 +211,40 @@ inline double scalarTarget(double envelope, double gain, double lumaCap, bool gr
     if (m > 0 && x < 1) x = 1;
     return x > top ? top : x;
 }
-inline int scalarLevel(double envelope, double gain, double lumaCap, bool green, double exponent = experimentalGamma,
+inline double scalarTarget(double envelope, double gain, double lumaCap, bool green, double exponent = experimentalGamma, double minFraction = 0) {
+    return scalarTarget(ladderFor(green), envelope, gain, lumaCap, exponent, minFraction);
+}
+inline int scalarLevel(const Ladder& ladder, double envelope, double gain, double lumaCap, double exponent = experimentalGamma,
                        double minFraction = 0) {
-    const int top = scalarMaxLevel(lumaCap, green);
+    const int top = scalarMaxLevel(ladder, lumaCap);
     if (top == 0) return 0;
     if (minFraction <= 0 && (!(envelope > 0) || !(gain > 0))) return 0;
-    const int n = static_cast<int>(std::floor(scalarTarget(envelope, gain, lumaCap, green, exponent, minFraction) + .5));
+    const int n = static_cast<int>(std::floor(scalarTarget(ladder, envelope, gain, lumaCap, exponent, minFraction) + .5));
     return n < 0 ? 0 : n > top ? top : n;
 }
-inline std::array<uint8_t, 3> scalarRgb(bool green, int level) {
-    const uint8_t n = static_cast<uint8_t>(level < 0 ? 0 : level > 255 ? 255 : level);
-    return green ? std::array<uint8_t, 3>{0, n, 0} : std::array<uint8_t, 3>{n, n, n};
+inline int scalarLevel(double envelope, double gain, double lumaCap, bool green, double exponent = experimentalGamma, double minFraction = 0) {
+    return scalarLevel(ladderFor(green), envelope, gain, lumaCap, exponent, minFraction);
 }
+inline Bytes scalarRgb(const Ladder& ladder, int level) { return ladder.rgb[static_cast<size_t>(level < 0 ? 0 : level > 255 ? 255 : level)]; }
+inline Bytes scalarRgb(bool green, int level) { return scalarRgb(ladderFor(green), level); }
 
-// Colour at mix 0..1. Production: blue->green. Bench: neutral white->soft green.
-Rgb palette(PaletteId id, double mix);
 // Fraction of the ambient range available for a filtered illuminance. NaN (sensor failure) selects the floor.
-double ambientFraction(double lux);
-// Fraction 0..1 of the 8-bit palette corresponding to a gray-equivalent luminance code.
-double scaleFor(const Rgb& color, double lumaCode);
+double ambientFraction(double lux, double floorFraction = ambientFloorFraction);
+inline double clampDarkFraction(double v) { return std::isfinite(v) ? (v < darkFractionLow ? darkFractionLow : v > darkFractionHigh ? darkFractionHigh : v) : ambientFloorFraction; }
 // Smooth 0..1 amplitude ramp after authorization over startupSeconds (legacy, kept for the comparison tests).
 double startupGain(double elapsedSeconds);
 // Startup ramp bounded to the FIRST INHALATION: the gain reaches 1 exactly at the first peak, so the first peak is the
 // intended peak and no amplitude growth is ever added to an exhalation (the old 6 s ramp shifted the first peak into
 // the exhalation and made cycle 2 look like an extra inhalation). Monotone, so E*gain has a single maximum.
 double startupGain(double elapsedSeconds, double inhaleSeconds);
-// Perceptual mapping of the envelope: gamma power law, exactly 0 at env 0.
-double perceptual(double envelope);
-
-// Hue-preserving 8-bit quantizer. Deterministic, no temporal dithering. Searches the integer
-// triplets near the target, admits only those within hueToleranceDegrees of the target colour (or
-// exact black), and picks the smallest luminance error plus a small hue penalty. While
-// direction != 0 the output luminance is monotone with the envelope direction.
-class Quantizer {
-public:
-    // lumaLimit is a hard bound on the nominal luminance of the transmitted bytes, applied after
-    // quantization (candidates above it are rejected; the all-floor candidate always satisfies it
-    // for a target within the limit). It is also clamped to maxCeiling regardless of the caller.
-    Bytes step(const Rgb& target, int direction, double lumaLimit = maxCeiling);
-    void reset() { previous_ = {}; previousLuma_ = 0; valid_ = false; }
-    // Maximum angle between the transmitted triplet and the target colour in RGB space. Candidate
-    // value, not photometrically validated: it bounds hue error in code space only.
-    static constexpr double hueToleranceDegrees = 6;
-    static constexpr double hueCos2 = .98907;   // cos(6 deg)^2
-    static constexpr double hueWeight = 300;    // cost of residual angle against luminance error
-private:
-    Bytes previous_{};
-    double previousLuma_ = 0;
-    bool valid_ = false;
-};
-Bytes roundBytes(const Rgb& target);
-
 // Everything the renderer needs. Evaluated at 50 Hz by the controller and at the renderer rate by
 // firmware between snapshots. `generation` increments on start and on every termination.
 struct Snapshot {
     uint32_t generation = 0;
     uint64_t timeUs = 0;
     double phase = 0, pace = NAN, inhale = .5;
-    double scale = 0, gain = 1, mix = 0;
-    PaletteId palette = PaletteId::Production;
+    double gain = 1;
+    bool green = false;              // guidance colour of this cycle (false = white, true = guidanceGreen)
     bool active = false;
     double lumaLimit = maxCeiling;   // ambient-limited ceiling in gray-equivalent code; hard post-quantization bound
     double minFraction = 0;          // always-lit minimum as a fraction of the permitted peak (0 = legacy exact dark)
@@ -230,7 +295,7 @@ struct Frame {
     double envelope = 0, drive = 0, phase = 0;
     double requested = 0;    // fractional target in transmitted codes before quantization / accumulation
     int top = 0;             // transmitted codes available under the current cap
-    bool dark = true;
+    bool dark = true, green = false;
     DarkCause cause = DarkCause::Inactive;
 };
 
@@ -260,6 +325,127 @@ private:
     uint64_t startUs_ = 0;
 };
 
+// Bounded frame-interval statistics (no allocation, fixed size): 1 ms bins for 0..31 ms, then [32,48), [48,80), [80,160),
+// >=160 ms. Percentiles are the lower edge of the bin holding the quantile (exact to 1 ms below 32 ms). `missed` counts
+// the frame slots lost by intervals longer than 1.5 nominal periods. Shared by the firmware renderer/control tasks and
+// the host tests.
+class IntervalStats {
+public:
+    static constexpr size_t bins = 36;
+    uint32_t hist[bins]{};
+    uint32_t count = 0, missed = 0, maxUs = 0;
+    uint64_t sumUs = 0, worstAtMs = 0;
+    uint8_t worstFlags = 0;
+    static size_t binOf(uint32_t ms) { return ms < 32 ? ms : ms < 48 ? 32 : ms < 80 ? 33 : ms < 160 ? 34 : 35; }
+    static uint32_t binLowerMs(size_t bin) { return bin < 32 ? uint32_t(bin) : bin == 32 ? 32 : bin == 33 ? 48 : bin == 34 ? 80 : 160; }
+    void observe(uint32_t intervalUs, uint32_t nominalUs, uint64_t atMs, uint8_t flags) {
+        ++hist[binOf(intervalUs / 1000)];
+        ++count;
+        sumUs += intervalUs;
+        if (nominalUs && intervalUs > nominalUs + nominalUs / 2) missed += std::max<uint32_t>(1, (intervalUs + nominalUs / 2) / nominalUs - 1);
+        if (intervalUs > maxUs) { maxUs = intervalUs; worstAtMs = atMs; worstFlags = flags; }
+    }
+    uint32_t percentileMs(double q) const {
+        if (!count) return 0;
+        const uint32_t need = static_cast<uint32_t>(std::ceil(q * count));
+        uint32_t seen = 0;
+        for (size_t b = 0; b < bins; ++b) {
+            seen += hist[b];
+            if (seen >= std::max<uint32_t>(1, need)) return binLowerMs(b);
+        }
+        return maxUs / 1000;
+    }
+    double meanUs() const { return count ? double(sumUs) / count : 0; }
+};
+// What the system was doing when an interval was measured. Startup = the first 15 s after boot; WifiActivation = the 3 s
+// after the access point was started; Dashboard = access point enabled (clients may poll); Steady = none of those.
+enum class TimingContext : uint8_t { Startup, Steady, WifiActivation, Dashboard };
+constexpr size_t timingContextCount = 4;
+struct TimingBook {
+    IntervalStats context[timingContextCount];
+    void observe(TimingContext c, uint32_t intervalUs, uint32_t nominalUs, uint64_t atMs, uint8_t flags) {
+        context[static_cast<size_t>(c)].observe(intervalUs, nominalUs, atMs, flags);
+    }
+};
+inline TimingContext timingContextFor(uint64_t uptimeMs, bool wifiEnabled, uint64_t wifiStartedMs) {
+    if (uptimeMs < 15000) return TimingContext::Startup;
+    if (wifiEnabled && uptimeMs >= wifiStartedMs && uptimeMs - wifiStartedMs < 3000) return TimingContext::WifiActivation;
+    return wifiEnabled ? TimingContext::Dashboard : TimingContext::Steady;
+}
+
+// Per-breathing-cycle summary of the ACTUAL transmitted codes (the renderer's frames, not the ideal envelope): number of
+// distinct non-zero codes, the largest code, the longest zero plateau and the longest plateau at the cycle's largest
+// code, the cycle duration and the direction reversals beyond the single rise/fall. A cycle closes when the frame phase
+// wraps. `last` is the most recent COMPLETED cycle; the first (possibly partial) cycle of a session is still complete
+// because a session starts at phase 0. Fixed size, no allocation.
+struct CycleSummary {
+    bool valid = false;
+    uint16_t distinctNonZero = 0, peakCode = 0, availableCodes = 0, extraReversals = 0;
+    uint32_t zeroPlateauMs = 0, peakPlateauMs = 0, cycleMs = 0;
+    uint8_t requestedRgb[3]{}, transmittedPeak[3]{};
+    double requestedPeak = 0;
+};
+class CycleTracker {
+public:
+    CycleSummary last;
+    void reset() { *this = CycleTracker(); }
+    void observe(bool active, const Frame& frame, uint64_t nowUs) {
+        if (!active) { if (running_) reset(); return; }
+        const int code = std::max({frame.rgb[0], frame.rgb[1], frame.rgb[2]});
+        if (running_ && frame.phase + 3.0 < prevPhase_) close(nowUs);   // phase wrapped: the cycle ended
+        if (!running_) { begin(nowUs); }
+        const uint32_t dt = prevUs_ && nowUs > prevUs_ ? static_cast<uint32_t>(std::min<uint64_t>(nowUs - prevUs_, 1000000)) / 1000 : 0;
+        // time is attributed to the code that was displayed during the interval that just ended
+        if (dt) {
+            zeroRun_ = prevCode_ == 0 ? zeroRun_ + dt : 0;
+            if (zeroRun_ > zeroLongest_) zeroLongest_ = zeroRun_;
+            if (prevCode_ == maxCode_ && maxCode_ > 0) { peakRun_ += dt; if (peakRun_ > peakLongest_) peakLongest_ = peakRun_; }
+            else peakRun_ = 0;
+        }
+        if (code > maxCode_) { maxCode_ = code; peakRun_ = 0; peakLongest_ = 0; }
+        if (code > 0) seen_[code >> 6] |= uint64_t(1) << (code & 63);
+        if (code != prevCode_ && prevCode_ >= 0) {
+            const int dir = code > prevCode_ ? 1 : -1;
+            if (lastDir_ != 0 && dir != lastDir_) ++changes_;
+            lastDir_ = dir;
+        }
+        if (frame.top > availableCodes_) availableCodes_ = frame.top;
+        if (code == maxCode_) { reqPeak_ = frame.requested; for (int i = 0; i < 3; ++i) peakRgb_[i] = frame.rgb[i]; }
+        prevCode_ = code; prevUs_ = nowUs; prevPhase_ = frame.phase;
+    }
+private:
+    bool running_ = false;
+    int prevCode_ = -1, maxCode_ = 0, lastDir_ = 0, availableCodes_ = 0;
+    uint32_t zeroRun_ = 0, zeroLongest_ = 0, peakRun_ = 0, peakLongest_ = 0, changes_ = 0;
+    uint64_t prevUs_ = 0, startUs_ = 0, seen_[4]{};
+    double prevPhase_ = 0, reqPeak_ = 0;
+    uint8_t peakRgb_[3]{};
+    void begin(uint64_t nowUs) {
+        // The zero plateau straddles the cycle boundary (end of exhalation + start of the next inhalation): the running
+        // zero is carried into the new cycle so the plateau is measured whole.
+        running_ = true; startUs_ = nowUs; maxCode_ = 0; lastDir_ = 0; changes_ = 0; zeroLongest_ = zeroRun_; peakRun_ = peakLongest_ = 0;
+        for (auto& w : seen_) w = 0;
+        availableCodes_ = 0;
+    }
+    void close(uint64_t nowUs) {
+        CycleSummary c;
+        c.valid = true;
+        uint16_t n = 0;
+        for (auto w : seen_) for (; w; w &= w - 1) ++n;
+        c.distinctNonZero = n;
+        c.peakCode = static_cast<uint16_t>(maxCode_);
+        c.availableCodes = static_cast<uint16_t>(availableCodes_);
+        c.extraReversals = static_cast<uint16_t>(changes_ > 1 ? changes_ - 1 : 0);   // rise->fall is one change; more are reversals
+        c.zeroPlateauMs = zeroLongest_;
+        c.peakPlateauMs = peakLongest_;
+        c.cycleMs = static_cast<uint32_t>((nowUs - startUs_) / 1000);
+        c.requestedPeak = reqPeak_;
+        for (int i = 0; i < 3; ++i) c.transmittedPeak[i] = peakRgb_[i];
+        last = c;
+        running_ = false;
+    }
+};
+
 // Invalidates in-flight or delayed snapshots of terminated sessions. The controller calls
 // terminate(generation) before any other termination work; a snapshot of that generation or an
 // older one can then never produce light, however late it arrives.
@@ -280,9 +466,13 @@ class Renderer {
 public:
     static constexpr uint64_t maxAgeUs = 120000, skewUs = 10000;
     Frame evaluate(const Snapshot& snapshot, uint64_t nowUs);
-    void reset() { quantizer_.reset(); accumulator_ = .5; }
+    void reset() { accumulator_ = .5; }
+    // Colour ladders (default: the two guidance constants). Tests substitute ladders built from other HEX values to
+    // demonstrate that nothing here depends on a particular colour.
+    void setGuidance(const Ladder* white, const Ladder* green) { white_ = white ? white : &whiteLadder; green_ = green ? green : &greenLadder; }
 private:
-    Quantizer quantizer_;
+    const Ladder* white_ = &whiteLadder;
+    const Ladder* green_ = &greenLadder;
     double accumulator_ = .5;   // first-order error diffusion state, reset whenever the output goes dark
 };
 

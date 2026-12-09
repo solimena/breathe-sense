@@ -3,6 +3,7 @@
 #include <LittleFS.h>
 #include <WebServer.h>
 #include <WiFi.h>
+#include <esp_timer.h>
 
 #ifndef BS_BUILD_ID
 #define BS_BUILD_ID "development"
@@ -63,6 +64,11 @@ const char* const signalNames[] = {"no_data", "stale", "invalid", "absent", "amb
 const char* const blockerNames[] = {"none", "no_data", "stale", "non_finite", "absent", "multi_target", "presence_never_reported",
                                     "presence_expired", "warming_up", "rate_missing", "rate_out_of_domain", "irregular_period_spread"};
 const char* const qualityNames[] = {"missing", "unverified", "valid", "invalid", "stale"};
+String hexColour(uint32_t value) {
+    char text[8];
+    snprintf(text, sizeof(text), "#%06X", static_cast<unsigned>(value & 0xFFFFFF));
+    return String(text);
+}
 String jsonBool(bool value) { return value ? "true" : "false"; }
 String metric(const Metric& m) {
     return "{\"value\":" + num(m.value) + ",\"quality\":\"" + qualityNames[static_cast<int>(m.quality)] + "\"}";
@@ -71,7 +77,7 @@ String metric(const Metric& m) {
 // with an explicit uncertainty. Nothing here is a validation of any measurement.
 String diagJson(const LiveDiag& d, const Snapshot& s) {
     String o;
-    o.reserve(3600);
+    o.reserve(6200);
     const auto& r = d.radar;
     char rev[16] = "null";
     if (d.revision) snprintf(rev, sizeof(rev), "\"%u.%u.%u\"", unsigned(d.revision >> 16 & 255), unsigned(d.revision >> 8 & 255), unsigned(d.revision & 255));
@@ -87,10 +93,13 @@ String diagJson(const LiveDiag& d, const Snapshot& s) {
         ",\"presence_age_ms\":" + String(d.terminationPresenceAgeMs) + ",\"loop_gap_ms\":" + String(d.terminationLoopGapMs) +
         ",\"renderer_age_ms\":" + String(d.terminationRendererAgeMs) + ",\"raw_good\":" + jsonBool(d.terminationRawGood) +
         ",\"dark_intervals_before\":" + String(d.terminationDarkIntervals) + "}}" +
-        ",\"led\":{\"palette\":\"" + (d.palette ? "bench_green_white" : "production") + "\",\"command_rgb\":[" +
+        ",\"led\":{\"guidance\":{\"white\":\"" + hexColour(led::guidanceWhite) + "\",\"green\":\"" + hexColour(led::guidanceGreen) +
+        "\"},\"command_rgb\":[" +
         String(d.command[0]) + "," + String(d.command[1]) + "," + String(d.command[2]) + "],\"written_rgb\":[" +
         String(d.written[0]) + "," + String(d.written[1]) + "," + String(d.written[2]) + "],\"intensity\":" + num(d.intensity, 6) +
-        ",\"scale_cap\":" + num(d.cap, 6) + ",\"ceiling_luma_code\":" + num(d.ceiling, 1) + ",\"ambient_luma_code\":" +
+        ",\"scale_cap\":" + num(d.cap, 6) + ",\"ceiling_luma_code\":" + num(d.ceiling, 1) + ",\"dark_fraction\":" + num(d.darkFraction, 2) +
+        ",\"levels_white\":" + String(led::scalarMaxLevel(d.ambientLuma, false)) + ",\"levels_green\":" + String(led::scalarMaxLevel(d.ambientLuma, true)) +
+        ",\"ambient_luma_code\":" +
         num(d.ambientLuma, 3) + ",\"startup_gain\":" + num(d.gain, 3) + ",\"color_mix\":" + num(d.mix, 3) +
         ",\"signal_good\":" + jsonBool(d.signalGood) + ",\"render_hz\":" + String(d.renderHz) + ",\"render_frames\":" +
         String(d.renderFrames) + ",\"render_writes\":" + String(d.renderWrites) + ",\"render_overruns\":" +
@@ -105,6 +114,7 @@ String diagJson(const LiveDiag& d, const Snapshot& s) {
         String(d.darkFrames[0]) + "," + String(d.darkFrames[1]) + "," + String(d.darkFrames[2]) + "," + String(d.darkFrames[3]) + "," +
         String(d.darkFrames[4]) + "," + String(d.darkFrames[5]) + "," + String(d.darkFrames[6]) + "," + String(d.darkFrames[7]) + "," +
         String(d.darkFrames[8]) + "]}}" +
+        ",\"timing\":" + timingJson() + ",\"cycle\":" + ledLevelsJson() +
         ",\"power\":{\"cpu_mhz\":" + String(d.cpuMhz) + ",\"chip_temp_c\":" + num(d.chipTempC, 1) +
         ",\"chip_temp_note\":\"internal die temperature, not enclosure, radar or touch temperature\"" +
         ",\"control_busy_avg_us\":" + String(d.controlBusyAvgUs) + ",\"control_busy_max_us\":" + String(d.controlBusyMaxUs) +
@@ -166,9 +176,8 @@ void drain() {
                 ms(s.now) + ",\"time_quality\":\"receive_only\",\"profile\":{\"duration\":" +
                 String(s.duration) + ",\"baseline\":" + String(s.baseline) + ",\"post\":" + String(s.post) +
                 ",\"q\":" + num(s.q) + ",\"fallback\":" + num(s.authorizedPace) +
-                ",\"target\":null,\"min\":6,\"max\":30,\"step\":0.5,\"dwell\":30000,\"palette\":\"" +
-                (s.palette == led::PaletteId::BenchGreenWhite ? "bench_green_white" : "production") +
-                "\",\"comfort_ceiling_luma_code\":" + num(s.ceiling, 1) + "}}";
+                ",\"target\":null,\"min\":6,\"max\":30,\"step\":0.5,\"dwell\":30000,\"guidance_white\":\"" + hexColour(led::guidanceWhite) +
+                "\",\"guidance_green\":\"" + hexColour(led::guidanceGreen) + "\",\"comfort_ceiling_luma_code\":" + num(s.ceiling, 1) + "}}";
             if (!append(path, meta, StoragePolicy::samples)) { ++storageErrors; continue; }
         }
         if (!append(path, row(s), StoragePolicy::samples)) ++storageErrors;
@@ -293,6 +302,10 @@ void routes() {
         reply(200, "{\"schema_version\":1,\"adaptive_enabled\":false,\"build_id\":\"" BS_BUILD_ID
                    "\",\"storage_errors\":" + String(storageErrors) + "}");
     });
+    server.on("/api/v1/ledcurve", HTTP_GET, [] {
+        if (!authenticate()) return;
+        reply(200, ledCurveJson());
+    });
     server.on("/api/v1/diag", HTTP_GET, [] {
         if (!authenticate()) return;
         reply(200, diagJson(diagnostics(), snapshot()));
@@ -310,15 +323,12 @@ void routes() {
             reply(507); return;
         }
         command.config.pace = number("pace");
-        // Bench optical profile: explicit, off by default, bounded by Config::valid().
-        // Owner-requested default for authorized experimental sessions (ADR-006, pending approval):
-        // soft white / soft green, no blue or red guidance. The legacy production palette is
-        // available only on explicit request.
-        const auto palette = server.arg("palette");
-        command.config.palette = led::PaletteId::BenchGreenWhite;
-        if (palette == "production") command.config.palette = led::PaletteId::Production;
-        else if (palette.length() && palette != "bench") { reply(400); return; }
+        // One guidance palette (white / soft green, core/led.hpp). A `palette` argument sent by an older dashboard or a stored
+        // configuration ("bench", "production", "bench_green_white", ...) is read and mapped to that single palette.
+        // Brightness calibration (ADR-006 Amendment 5), bounded by Config::valid(): ceiling = peak at full ambient light,
+        // dark = share of the ceiling available at 0 lux / missing sensor (0.2-1).
         if (server.arg("ceiling").length()) command.config.ceiling = number("ceiling");
+        if (server.arg("dark").length()) command.config.darkFraction = number("dark");
         // Laboratory options, both OFF by default after the owner rejected always-lit guidance: an optional floor as a
         // percentage of the permitted peak (0 = natural zero endpoint, else 2-50) and renderer dithering (A/B).
         if (server.arg("minimum").length()) command.config.minimum = number("minimum") / 100.0;
@@ -414,6 +424,7 @@ void usbService(void*) {
             if (c == '\n' || c == '\r') {
                 if (used < sizeof(line)) {
                     line[used] = 0;
+                    if (used) usbActiveUntilMs = static_cast<uint32_t>(clockMs() + 500);
                     if (!strcmp(line, "enable")) { enableRequested = true; if (webTask) xTaskNotifyGive(webTask); }
                     if (!strcmp(line, "stop")) stopRequest = 1;
                     // USB-only standalone policy control, so it needs no Wi-Fi. Wi-Fi itself stays off until "enable" is
@@ -474,13 +485,18 @@ void runWeb(void*) {
             const String ssid = "BreatheSense-" + hexId(esp_random()).substring(0, 4);
             if (WiFi.softAP(ssid.c_str(), password.c_str(), 1, false, 1)) {
                 enabled = true;
+                wifiStartedMs = static_cast<uint32_t>(clockMs());
                 server.begin();
                 Serial.printf("SSID %s\nWPA passphrase %s\nLocal access code %s\nhttp://192.168.4.1\n",
                               ssid.c_str(), password.c_str(), token.c_str());
             }
         }
         if (mounted) drain();
-        if (enabled) server.handleClient();
+        if (enabled) {
+            const uint64_t t0 = esp_timer_get_time();
+            server.handleClient();
+            if (esp_timer_get_time() - t0 > 1000) httpActiveUntilMs = static_cast<uint32_t>(clockMs() + 500);   // a request was served
+        }
         // Event-driven idle: with the access point off and nothing being recorded the task sleeps on a notification
         // (sent by the USB `enable` command) with a 500 ms backstop instead of waking every 5 ms. It keeps the 5 ms
         // cadence only while the dashboard is served or a recording is being written.

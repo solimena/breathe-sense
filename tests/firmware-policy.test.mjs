@@ -20,7 +20,7 @@ test('Wi-Fi is enabled only by the explicit USB enable command', () => {
 });
 
 test('standalone boot path starts only the bounded fixed bench profile: no recording, BLE, adaptation or network', () => {
-  assert.match(bootBranch, /boot\.config\.palette = led::PaletteId::BenchGreenWhite;/);
+  assert.doesNotMatch(main + web + device, /PaletteId|BenchGreenWhite|prodBlue|softGreen/);   // one guidance palette only
   assert.match(bootBranch, /boot\.config\.pace = startup\.pace\(\);/);
   assert.doesNotMatch(bootBranch, /boot\.(record|raw)\s*=|adaptive\s*=|WiFi|bleScan|selectBle/);
   assert.match(device, /bool record = false, raw = false;/);   // Command defaults: nothing is recorded without separate consent

@@ -24,7 +24,6 @@ struct Snapshot {
     bool record = false, raw = false;
     uint32_t duration = 0, baseline = 0, post = 0;
     double q = .5, authorizedPace = missing(), requestedTarget = missing();
-    led::PaletteId palette = led::PaletteId::Production;
     double ceiling = led::defaultCeiling;
 };
 // Live engineering diagnostics. Kept out of the queued Snapshot so storage queues stay small.
@@ -46,7 +45,7 @@ struct LiveDiag {
     uint32_t darkFrames[led::darkCauseCount]{}, darkIntervals = 0, darkLongestMs = 0;
     uint8_t lastDarkCause = 0;
     uint64_t lastDarkAtMs = 0;
-    double requestedLevel = 0, minFraction = 0;
+    double requestedLevel = 0, minFraction = 0, darkFraction = led::ambientFloorFraction;
     uint32_t levelTop = 0;
     bool dither = false;
     // Software power / scheduling measurements (NOT electrical or thermal measurements). Wall time per loop iteration
@@ -58,7 +57,6 @@ struct LiveDiag {
     // LED command (controller 50 Hz), renderer statistics and actual bytes last written.
     uint8_t command[3]{}, written[3]{};
     double intensity = 0, cap = 0, ceiling = 0, ambientLuma = 0, gain = 0, mix = 0;
-    uint8_t palette = 0;
     bool signalGood = false;   // debounced acquisition (colour state)
     // Acquisition evidence: raw instantaneous quality, the debounce state and the first blocker.
     bool rawGood = false, candidate = false;
@@ -106,6 +104,10 @@ bool standaloneConfigure(bool enabled, double pace, bool consent);
 bool standaloneClear();
 extern TaskHandle_t webTask, bleTask;
 extern std::atomic<uint32_t> wakesUsb, wakesWeb, wakesBle;
+extern std::atomic<uint32_t> wifiStartedMs, httpActiveUntilMs, usbActiveUntilMs;   // WP-01 activity context for timing attribution
+String timingJson();      // frame-interval statistics per context (startup / steady / wifi_activation / dashboard)
+String ledLevelsJson();   // native levels, last completed cycle summary
+String ledCurveJson();    // decimated transmitted vs requested code curve of the last ~13 s
 void runWeb(void*);
 void usbService(void*);
 void runBle(void*);

@@ -34,7 +34,7 @@ SessionController controller(false);
 
 // ---- recurring standalone USB startup (owner-approved, ADR-007) -------------------------------------
 // Evaluated once in setup(), before any task can light the LED. The persistent policy is NOT consumed: the owner-approved
-// bench profile compiled into this firmware (12 breaths/min, 1:1, ceiling 10, 300 s, white/green bench palette, no
+// bench profile compiled into this firmware (12 breaths/min, 1:1, ceiling 40, 300 s, white/soft-green guidance, no
 // recording, no adaptation) starts after every eligible power-on without a computer, console, Wi-Fi or dashboard. The
 // reset reason classifies the boot but never proves intent: a cold power restoration cannot be told apart from a
 // deliberate USB reconnection on this hardware (documented limitation).
@@ -97,6 +97,40 @@ struct RenderStats {
     uint32_t busyMaxUs = 0, busyAvgUs = 0;
 };
 RenderStats renderStats;   // only ever replaced as a whole under renderLock, so readers see one coherent set
+// WP-01 timing and curve diagnostics (fixed-size, no allocation). The renderer task owns renderTiming/cycleTracker/curve*;
+// every 10th frame (10 Hz) one coherent copy is published under renderLock for the web task. controlTiming is written by
+// the control task and read by the web task, both under renderLock (a few instructions per tick).
+constexpr size_t curveSamples = 160;   // one sample per 8 live frames (12.5 Hz): ~12.8 s, about 2.5 cycles at 12/min
+struct RenderExtra {
+    led::TimingBook timing;
+    led::CycleSummary cycle;
+    uint8_t curveLevel[curveSamples]{};
+    uint16_t curveRequested[curveSamples]{};   // requested ladder code x16 (fixed point)
+    uint16_t curveCount = 0, curveHead = 0;
+    uint8_t curveGreen = 0;
+};
+RenderExtra renderExtra;
+led::TimingBook renderTiming, controlTiming;
+led::CycleTracker cycleTracker;
+RenderExtra renderLocal;
+std::atomic<uint32_t> wifiStartedMs{0}, httpActiveUntilMs{0}, usbActiveUntilMs{0};
+std::atomic<uint64_t> sessionStartedMs{0};
+
+// What the system was doing when an interval was measured (bit 0 access point on, 1 HTTP request handled in the last
+// 500 ms, 2 recording, 3 USB command in the last 500 ms, 4 first 3 s of a session).
+uint8_t activityFlags(uint64_t nowMs) {
+    uint8_t flags = 0;
+    if (wifiStartedMs.load()) flags |= 1;
+    if (httpActiveUntilMs.load() > nowMs) flags |= 2;
+    if (recordingSession.load()) flags |= 4;
+    if (usbActiveUntilMs.load() > nowMs) flags |= 8;
+    const uint64_t started = sessionStartedMs.load();
+    if (started && nowMs >= started && nowMs - started < 3000) flags |= 16;
+    return flags;
+}
+led::TimingContext timingContext(uint64_t nowMs) {
+    return led::timingContextFor(nowMs, wifiStartedMs.load() != 0, wifiStartedMs.load());
+}
 constexpr uint32_t transmitTimeoutMs = 4;
 
 bool transmit(const led::Bytes& rgb) {
@@ -196,6 +230,8 @@ void ledTask(void*) {
                 const int64_t interval = static_cast<int64_t>(t0 - previousWake);
                 const uint32_t jitter = static_cast<uint32_t>(interval > static_cast<int64_t>(period) ? interval - period : period - interval);
                 if (live && jitter > stats.maxJitterUs) stats.maxJitterUs = jitter;
+                if (live) renderTiming.observe(timingContext(t0 / 1000), static_cast<uint32_t>(std::min<int64_t>(interval, 0xffffffffLL)),
+                                               static_cast<uint32_t>(period), t0 / 1000, activityFlags(t0 / 1000));
             }
             previousWake = t0;
             next += period;
@@ -215,6 +251,15 @@ void ledTask(void*) {
             return ok;
         }, [] { return terminatedGeneration.load(); });
         darkLog.observe(snap.active, result.frame, t0);
+        cycleTracker.observe(live, result.frame, t0);
+        if (live && (stats.frames & 7) == 0) {   // decimated curve of the ACTUAL transmitted code against the requested target
+            const size_t at = renderLocal.curveHead;
+            renderLocal.curveLevel[at] = std::max({result.frame.rgb[0], result.frame.rgb[1], result.frame.rgb[2]});
+            renderLocal.curveRequested[at] = static_cast<uint16_t>(std::min(65535.0, std::max(0.0, result.frame.requested * 16.0 + .5)));
+            renderLocal.curveGreen = result.frame.green;
+            renderLocal.curveHead = (at + 1) % curveSamples;
+            if (renderLocal.curveCount < curveSamples) ++renderLocal.curveCount;
+        } else if (!live && renderLocal.curveCount) { renderLocal.curveCount = renderLocal.curveHead = 0; }
         for (size_t i = 0; i < led::darkCauseCount; ++i) stats.darkFrames[i] = darkLog.frames[i];
         stats.darkIntervals = darkLog.intervals;
         stats.darkLongestMs = darkLog.longestMs;
@@ -239,6 +284,11 @@ void ledTask(void*) {
         // One coherent publication per loop iteration.
         portENTER_CRITICAL(&renderLock);
         renderStats = stats;
+        if (stats.frames % 10 == 0) {
+            renderLocal.timing = renderTiming;
+            renderLocal.cycle = cycleTracker.last;
+            renderExtra = renderLocal;
+        }
         portEXIT_CRITICAL(&renderLock);
         esp_task_wdt_reset();
         if (benchRequest.exchange(false)) {
@@ -286,7 +336,7 @@ void controlTask(void*) {
     Command settings;
     led::AmbientEstimator ambientEstimator;
     AcquisitionTrace trace;
-    uint64_t lastLog = 0, lastDrain = 0, sessionStart = 0, previousTick = 0, busySumUs = 0, iterations = 0;
+    uint64_t lastLog = 0, lastDrain = 0, sessionStart = 0, previousTick = 0, busySumUs = 0, iterations = 0, previousIterationUs = 0;
     uint32_t frameSequence = 0, dropped = 0, rawDropped = 0, generation = 0, luxSequence = 0;
     TickType_t wake = xTaskGetTickCount();
     for (;;) {
@@ -296,6 +346,13 @@ void controlTask(void*) {
         previousTick = now;
         if (loopGapMs > diag.maxLoopGapMs) diag.maxLoopGapMs = loopGapMs;
         diag.lastLoopGapMs = loopGapMs;
+        const uint64_t iterationUs = esp_timer_get_time();
+        if (previousIterationUs) {
+            portENTER_CRITICAL(&renderLock);
+            controlTiming.observe(timingContext(now), static_cast<uint32_t>(std::min<uint64_t>(iterationUs - previousIterationUs, 0xffffffffULL)), 20000, now, activityFlags(now));
+            portEXIT_CRITICAL(&renderLock);
+        }
+        previousIterationUs = iterationUs;
         // Frames drained in one tick share this receive time. The actual sample time lies within
         // `uncertainty` before it and is never reconstructed.
         const uint32_t uncertainty = lastDrain && now >= lastDrain ? static_cast<uint32_t>(std::min<uint64_t>(now - lastDrain, 1000)) : 0;
@@ -346,12 +403,11 @@ void controlTask(void*) {
         tick.absent = in.presence == Presence::Absent;
         const auto source = startup.decide(tick);
         if (source == bs::standalone::StartSource::Boot) {
-            // The owner-approved bench profile and nothing else: fixed pace, 1:1, ceiling 10, 300 s, bench palette,
+            // The owner-approved bench profile and nothing else: fixed pace, 1:1, ceiling 40 (dark fraction 0.8), 300 s, guidance white/soft green,
             // no recording / raw storage / BLE / adaptation (Command defaults are all off). Config::minimum and
             // Config::dither keep their defaults: natural zero endpoint, no dithering.
             Command boot;
             boot.config.pace = startup.pace();
-            boot.config.palette = led::PaletteId::BenchGreenWhite;
             settings = boot;
             in.start = in.consent = true;
         } else if (source == bs::standalone::StartSource::Manual) {
@@ -379,8 +435,8 @@ void controlTask(void*) {
         {
             const led::Snapshot snap{generation, now * 1000ULL, std::isfinite(current.guide.phase) ? current.guide.phase : 0.0,
                                      current.guide.pace, std::isfinite(current.guide.inhaleFraction) ? current.guide.inhaleFraction : .5,
-                                     current.guide.brightnessCap, current.guide.startupGain, current.guide.colorMix,
-                                     current.guide.palette, current.guide.active, current.guide.ambientLuma,
+                                     current.guide.startupGain, current.guide.colorMix >= .5,
+                                     current.guide.active, current.guide.ambientLuma,
                                      settings.config.minimum, settings.config.dither, current.guide.stage};
             portENTER_CRITICAL(&renderLock);
             renderLatest = snap;
@@ -388,6 +444,7 @@ void controlTask(void*) {
             if (current.guide.active != wasActive && renderTask) xTaskNotifyGive(renderTask);   // session start or end: re-arm the renderer cadence now
         }
         if (current.guide.reason == Reason::Started) {
+            sessionStartedMs = now;
             current.session = esp_random();
             if (!current.session) current.session = 1;
             current.record = settings.record;
@@ -398,7 +455,6 @@ void controlTask(void*) {
             current.q = settings.config.q;
             current.authorizedPace = settings.config.pace;
             current.requestedTarget = settings.config.target;
-            current.palette = settings.config.palette;
             current.ceiling = settings.config.ceiling;
             frameSequence = dropped = rawDropped = 0;
             beatDrops = 0;
@@ -458,10 +514,10 @@ void controlTask(void*) {
         diag.intensity = current.guide.brightness;
         diag.cap = current.guide.brightnessCap;
         diag.ceiling = current.guide.ceilingLuma;
+        diag.darkFraction = settings.config.darkFraction;
         diag.ambientLuma = current.guide.ambientLuma;
         diag.gain = current.guide.startupGain;
         diag.mix = current.guide.colorMix;
-        diag.palette = static_cast<uint8_t>(current.guide.palette);
         diag.signalGood = current.guide.signalGood;
         diag.rawGood = radarDiag.acquisitionGood;
         diag.candidate = current.guide.signalCandidate;
@@ -556,6 +612,60 @@ LiveDiag diagnostics() {
 }
 }
 
+namespace {
+String intervalJson(const led::IntervalStats& st) {
+    char b[320];
+    snprintf(b, sizeof(b), "{\"n\":%lu,\"hz\":%.1f,\"mean_us\":%.0f,\"p50_ms\":%lu,\"p95_ms\":%lu,\"p99_ms\":%lu,\"max_us\":%lu,\"max_at_ms\":%llu,\"max_flags\":%u,\"missed\":%lu}",
+             static_cast<unsigned long>(st.count), st.meanUs() > 0 ? 1e6 / st.meanUs() : 0.0, st.meanUs(), static_cast<unsigned long>(st.percentileMs(.50)),
+             static_cast<unsigned long>(st.percentileMs(.95)), static_cast<unsigned long>(st.percentileMs(.99)), static_cast<unsigned long>(st.maxUs),
+             static_cast<unsigned long long>(st.worstAtMs), static_cast<unsigned>(st.worstFlags), static_cast<unsigned long>(st.missed));
+    return String(b);
+}
+String bookJson(const led::TimingBook& book) {
+    static const char* const names[led::timingContextCount] = {"startup", "steady", "wifi_activation", "dashboard"};
+    String out = "{";
+    for (size_t i = 0; i < led::timingContextCount; ++i) out += String(i ? "," : "") + "\"" + names[i] + "\":" + intervalJson(book.context[i]);
+    return out + "}";
+}
+}
+String device::timingJson() {
+    led::TimingBook render, control;
+    portENTER_CRITICAL(&renderLock);
+    render = renderExtra.timing;
+    control = controlTiming;
+    portEXIT_CRITICAL(&renderLock);
+    return "{\"render\":" + bookJson(render) + ",\"control\":" + bookJson(control) +
+           ",\"flags\":\"1 access point on, 2 HTTP in last 500 ms, 4 recording, 8 USB command in last 500 ms, 16 first 3 s of a session\"" +
+           ",\"startup_window_ms\":15000,\"wifi_activation_window_ms\":3000,\"nominal_render_ms\":10,\"nominal_control_ms\":20}";
+}
+String device::ledLevelsJson() {
+    led::CycleSummary c;
+    uint32_t top = 0;
+    portENTER_CRITICAL(&renderLock);
+    c = renderExtra.cycle;
+    top = renderStats.top;
+    portEXIT_CRITICAL(&renderLock);
+    char b[420];
+    snprintf(b, sizeof(b), "{\"valid\":%s,\"available_codes_now\":%lu,\"available_codes_cycle\":%u,\"distinct_nonzero\":%u,\"peak_code\":%u,\"zero_plateau_ms\":%lu,\"peak_plateau_ms\":%lu,\"cycle_ms\":%lu,\"extra_reversals\":%u,\"requested_peak\":%.2f,\"transmitted_peak_rgb\":[%u,%u,%u]}",
+             c.valid ? "true" : "false", static_cast<unsigned long>(top), c.availableCodes, c.distinctNonZero, c.peakCode, static_cast<unsigned long>(c.zeroPlateauMs),
+             static_cast<unsigned long>(c.peakPlateauMs), static_cast<unsigned long>(c.cycleMs), c.extraReversals, c.requestedPeak, c.transmittedPeak[0], c.transmittedPeak[1], c.transmittedPeak[2]);
+    return String(b);
+}
+String device::ledCurveJson() {
+    static RenderExtra copy;   // web task only; keeps ~0.5 kB off its stack
+    portENTER_CRITICAL(&renderLock);
+    copy = renderExtra;
+    portEXIT_CRITICAL(&renderLock);
+    String out;
+    out.reserve(1700);
+    out = "{\"step_ms\":80,\"count\":" + String(copy.curveCount) + ",\"green\":" + String(copy.curveGreen ? "true" : "false") + ",\"level\":[";
+    const size_t n = copy.curveCount, start = n < curveSamples ? 0 : copy.curveHead;
+    for (size_t i = 0; i < n; ++i) out += String(i ? "," : "") + String(copy.curveLevel[(start + i) % curveSamples]);
+    out += "],\"requested\":[";
+    for (size_t i = 0; i < n; ++i) out += String(i ? "," : "") + String(copy.curveRequested[(start + i) % curveSamples] / 16.0, 1);
+    return out + "]}";
+}
+
 String device::standaloneStatus() {
     bs::standalone::Record r;
     const auto result = standaloneStore.read(r);
@@ -599,7 +709,7 @@ void setup() {
         fatal = true;
     renderHeartbeatMs = clockMs();
     if (!starts || !observations || !rawFrames || !beats ||
-        xTaskCreate(ledTask, "led", 3072, nullptr, 4, &renderTask) != pdPASS ||
+        xTaskCreate(ledTask, "led", 4096, nullptr, 4, &renderTask) != pdPASS ||
         xTaskCreate(controlTask, "control", 6144, nullptr, 5, nullptr) != pdPASS) {
         Serial.println("Control initialization failed. Unplug USB.");
         return;

@@ -1,4 +1,4 @@
-import { acquisitionLines, activePaletteText, compactDiagnostics, nextPaletteText, duration, firmwareText, ledLines, ledText, powerLines, renderCharts, sessionElapsed, sessionLines, signalLabels, standaloneText, swatches } from './device-view.mjs';
+import { acquisitionLines, compactDiagnostics, drawLedCurve, guidanceText, hexOk, mainChartIds, secondaryChartIds, duration, firmwareText, ledLines, ledText, powerLines, renderCharts, sessionElapsed, sessionLines, signalLabels, standaloneText, swatches } from './device-view.mjs';
 import { csv, modes, qualities, readSession, reasons, samples, show, summarize, validate } from './report.mjs';
 let diagRows = [];
 export const $ = id => document.getElementById(id);
@@ -15,18 +15,22 @@ export function download(name, text, type = 'application/json') {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-export function live(row, previous) {
+export function live(row, previous, diag = null) {
   $('state').textContent = modes[row[1]] ?? 'Unknown';
   if (row[2]) $('reason').textContent = reasons[row[2]];
   if ($('light')) $('light').style.backgroundColor = `rgb(${row.slice(14, 17).join(' ')})`;
+  const elapsed = diag ? sessionElapsed(diag, row[0]) : null;
+  const total = diag?.session?.duration_ms;
+  const remaining = diag?.session?.active && Number.isFinite(elapsed) && total ? Math.max(0, total - elapsed) : null;
   const values = [
-    ['Time (s)', show(row[0] / 1000)], ['Guide breaths/min', show(row[3])],
+    ['Guide breaths/min', show(row[3])], ['Estimated breaths/min', row.length === 40 ? show(row[38]) : show(row[6])],
     ['Radar breaths/min', show(row[6])], ['Radar HR', show(row[8], 0)], ['BLE HR', show(row[9], 0)],
     ['HR difference', Number.isFinite(row[8]) && Number.isFinite(row[9]) ? show(row[9] - row[8], 0) : '—'],
+    ['Elapsed', diag ? duration(elapsed) : show(row[0] / 1000) + ' s'], ['Remaining', remaining === null ? '—' : duration(remaining)],
     ['Phase quality', qualities[row[20]]], ['BLE quality', qualities[row[21]]]
   ];
   if (row.length === 40) values.push(['Presence', ['Unknown', 'Present', 'Absent'][row[30]]],
-    ['Radar rate quality', qualities[row[28]]], ['Estimated breaths/min', show(row[38])], ['Lux', show(row[31], 0)],
+    ['Radar rate quality', qualities[row[28]]], ['Lux', show(row[31], 0)],
     ['Dropped / raw', `${row[32]} / ${row[33]}`], ['Malformed / gaps', `${row[34]} / ${row[35]}`],
     ['Radar revision', row[39] ? row[39].toString(16) : '—']);
   $('stats').replaceChildren(...values.map(([label, value]) => {
@@ -34,7 +38,10 @@ export function live(row, previous) {
     div.append(node('span', label), node('strong', value ?? '—'));
     return div;
   }));
-  if (row.length === 40 && document.body.dataset.mode === 'device') renderCharts($('plots'), previous, { diag: diagRows });
+  if (row.length === 40 && document.body.dataset.mode === 'device') {
+    renderCharts($('plots-main'), previous, { diag: diagRows }, mainChartIds);
+    renderCharts($('plots-secondary'), previous, { diag: diagRows }, secondaryChartIds);
+  }
   else plots($('plots'), previous);
 }
 
@@ -233,7 +240,7 @@ if (document.body.dataset.mode === 'device') {
       const row = JSON.parse(data.slice(6));
       liveRows.push(row);
       liveRows = liveRows.slice(-120);
-      live(row, liveRows);
+      live(row, liveRows, diag);
       {
         try { const next = await (await api('diag')).json(); if (next?.radar) {
             diag = next;
@@ -243,6 +250,7 @@ if (document.body.dataset.mode === 'device') {
           } } catch { /* older firmware or fixture: keep last */ }
       }
       renderDiag(row[0]);
+      if ($('tech-led').open) api('ledcurve').then(r => r.json()).then(curve => drawLedCurve($('led-curve'), curve)).catch(() => {});
       if (updates % 30 === 0) api('standalone').then(standaloneShow).catch(() => {});   // policy state, refreshed every ~30 reads
       if (updates++ % 3 === 0) await discover();
     } catch (error) { showError(error); }
@@ -265,7 +273,10 @@ if (document.body.dataset.mode === 'device') {
         return div;
       }));
     }
-    $('palette-active').textContent = activePaletteText(diag);
+    $('guidance-text').textContent = guidanceText(diag);
+    const g = diag.led?.guidance;
+    if (hexOk(g?.white)) $('swatch-white').style.backgroundColor = g.white;
+    if (hexOk(g?.green)) $('swatch-green').style.backgroundColor = g.green;
     $('acq-detail').replaceChildren(...acquisitionLines(diag).map(([label, value]) => {
       const div = node('div');
       div.append(node('span', label), node('strong', value));
@@ -317,8 +328,8 @@ if (document.body.dataset.mode === 'device') {
     const data = { pace: $('pace').value };
     for (const id of ['consent', 'record', 'raw', 'evaluation']) data[id] = +$(id).checked;
     data.longExhale = +$('long-exhale').checked;
-    data.palette = $('palette').value;
     if ($('ceiling').value) data.ceiling = $('ceiling').value;
+    if ($('dark').value) data.dark = $('dark').value;
     if ($('minimum').value) data.minimum = $('minimum').value;
     data.dither = $('dither').checked ? '1' : '0';   // laboratory A/B only, default off
     api('start', data).then(() => {
@@ -326,9 +337,7 @@ if (document.body.dataset.mode === 'device') {
       $('message').textContent = 'Start accepted.';
     }).catch(showError);
   };
-  $('palette').onchange = () => { $('palette-next').textContent = nextPaletteText($('palette').value); };
-  $('palette-next').textContent = nextPaletteText($('palette').value);
-  $('stop').onclick = () => api('stop', {}).catch(showError);
+  for (const id of ['stop', 'stop2']) $(id).onclick = () => api('stop', {}).catch(showError);
   const standaloneShow = async response => { $('sa-status').textContent = standaloneText(await response.json()); };
   $('sa-enable').onclick = () => api('standalone', { pace: $('sa-pace').value, consent: $('sa-consent').checked ? '1' : '0', risk: $('sa-risk').checked ? '1' : '0' })
     .then(standaloneShow).catch(showError);

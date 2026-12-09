@@ -139,11 +139,11 @@ console.log('Slow spontaneous observation matrix (4, 4.5, 5.5, 6, 14/min observe
   console.log('Research timing program parity PASS (min inhale fraction ' + minimum.toFixed(2) + ')');
 }
 
-// Bench palette and ceiling: same engine, WASM equals native.
+// Single guidance palette and ceiling: same engine, WASM equals native.
 {
   const frames = Array.from({ length: 650 }, (_, i) => {
     const row = padded(scenarioFrame(16, i));
-    row[17] = 1; row[18] = 8;
+    row[17] = 0; row[18] = 8;   // [17] legacy palette slot, ignored
     return row;
   });
   engine._lab_reset(seed);
@@ -161,12 +161,12 @@ console.log('Slow spontaneous observation matrix (4, 4.5, 5.5, 6, 14/min observe
     const native = expected[i].split(' ').map(Number);
     row.forEach((value, k) => assert.ok(Math.abs(value - native[k]) <= 1e-8 || (Number.isNaN(value) && Number.isNaN(native[k])),
       `bench row ${i} column ${k}: wasm ${value}, native ${native[k]}`));
-    assert.ok(Math.max(row[14], row[15], row[16]) <= 16, 'bench ceiling bounds every channel');
+    assert.ok(Math.max(row[14], row[15], row[16]) <= 96, 'hard ceiling bounds every channel');
     if (row[13] > 0) lit++;
   });
   assert.ok(lit > 0);
 }
-console.log('Bench green/white palette native/WASM parity PASS');
+console.log('Guidance palette native/WASM parity PASS');
 
 function researchRun(transform) {
   engine._lab_reset(seed);
