@@ -1,5 +1,6 @@
-import { compactDiagnostics, duration, firmwareText, ledText, renderCharts, sessionElapsed, signalLabels, swatches } from './device-view.mjs';
+import { acquisitionLines, activePaletteText, compactDiagnostics, nextPaletteText, duration, firmwareText, ledText, renderCharts, sessionElapsed, signalLabels, swatches } from './device-view.mjs';
 import { csv, modes, qualities, readSession, reasons, samples, show, summarize, validate } from './report.mjs';
+let diagRows = [];
 export const $ = id => document.getElementById(id);
 export function node(tag, text = '') {
   const el = document.createElement(tag);
@@ -33,7 +34,7 @@ export function live(row, previous) {
     div.append(node('span', label), node('strong', value ?? '—'));
     return div;
   }));
-  if (row.length === 40 && document.body.dataset.mode === 'device') renderCharts($('plots'), previous);
+  if (row.length === 40 && document.body.dataset.mode === 'device') renderCharts($('plots'), previous, { diag: diagRows });
   else plots($('plots'), previous);
 }
 
@@ -233,8 +234,13 @@ if (document.body.dataset.mode === 'device') {
       liveRows.push(row);
       liveRows = liveRows.slice(-120);
       live(row, liveRows);
-      if (updates % 2 === 0) {
-        try { const next = await (await api('diag')).json(); if (next?.radar) diag = next; } catch { /* older firmware or fixture: keep last */ }
+      {
+        try { const next = await (await api('diag')).json(); if (next?.radar) {
+            diag = next;
+            const phase = next.radar.estimate?.phase?.value;
+            diagRows.push([next.now_ms, Number.isFinite(phase) ? phase : NaN]);
+            diagRows = diagRows.slice(-120);
+          } } catch { /* older firmware or fixture: keep last */ }
       }
       renderDiag(row[0]);
       if (updates++ % 3 === 0) await discover();
@@ -251,6 +257,12 @@ if (document.body.dataset.mode === 'device') {
     $('session-info').textContent = `${diag.session.active ? 'Session active' : 'No active session'} · session elapsed ${duration(elapsed)} · device uptime ${duration(diag.session.uptime_ms)}` +
       (!diag.session.active && diag.session.terminated_at_ms ? ` · last ended: ${reasons[diag.session.termination_reason] ?? 'unknown'}` : '');
     $('led-text').textContent = ledText(diag.led);
+    $('palette-active').textContent = activePaletteText(diag);
+    $('acq-detail').replaceChildren(...acquisitionLines(diag).map(([label, value]) => {
+      const div = node('div');
+      div.append(node('span', label), node('strong', value));
+      return div;
+    }));
     const sw = swatches(diag.led);
     $('led-literal').style.backgroundColor = sw.literal;
     $('led-hue').style.backgroundColor = sw.hue;
@@ -297,12 +309,15 @@ if (document.body.dataset.mode === 'device') {
     const data = { pace: $('pace').value };
     for (const id of ['consent', 'record', 'raw', 'evaluation']) data[id] = +$(id).checked;
     data.longExhale = +$('long-exhale').checked;
-    if ($('bench').checked) { data.palette = 'bench'; if ($('ceiling').value) data.ceiling = $('ceiling').value; }
+    data.palette = $('palette').value;
+    if ($('ceiling').value) data.ceiling = $('ceiling').value;
     api('start', data).then(() => {
       $('consent').checked = $('record').checked = $('raw').checked = false;
       $('message').textContent = 'Start accepted.';
     }).catch(showError);
   };
+  $('palette').onchange = () => { $('palette-next').textContent = nextPaletteText($('palette').value); };
+  $('palette-next').textContent = nextPaletteText($('palette').value);
   $('stop').onclick = () => api('stop', {}).catch(showError);
   $('discomfort').onclick = () => api('stop', { discomfort: 1 }).catch(showError);
   $('scan').onclick = () => api('ble', { command: 'scan' }).then(discover).catch(showError);

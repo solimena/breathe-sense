@@ -59,41 +59,71 @@ export function segments(rows, column, { maxGap = 1300, wrap = false } = {}) {
 }
 
 const palette = ['#246c51', '#306d9c', '#b4472f', '#7b5aa6'];
-export function drawChart(canvas, rows, { title, series, min, max, unit = '' }) {
-  canvas.width = 820;
-  canvas.height = 170;
+const background = '#f2f8f5';
+export const plot = { left: 44, right: 810, top: 18, bottom: 140, width: 820, height: 170 };
+
+// Finite y bounds of every plotted point. Points are [time, value] pairs, so the value is taken
+// explicitly; a constant series gets a symmetric pad so its line sits mid-chart, never on an edge.
+export function bounds(lines, min, max) {
+  const values = lines.flat(2).map(point => point[1]).filter(finite);
+  if (!values.length) return null;
+  let low = min ?? values.reduce((a, b) => Math.min(a, b));
+  let high = max ?? values.reduce((a, b) => Math.max(a, b));
+  if (!(high > low)) { const pad = Math.max(1, Math.abs(low) * .05); low -= pad; high += pad; }
+  return { low, high };
+}
+
+export function drawChart(canvas, rows, { title, series, min, max, unit = '' }, extra = {}) {
+  canvas.width = plot.width;
+  canvas.height = plot.height;
   canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', `${title}: ${series.map(s => s.label).join(', ')}`);
   const context = canvas.getContext('2d');
-  context.fillStyle = '#f2f8f5';
-  context.fillRect(0, 0, 820, 170);
-  const lines = series.map(s => segments(rows, s.column, { maxGap: s.maxGap ?? 1300, wrap: s.wrap }));
-  const values = lines.flat(2).filter((_, i) => i % 2 === 1);
+  context.fillStyle = background;
+  context.fillRect(0, 0, plot.width, plot.height);
+  const source = s => s.source ? extra[s.source] ?? [] : rows;
+  const lines = series.map(s => segments(source(s), s.column, { maxGap: s.maxGap ?? 1300, wrap: s.wrap }));
+  const range = bounds(lines, min, max);
   context.fillStyle = '#263537';
   context.font = '12px system-ui';
-  if (rows.length < 2 || !values.length) {
+  const summary = { title, low: null, high: null, series: lines.map((l, i) => ({ label: series[i].label, lines: l.length, points: l.reduce((n, line) => n + line.length, 0) })) };
+  canvas.dataset.plot = JSON.stringify(summary);
+  const times = series.flatMap((s, i) => lines[i].flat().map(point => point[0]));
+  if (!range || times.length < 1) {
     context.fillText('Waiting for readings', 330, 90);
-    return { lines, low: null, high: null };
+    return { lines, low: null, high: null, summary };
   }
-  const low = min ?? values.reduce((a, b) => Math.min(a, b)), top = max ?? values.reduce((a, b) => Math.max(a, b));
-  const high = top === low ? low + 1 : top;
-  const start = rows[0][0], end = rows.at(-1)[0];
-  const x = t => 44 + 766 * (t - start) / Math.max(1, end - start);
-  const y = v => 140 - 118 * (v - low) / (high - low);
+  const { low, high } = range;
+  const start = Math.min(...times), end = Math.max(...times);
+  const x = t => plot.left + (plot.right - plot.left) * (t - start) / Math.max(1, end - start);
+  const y = v => plot.bottom - (plot.bottom - plot.top) * (v - low) / (high - low);
   context.fillText(`${show(high, high >= 100 ? 0 : 1)}${unit}`, 2, 24);
   context.fillText(show(low, low >= 100 ? 0 : 1), 2, 140);
-  context.fillText(`−${show((end - start) / 1000, 0)} s`, 44, 162);
+  context.fillText(`−${show((end - start) / 1000, 0)} s`, plot.left, 162);
   context.fillText('now', 782, 162);
+  summary.low = low;
+  summary.high = high;
+  canvas.dataset.plot = JSON.stringify(summary);
   series.forEach((s, i) => {
-    context.beginPath();
-    context.strokeStyle = s.color ?? palette[i % palette.length];
+    const color = s.color ?? palette[i % palette.length];
+    context.strokeStyle = color;
+    context.fillStyle = color;
     context.lineWidth = 1.9;
     context.setLineDash(s.dash ?? []);
-    for (const line of lines[i]) line.forEach(([t, v], k) => k ? context.lineTo(x(t), y(v)) : context.moveTo(x(t), y(v)));
-    context.stroke();
+    for (const line of lines[i]) {
+      if (line.length === 1) {   // an isolated point is drawn as a dot, not dropped
+        context.beginPath();
+        context.arc(x(line[0][0]), y(line[0][1]), 2.5, 0, 2 * Math.PI);
+        context.fill();
+        continue;
+      }
+      context.beginPath();
+      line.forEach(([t, v], k) => k ? context.lineTo(x(t), y(v)) : context.moveTo(x(t), y(v)));
+      context.stroke();
+    }
   });
   context.setLineDash([]);
-  return { lines, low, high };
+  return { lines, low, high, summary };
 }
 
 // The four primary and secondary device charts, in reading order.
@@ -110,11 +140,12 @@ export const chartSpecs = [
   { id: 'chart-filtered', title: 'Filtered respiratory waveform', unit: '', series: [
     { column: 11, label: 'Filtered — drift removed, 0.18 s low-pass, relative units' }] },
   { id: 'chart-phase', title: 'Respiratory phase (0–2π)', unit: ' rad', min: 0, max: TAU, series: [
-    { column: 7, label: 'Estimated phase (unverified orientation)', wrap: true },
+    { source: 'diag', column: 1, maxGap: 1900, label: 'Estimated phase, unverified (shared C++ estimator via diagnostics; orientation not validated)', wrap: true },
+    { column: 7, label: 'Validated phase (calibrated sessions only; absent on hardware)', wrap: true, dash: [6, 3], color: '#7b5aa6' },
     { column: 4, label: 'Guide phase', wrap: true, dash: [2, 3], color: '#b4472f' }] }
 ];
 
-export function renderCharts(target, rows) {
+export function renderCharts(target, rows, extra = {}) {
   if (!target) return;
   const groups = chartSpecs.map(spec => {
     const group = target.querySelector('#' + spec.id) ?? Object.assign(document.createElement('div'), { id: spec.id });
@@ -123,7 +154,7 @@ export function renderCharts(target, rows) {
         document.createElement('canvas'), Object.assign(document.createElement('p'), { className: 'legend' }));
       group.children[1].className = 'chart';
     }
-    drawChart(group.children[1], rows, spec);
+    drawChart(group.children[1], rows, spec, extra);
     group.children[2].textContent = spec.series.map(s => s.label).join(' · ');
     return group;
   });
@@ -172,4 +203,51 @@ export function compactDiagnostics(diag) {
 export function firmwareText(report) {
   if (!report || !report.raw) return 'Not reported (no 0xFFFF frame received). Nothing is transmitted to the radar.';
   return `${report.candidate_decode ?? 'unknown'} (candidate decode of 0x${report.raw.toString(16)}; passively received, no request sent)`;
+}
+
+export const blockerLabels = {
+  none: ['All instantaneous criteria hold', 'Raw acquisition is good. Green appears only after it has held for the full dwell.'],
+  no_data: ['No waveform frame received', 'The radar has sent no respiratory waveform since boot.'],
+  stale: ['Waveform stale', 'No waveform frame within the cadence-derived gap. The estimator restarts after a gap.'],
+  non_finite: ['Waveform sample not finite', 'The last waveform frame carried no usable number; history was discarded.'],
+  absent: ['Radar reports no person', 'Explicit absence. Confirmed absence still stops a session.'],
+  multi_target: ['More than one target reported', 'Ambiguous until a single-target report or explicit absence arrives.'],
+  presence_never_reported: ['No presence report yet', 'The radar has not reported presence since boot.'],
+  presence_expired: ['Presence report older than 5 s', 'Presence is reported on change or slowly; its cadence is unverified. Unknown is not absent. Green needs a report within 5 s.'],
+  warming_up: ['Fewer than three accepted breathing cycles', 'Slow breathing needs tens of seconds.'],
+  rate_missing: ['No current rate', 'The next expected zero crossing is overdue, so no rate is published.'],
+  rate_out_of_domain: ['Rate outside 3–35 breaths/min', 'Observed value rejected as not a breathing estimate.'],
+  irregular_period_spread: ['Breath-to-breath period too irregular', 'Period spread exceeds the limit.']
+};
+
+// Raw instantaneous quality is shown separately from the debounced (displayed) colour state.
+export function acquisitionLines(diag) {
+  const a = diag?.acquisition;
+  if (!a) return [];
+  const [blocker, why] = blockerLabels[a.blocker] ?? [String(a.blocker), ''];
+  const up = a.dwell_up_required_ms, down = a.dwell_down_required_ms;
+  const dwell = a.debounced_good
+    ? (a.candidate ? 'green held' : `loss held ${show(a.dwell_ms / 1000, 1)} / ${show(down / 1000, 0)} s before white`)
+    : (a.candidate ? `good for ${show(a.dwell_ms / 1000, 1)} / ${show(up / 1000, 0)} s` : 'not counting');
+  return [
+    ['Raw acquisition (instantaneous)', a.raw_good ? 'good' : 'not good'],
+    ['Displayed colour state (debounced)', a.debounced_good ? 'green (acquired)' : 'white (uncertain or acquiring)'],
+    ['First blocker', `${blocker}${why ? ' — ' + why : ''}`],
+    ['Dwell progress', dwell],
+    ['Interruptions before green (count / last cause)', `${a.interruptions} / ${(blockerLabels[a.last_interruption_blocker] ?? [a.last_interruption_blocker])[0]}`],
+    ['Cycles / period spread (limit)', `${a.cycles} / ${show(a.period_spread, 2)} (≤ ${a.spread_limit})`],
+    ['Presence expiry', `${a.presence_expiry_ms / 1000} s; observed report interval ${diag.radar?.counters?.presence_interval_min_ms}–${diag.radar?.counters?.presence_interval_max_ms} ms`]
+  ];
+}
+
+export const paletteNames = { bench_green_white: 'soft white / soft green (experimental default)', production: 'legacy production blue/green' };
+export function activePaletteText(diag) {
+  const led = diag?.led;
+  if (!led) return 'Active session palette: —';
+  return diag.session?.active
+    ? `Active session palette: ${paletteNames[led.palette] ?? led.palette}`
+    : 'Active session palette: none (no session running)';
+}
+export function nextPaletteText(value) {
+  return `Next session will use: ${value === 'production' ? paletteNames.production : paletteNames.bench_green_white}`;
 }

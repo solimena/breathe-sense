@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { acquisitionLines, activePaletteText, blockerLabels, bounds, chartSpecs, drawChart, nextPaletteText, plot, segments } from '../web/device-view.mjs';
+
+// A recording canvas: every drawing call is kept so the plotted geometry can be asserted.
+function canvas() {
+  const calls = [];
+  const context = new Proxy({}, {
+    get: (_, name) => (...args) => { calls.push({ name, args }); },
+    set: (_, name, value) => { calls.push({ name: 'set:' + name, args: [value] }); return true; }
+  });
+  return { calls, width: 0, height: 0, dataset: {}, getContext: () => context, setAttribute() {} };
+}
+const strokeColor = calls => { let c; const out = []; for (const call of calls) { if (call.name === 'set:strokeStyle') c = call.args[0]; if (call.name === 'stroke') out.push(c); } return out; };
+const points = calls => calls.filter(c => c.name === 'moveTo' || c.name === 'lineTo').map(c => c.args);
+// Real device row format (40 columns, as emitted by firmware/web.cpp). Missing values are null.
+function deviceRow(t, over = {}) {
+  const row = Array(40).fill(null);
+  Object.assign(row, { 0: t, 1: 4, 2: 0, 3: 12, 4: (t / 1000 * 1.2) % 6.28, 6: 12 + Math.sin(t / 3000), 8: 70 + Math.cos(t / 4000),
+    10: Math.sin(t / 800), 11: Math.sin(t / 800 + .2), 38: 11.5 + Math.sin(t / 2500) }, over);
+  return row;
+}
+const rows = n => Array.from({ length: n }, (_, i) => deviceRow(1000 + i * 600));
+const diagRows = n => Array.from({ length: n }, (_, i) => [1000 + i * 600, (i * .7) % 6.28]);
+
+test('bounds extract finite y values from [time, value] points', () => {
+  const lines = [[[[0, 5], [1, 7]], [[2, 6]]], [[[0, 9]]]];
+  assert.deepEqual(bounds(lines), { low: 5, high: 9 });
+  assert.equal(bounds([[[[0, NaN]]]]), null);
+  assert.equal(bounds([]), null);
+});
+
+test('a constant series is padded and centred, never on an edge', () => {
+  const { low, high } = bounds([[[[0, 70], [1, 70]]]]);
+  assert.ok(Number.isFinite(low) && Number.isFinite(high) && low < 70 && high > 70);
+  const c = canvas();
+  const r = drawChart(c, [[0, 70], [1000, 70], [2000, 70]].map(([t, v]) => deviceRow(t, { 8: v })), chartSpecs[1]);
+  const ys = points(c.calls).map(p => p[1]);
+  assert.ok(ys.length >= 3 && ys.every(y => Number.isFinite(y) && Math.abs(y - (plot.top + plot.bottom) / 2) < 8));
+  assert.ok(Number.isFinite(r.low) && Number.isFinite(r.high));
+});
+
+test('multiple series share finite bounds and plot inside the chart area', () => {
+  const c = canvas();
+  const r = drawChart(c, rows(30), chartSpecs[0]);
+  assert.ok(Number.isFinite(r.low) && Number.isFinite(r.high) && r.high > r.low);
+  assert.equal(r.summary.series.length, 3);
+  assert.ok(r.summary.series[0].points === 30 && r.summary.series[1].points === 30 && r.summary.series[2].points === 30);
+  for (const [x, y] of points(c.calls)) {
+    assert.ok(Number.isFinite(x) && Number.isFinite(y));
+    assert.ok(x >= plot.left - 1e-6 && x <= plot.right + 1e-6 && y >= plot.top - 1e-6 && y <= plot.bottom + 1e-6);
+  }
+  assert.equal(strokeColor(c.calls).length, 3);   // three distinct curves stroked
+});
+
+test('missing values break lines; an isolated point is drawn as a dot', () => {
+  const data = rows(12);
+  data[5][6] = null;
+  data[6][6] = null;                // gap of two samples
+  data[9][6] = null;
+  data[11][6] = null;               // 10 is isolated between two missing values
+  const lines = segments(data, 6);
+  assert.equal(lines.length, 3);
+  assert.deepEqual(lines.map(l => l.length), [5, 2, 1]);
+  const c = canvas();
+  drawChart(c, data, { title: 't', series: [{ column: 6, label: 'x' }] });
+  assert.equal(c.calls.filter(x => x.name === 'arc').length, 1);
+});
+
+test('time gaps end a line', () => {
+  const data = rows(6);
+  data[3][0] += 5000;
+  data.slice(4).forEach(r => { r[0] += 5000; });
+  assert.equal(segments(data, 6, { maxGap: 1300 }).length, 2);
+});
+
+test('phase is wrapped into 0..2π and never connects across the wrap', () => {
+  const wrapped = Array.from({ length: 40 }, (_, i) => deviceRow(i * 100, { 4: (i * .5) - 3 }));   // negative and > 2π values
+  const lines = segments(wrapped, 4, { wrap: true });
+  for (const line of lines) {
+    for (const [, v] of line) assert.ok(v >= 0 && v < 2 * Math.PI);
+    for (let i = 1; i < line.length; i++) assert.ok(Math.abs(line[i][1] - line[i - 1][1]) <= Math.PI);
+  }
+  assert.ok(lines.length >= 2);
+});
+
+test('all five device charts plot real data from the real row format', () => {
+  const data = rows(40);
+  const extra = { diag: diagRows(40) };
+  assert.equal(chartSpecs.length, 5);
+  for (const spec of chartSpecs) {
+    const c = canvas();
+    const r = drawChart(c, data, spec, extra);
+    const plotted = r.summary.series.reduce((n, s) => n + s.points, 0);
+    assert.ok(plotted > 0, `${spec.id} plotted nothing`);
+    assert.ok(points(c.calls).length > 0, `${spec.id} drew no curve`);
+    if (spec.min === undefined) assert.ok(Number.isFinite(r.low) && Number.isFinite(r.high), `${spec.id} bounds`);
+    for (const [x, y] of points(c.calls)) assert.ok(Number.isFinite(x) && Number.isFinite(y), `${spec.id} coordinates`);
+  }
+});
+
+test('the phase chart shows the unverified estimate from diagnostics although the row phase is absent', () => {
+  const data = rows(30);     // column 7 is null, as on hardware where phase is never valid
+  const c = canvas();
+  const r = drawChart(c, data, chartSpecs.find(s => s.id === 'chart-phase'), { diag: diagRows(30) });
+  const byLabel = Object.fromEntries(r.summary.series.map(s => [s.label.split(',')[0].split(' (')[0], s.points]));
+  assert.ok(r.summary.series[0].points === 30 && r.summary.series[1].points === 0 && r.summary.series[2].points === 30);
+  assert.ok(Object.keys(byLabel).length >= 2);
+});
+
+test('RR chart still draws independent RR when the vendor scalar is missing', () => {
+  const data = rows(20);
+  data.forEach(r => { r[6] = null; });
+  const r = drawChart(canvas(), data, chartSpecs[0]);
+  assert.equal(r.summary.series[0].points, 0);
+  assert.ok(r.summary.series[1].points > 0 && Number.isFinite(r.low));
+});
+
+test('acquisition evidence separates raw quality from the debounced state and names the blocker', () => {
+  const diag = { radar: { counters: { presence_interval_min_ms: 0, presence_interval_max_ms: 0 } }, acquisition: { raw_good: true, debounced_good: false,
+    candidate: true, blocker: 'none', dwell_ms: 3200, dwell_up_required_ms: 8000, dwell_down_required_ms: 4000, dwell_resets: 2, interruptions: 2,
+    last_interruption_blocker: 'presence_expired', cycles: 5, period_spread: .1, spread_limit: .25, presence_expiry_ms: 5000 } };
+  const lines = Object.fromEntries(acquisitionLines(diag));
+  assert.equal(lines['Raw acquisition (instantaneous)'], 'good');
+  assert.match(lines['Displayed colour state (debounced)'], /white/);
+  assert.match(lines['Dwell progress'], /3\.2 \/ 8 s/);
+  assert.match(lines['Interruptions before green (count / last cause)'], /2 \/ Presence report older than 5 s/);
+  for (const key of ['no_data', 'stale', 'presence_expired', 'multi_target', 'warming_up', 'irregular_period_spread']) assert.ok(blockerLabels[key]);
+  assert.match(activePaletteText({ led: { palette: 'bench_green_white' }, session: { active: true } }), /soft white \/ soft green/);
+  assert.match(activePaletteText({ led: { palette: 'production' }, session: { active: false } }), /none/);
+  assert.match(nextPaletteText('bench'), /soft white/);
+  assert.match(nextPaletteText('production'), /legacy production blue\/green/);
+});
