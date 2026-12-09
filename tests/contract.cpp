@@ -1,3 +1,4 @@
+#include <set>
 #include "breathe.hpp"
 #include "lab.hpp"
 #include "led.hpp"
@@ -235,7 +236,7 @@ void nominalLedTiming() {
                     if (previousPhase < tau * ratio && out.phase >= tau * ratio) {
                         if (!firstPeak) firstPeak = t;
                         peakError = std::min(peakError, std::abs(out.brightnessCap - out.brightness));
-                        if (t >= 8000) CHECK(out.rgb[2] > out.rgb[1]); // blue at peak once the startup ramp is complete
+                        if (t >= 8000) CHECK(out.rgb[2] >= out.rgb[1] && out.rgb[1] > out.rgb[0]); // blue-dominant legacy hue at peak once the startup ramp is complete; never red
                     }
                     previousPhase = out.phase;
                 }
@@ -629,6 +630,75 @@ void ambientEstimator() {
     std::cout << "ambient estimator: minimum of recent samples, failure is unavailable\n";
 }
 
+double hueDegrees(const std::array<uint8_t, 3>& rgb, const led::Rgb& reference) {
+    const double dot = rgb[0] * reference[0] + rgb[1] * reference[1] + rgb[2] * reference[2];
+    const double a = std::sqrt(double(rgb[0]) * rgb[0] + double(rgb[1]) * rgb[1] + double(rgb[2]) * rgb[2]);
+    const double b = std::sqrt(reference[0] * reference[0] + reference[1] * reference[1] + reference[2] * reference[2]);
+    return a == 0 || b == 0 ? 0 : std::acos(std::min(1.0, dot / (a * b))) * 180 / pi;
+}
+
+void ledColorFidelity() {
+    // Regression for the red/orange pulse before every rising cycle: the previous quantizer chose
+    // (1,0,0) as the first lit code of a rising sweep for white, soft green and production blue.
+    // Every transmitted triplet must be exact black or within the hue tolerance of the palette
+    // colour, in both directions, at every ceiling 4..16, for both palettes and all crossfade mixes.
+    struct Case { led::PaletteId id; const char* name; };
+    unsigned lit = 0, frames = 0;
+    for (auto c : {Case{led::PaletteId::BenchGreenWhite, "bench"}, Case{led::PaletteId::Production, "production"}})
+        for (double mix : {0.0, .25, .5, .75, 1.0})
+            for (double ceiling = 4; ceiling <= 16; ceiling += 2) {
+                const auto color = led::palette(c.id, mix);
+                const double cap = led::scaleFor(color, ceiling);
+                for (int direction : {1, -1}) {
+                    led::Quantizer q;
+                    double previousLuma = direction > 0 ? 0 : 1e9;
+                    for (int i = 0; i <= 4000; ++i) {
+                        const double env = direction > 0 ? i / 4000.0 : 1 - i / 4000.0;
+                        const double drive = cap * led::perceptual(env);
+                        const auto rgb = q.step({color[0] * drive, color[1] * drive, color[2] * drive}, direction, ceiling);
+                        ++frames;
+                        const double y = bytesLuma(rgb);
+                        CHECK(y <= ceiling + 1e-9);
+                        if (dark(rgb)) { CHECK(rgb[0] == 0 && rgb[1] == 0 && rgb[2] == 0); }
+                        else {
+                            ++lit;
+                            CHECK(hueDegrees(rgb, color) <= led::Quantizer::hueToleranceDegrees + 1e-6);
+                            // No single-channel, red-dominant or otherwise off-palette code.
+                            CHECK((rgb[0] > 0) + (rgb[1] > 0) + (rgb[2] > 0) >= 2);
+                            CHECK(!(rgb[0] > rgb[1] && rgb[0] > rgb[2]));
+                        }
+                        CHECK(direction > 0 ? y >= previousLuma - 1e-9 : y <= previousLuma + 1e-9);
+                        previousLuma = y;
+                    }
+                    CHECK(direction > 0 ? true : dark(q.step({0, 0, 0}, -1)));   // zero target is exact zero
+                }
+            }
+    CHECK(lit > frames / 2);
+    // The reported failure case, explicitly: first lit code for nominal luma cap 7.2.
+    for (auto id : {led::PaletteId::BenchGreenWhite, led::PaletteId::Production}) {
+        const auto color = led::palette(id, 0);
+        const double cap = led::scaleFor(color, 7.2);
+        led::Quantizer q;
+        for (int i = 0; i <= 2000; ++i) {
+            const auto rgb = q.step({color[0] * cap * i / 2000.0 * i / 2000.0, color[1] * cap * i / 2000.0 * i / 2000.0, color[2] * cap * i / 2000.0 * i / 2000.0}, 1, 7.2);
+            if (!dark(rgb)) { CHECK(rgb[0] > 0 && rgb[1] > 0 && rgb[2] > 0); break; }
+        }
+    }
+    // Through the real controller and renderer: actual transmitted bytes of a full session.
+    for (auto id : {led::PaletteId::BenchGreenWhite, led::PaletteId::Production}) {
+        Session s(8, id);
+        s.in.signalGood = true;
+        s.in.lux = 20000;
+        for (int i = 0; i < 12000; ++i) {
+            const auto o = s.tick();
+            if (dark(o.rgb)) continue;
+            CHECK(hueDegrees(o.rgb, led::palette(id, o.colorMix)) <= led::Quantizer::hueToleranceDegrees + 1e-6);
+            CHECK(!(o.rgb[0] > o.rgb[1] && o.rgb[0] > o.rgb[2]));
+        }
+    }
+    std::cout << "LED colour fidelity: no off-palette or red code, both directions, ceilings 4-16, both palettes, all mixes\n";
+}
+
 void ledShape() {
     // Smooth startup: dark first frame, gain ramps, no bright initial frame.
     {
@@ -662,50 +732,41 @@ void ledShape() {
         }
         CHECK(wraps >= 6);
     }
-    // Quantization comparison and monotonicity. 200 Hz evaluation from 50 Hz snapshots.
-    std::cout << "ceiling pace  codes(G) maxLumaStep%  plainMaxStep%  darkFraction%  monotone\n";
+    // Quantization evidence. 200 Hz evaluation from 50 Hz snapshots, soft green (the lowest-code case).
+    std::cout << "ceiling pace  lit codes  first lit luma  max luma step%  max hue deg  dark%  monotone\n";
     for (double ceiling : {6.0, 8.0, 10.0, 12.0, 16.0}) {
         for (double pace : {6.0, 14.0}) {
             Session s(pace, led::PaletteId::BenchGreenWhite, ceiling);
             s.in.lux = 20000;
-            for (int i = 0; i < 2500; ++i) s.tick();
+            s.in.signalGood = true;
+            for (int i = 0; i < 3000; ++i) s.tick();   // startup ramp done, mix settled to green
             led::Renderer renderer;
-            led::Quantizer plain;
-            double peakLuma = 0, maxStep = 0, plainStep = 0, previousJoint = 0, previousPlain = 0;
-            std::array<bool, 256> seen{};
+            double peakLuma = 0, maxStep = 0, previous = 0, maxHue = 0, firstLit = 0;
+            std::set<std::array<uint8_t, 3>> codes;
             unsigned darkTicks = 0, total = 0;
-            std::array<uint8_t, 3> last{};
             bool monotone = true;
             const double period = 60000.0 / pace;
             for (int i = 0; i < int(period / 5); ++i) {
                 const auto o = s.tick(5);
-                led::Snapshot snap{1, s.t * 1000, o.phase, o.pace, o.inhaleFraction, o.brightnessCap, o.startupGain, o.colorMix, o.palette, true};
+                led::Snapshot snap{1, s.t * 1000, o.phase, o.pace, o.inhaleFraction, o.brightnessCap, o.startupGain, o.colorMix, o.palette, true, o.ambientLuma};
                 const auto f = renderer.evaluate(snap, snap.timeUs);
                 const bool rising = o.phase / tau < o.inhaleFraction;
-                for (int c = 0; c < 3; ++c)
-                    if (i && (rising ? f.rgb[c] < last[c] : f.rgb[c] > last[c]) && o.phase / tau != 0 &&
-                        std::abs(double(f.rgb[c]) - last[c]) > 0) monotone = false;
-                const auto target = led::palette(o.palette, o.colorMix);
-                const auto plainRgb = led::roundBytes({target[0] * o.brightness, target[1] * o.brightness, target[2] * o.brightness});
-                const double y = bytesLuma(f.rgb), yp = bytesLuma(plainRgb);
-                peakLuma = std::max(peakLuma, y);
-                if (i) {
-                    maxStep = std::max(maxStep, std::abs(y - previousJoint));
-                    plainStep = std::max(plainStep, std::abs(yp - previousPlain));
+                const double y = bytesLuma(f.rgb);
+                if (i && o.phase != 0 && (rising ? y < previous - 1e-9 : y > previous + 1e-9)) monotone = false;
+                if (i) maxStep = std::max(maxStep, std::abs(y - previous));
+                if (!dark(f.rgb)) {
+                    codes.insert(f.rgb);
+                    maxHue = std::max(maxHue, hueDegrees(f.rgb, led::palette(o.palette, o.colorMix)));
+                    if (!firstLit || y < firstLit) firstLit = y;
                 }
-                previousJoint = y;
-                previousPlain = yp;
-                seen[f.rgb[1]] = true;
+                peakLuma = std::max(peakLuma, y);
+                previous = y;
                 darkTicks += dark(f.rgb);
                 ++total;
-                last = f.rgb;
             }
-            unsigned codes = 0;
-            for (bool b : seen) codes += b;
-            std::printf("%6.0f %4.0f  %7u  %12.1f  %12.1f  %12.1f  %s\n", ceiling, pace, codes,
-                        100 * maxStep / peakLuma, 100 * plainStep / peakLuma, 100.0 * darkTicks / total, monotone ? "yes" : "NO");
-            CHECK(monotone);
-            CHECK(maxStep <= plainStep + 1e-9);   // joint quantization never has a larger luminance step than rounding
+            std::printf("%6.0f %4.0f  %9zu  %14.2f  %14.1f  %11.1f  %5.1f  %s\n", ceiling, pace, codes.size(), firstLit,
+                        100 * maxStep / peakLuma, maxHue, 100.0 * darkTicks / total, monotone ? "yes" : "NO");
+            CHECK(monotone && maxHue <= led::Quantizer::hueToleranceDegrees + 1e-6);
         }
     }
     std::cout << "LED zero at every phase boundary, continuity, startup ramp, quantization comparison\n";
@@ -931,6 +992,95 @@ void ledLumaBoundAndTransport() {
     std::cout << "LED hard luma bound after quantization; transport race: before-permit, before-send, in-flight and stale generations\n";
 }
 
+// ---- acquisition chain: radar diagnostics -> controller colour, end to end -------------------------
+struct ChainResult {
+    uint64_t firstGreen = 0;
+    bool green = false;
+    Blocker blocker = Blocker::None;
+    Blocker lastBreak = Blocker::None;
+    uint32_t interruptions = 0, dwellResets = 0, rawGoodTicks = 0, ticks = 0;
+    double mix = 0, spread = missing();
+    uint32_t cycles = 0;
+};
+ChainResult runChain(double rate, double seconds, uint64_t presenceEvery, bool jitter = false, double noise = 0,
+                     std::vector<std::pair<uint64_t, uint64_t>> dropouts = {}) {
+    Feeder radar;
+    Session s(14, led::PaletteId::BenchGreenWhite);
+    s.in.lux = 40;
+    AcquisitionTrace trace;
+    ChainResult r;
+    std::mt19937 rng(11);
+    double phase = 0;
+    for (uint64_t t = 20; t <= uint64_t(seconds * 1000); t += 20) {
+        const bool dropped = [&] { for (auto& d : dropouts) if (t >= d.first && t < d.second) return true; return false; }();
+        if (!dropped) {
+            if (t % 100 == 0) {
+                double rr = rate;
+                if (jitter) rr *= 1 + .2 * std::sin(t / 7000.0);
+                phase += tau * rr / 60 * .1;
+                const double n = noise ? noise * (double(rng() % 2001) / 1000 - 1) : 0;
+                radar.wave(std::sin(phase) + n, t);
+            }
+            if (presenceEvery ? t % presenceEvery == 0 : t == 20) radar.present(true, t);
+        }
+        const auto d = radar.parser.diagnostics(t);
+        s.in.signalGood = d.acquisitionGood;
+        const auto o = s.tick();
+        trace.update(d, o.signalGood);
+        ++r.ticks;
+        r.rawGoodTicks += d.acquisitionGood;
+        if (o.signalGood && !r.green) { r.green = true; r.firstGreen = t; }
+        r.blocker = d.blocker;
+        r.mix = o.colorMix;
+        r.dwellResets = o.signalDwellResets;
+        r.spread = d.periodSpread;
+        r.cycles = d.cycles;
+    }
+    r.interruptions = trace.interruptions();
+    r.lastBreak = trace.lastBlocker();
+    return r;
+}
+
+void acquisitionChain() {
+    // Periodic presence every second, clean 12/min: green is reachable end to end, only after
+    // warm-up (three cycles) plus the 8 s dwell, and raw acquisition precedes the debounced state.
+    const auto periodic = runChain(12, 90, 1000);
+    CHECK(periodic.green && periodic.firstGreen >= 8000 + 3 * 5000 - 1000 && periodic.firstGreen < 45000);
+    CHECK(periodic.blocker == Blocker::None && periodic.mix > .99 && periodic.interruptions == 0);
+    // Presence every 3 s (well inside 5 s): same outcome.
+    CHECK(runChain(12, 90, 3000).green);
+    std::printf("acquisition chain: 12/min clean, presence 1 s -> first green at %llu ms\n", (unsigned long long)periodic.firstGreen);
+    // Presence reported only once (event-driven): never green, the blocker says exactly why, and
+    // the raw estimate keeps running. Not assumed away, not latched.
+    const auto event = runChain(12, 120, 0);
+    CHECK(!event.green && event.blocker == Blocker::PresenceExpired && event.mix == 0);
+    CHECK(event.cycles >= 3 && std::isfinite(event.spread));
+    // Presence slower than the 5 s expiry (every 6 s): raw acquisition flaps, the 8 s dwell can
+    // never complete, interruptions are counted and attributed to the expired presence.
+    const auto slow = runChain(12, 120, 6000);
+    CHECK(!slow.green && slow.interruptions > 3 && slow.lastBreak == Blocker::PresenceExpired && slow.dwellResets == slow.interruptions);
+    CHECK(slow.rawGoodTicks > 0 && slow.rawGoodTicks < slow.ticks);   // raw quality is distinct from the debounced state
+    // A waveform dropout during the dwell restarts the dwell and is attributed to stale data.
+    const auto dropout = runChain(12, 90, 1000, false, 0, {{22000, 23200}});
+    CHECK(dropout.interruptions >= 1 && dropout.lastBreak == Blocker::Stale);
+    // Warm-up is reported as such, not as presence.
+    const auto early = runChain(12, 6, 1000);
+    CHECK(!early.green && early.blocker == Blocker::Warming);
+    // Raw acquisition truth table: blocker None if and only if acquisitionGood.
+    Waveform w;
+    w.run(12, 40, 10, 0, 0, false, 1000);
+    for (uint64_t extra : {0ull, 100ull, 1000ull, 4000ull, 7000ull}) {
+        const auto d = w.feeder.parser.diagnostics(w.t + extra);
+        CHECK(d.acquisitionGood == (d.blocker == Blocker::None));
+    }
+    // Irregular breathing (strong rate modulation and noise): reported, never silently green.
+    const auto irregular = runChain(12, 150, 1000, true, .3);
+    std::printf("acquisition chain: irregular 12/min +-20%% modulation, noise .3 -> green %d at %llu ms, raw-good %.0f%%, interruptions %u, last blocker %d, spread %.2f\n",
+                irregular.green, (unsigned long long)irregular.firstGreen, 100.0 * irregular.rawGoodTicks / irregular.ticks,
+                irregular.interruptions, int(irregular.lastBreak), irregular.spread);
+    std::cout << "acquisition: raw vs debounced, explicit blockers, presence cadence cases, interruptions\n";
+}
+
 void rendererParity() {
     // The renderer evaluated at snapshot time reproduces the controller's own 50 Hz output, and
     // higher-rate extrapolation stays continuous (no phase jump between snapshots).
@@ -946,7 +1096,7 @@ void rendererParity() {
             for (uint64_t offset : {5000, 10000, 15000}) {
                 const auto f = fast.evaluate(snap, snap.timeUs + offset);
                 const double y = bytesLuma(f.rgb);
-                CHECK(std::abs(y - lastLuma) <= 2.0);   // 200 Hz sub-steps; never a jump
+                CHECK(std::abs(y - lastLuma) <= 3.0);   // largest step is the first lit hue-preserving code (about 2.7 for soft green); never a larger jump
                 lastLuma = y;
             }
         }
@@ -1063,6 +1213,8 @@ int main() {
     ledCeilingAndAmbient();
     ambientEstimator();
     ledShape();
+    ledColorFidelity();
+    acquisitionChain();
     ledPalette();
     ledStop();
     ledLumaBoundAndTransport();

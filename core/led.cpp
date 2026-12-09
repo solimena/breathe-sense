@@ -66,48 +66,62 @@ Bytes roundBytes(const Rgb& target) {
 
 Bytes Quantizer::step(const Rgb& target, int direction, double lumaLimit) {
     const double limit = std::isfinite(lumaLimit) ? std::min(lumaLimit, maxCeiling) : maxCeiling;
-    Rgb clipped{};
-    for (size_t c = 0; c < 3; ++c) clipped[c] = std::clamp(target[c], 0.0, 255.0);
+    Rgb ref{};
+    for (size_t c = 0; c < 3; ++c) ref[c] = std::isfinite(target[c]) ? std::clamp(target[c], 0.0, 255.0) : 0.0;
+    const double refNorm2 = ref[0] * ref[0] + ref[1] * ref[1] + ref[2] * ref[2];
     Bytes best{};
-    double bestCost = INFINITY;
-    // Pass 0 honours the cosmetic monotone constraint; pass 1 (only when pass 0 finds nothing)
-    // drops it. The luminance limit is never dropped.
-    for (int pass = 0; pass < 2 && !std::isfinite(bestCost); ++pass)
-    for (unsigned mask = 0; mask < 8; ++mask) {
-        Bytes candidate{};
-        bool allowed = true;
-        double error[3];
-        for (size_t c = 0; c < 3; ++c) {
-            const double low = std::floor(clipped[c]);
-            const double value = (mask >> c & 1) && low < 255 && clipped[c] > low ? low + 1 : low;
-            candidate[c] = static_cast<uint8_t>(value);
-            error[c] = value - clipped[c];
-            // The monotone constraint relaxes only when the target itself moved against the
-            // envelope direction by more than one code (a hue crossfade), never for rounding.
-            if (pass == 0 && valid_ && direction > 0 && candidate[c] < previous_[c] && clipped[c] >= previous_[c] - 1) allowed = false;
-            if (pass == 0 && valid_ && direction < 0 && candidate[c] > previous_[c] && clipped[c] <= previous_[c] + 1) allowed = false;
-        }
-        if (!allowed) continue;
-        if (luma({double(candidate[0]), double(candidate[1]), double(candidate[2])}) > limit + 1e-9) continue;
-        const double ey = lumaWeights[0] * error[0] + lumaWeights[1] * error[1] + lumaWeights[2] * error[2];
-        const double chroma = (error[0] - ey) * (error[0] - ey) + (error[1] - ey) * (error[1] - ey) +
-                              (error[2] - ey) * (error[2] - ey);
-        const double cost = ey * ey + chromaPenalty * chroma;
-        if (cost < bestCost) {
-            bestCost = cost;
-            best = candidate;
-        }
-    }
-    // No candidate satisfies the limit (target above the limit, which callers must not produce):
-    // scale the floor candidate down until it does, ending in exact dark.
-    if (!std::isfinite(bestCost)) {
-        best = {static_cast<uint8_t>(clipped[0]), static_cast<uint8_t>(clipped[1]), static_cast<uint8_t>(clipped[2])};
-        while (luma({double(best[0]), double(best[1]), double(best[2])}) > limit + 1e-9 && (best[0] | best[1] | best[2]))
-            for (auto& channel : best) channel = static_cast<uint8_t>(channel * 3 / 4);
-    }
     // A target of exactly zero is always exactly dark.
-    if (clipped[0] == 0 && clipped[1] == 0 && clipped[2] == 0) best = {};
+    if (refNorm2 == 0) {
+        previous_ = best;
+        previousLuma_ = 0;
+        valid_ = true;
+        return best;
+    }
+    const double wanted = luma(ref);
+    // Colour fidelity first. A candidate is admissible only if its direction in RGB lies within
+    // hueTolerance of the target colour, so no single-channel (red/blue/green-only) or other
+    // off-palette triplet can ever be transmitted. Exact black is always admissible: when no
+    // hue-preserving code is near the target the output is dark, which lengthens the dark plateau
+    // and makes the first lit step larger instead of hiding the cost behind a wrong hue.
+    // Pass 0 also keeps the luminance monotone with the envelope direction; pass 1 drops that
+    // cosmetic rule if nothing fits. The luminance limit and the hue bound are never dropped.
+    double bestCost = INFINITY;
+    for (int pass = 0; pass < 2 && !std::isfinite(bestCost); ++pass) {
+        const auto monotone = [&](double y) {
+            if (pass > 0 || !valid_) return true;
+            if (direction > 0) return !(y < previousLuma_ - 1e-9 && wanted >= previousLuma_ - 1);
+            if (direction < 0) return !(y > previousLuma_ + 1e-9 && wanted <= previousLuma_ + 1);
+            return true;
+        };
+        if (monotone(0)) {
+            bestCost = wanted * wanted;
+            best = {};
+        }
+        int low[3], high[3];
+        for (size_t c = 0; c < 3; ++c) {
+            low[c] = std::max(0, static_cast<int>(std::floor(ref[c])) - 1);
+            high[c] = std::min(255, static_cast<int>(std::floor(ref[c])) + 2);
+        }
+        for (int r = low[0]; r <= high[0]; ++r)
+            for (int g = low[1]; g <= high[1]; ++g)
+                for (int b = low[2]; b <= high[2]; ++b) {
+                    const double norm2 = double(r) * r + double(g) * g + double(b) * b;
+                    if (norm2 == 0) continue;
+                    const double dot = r * ref[0] + g * ref[1] + b * ref[2];
+                    const double cos2 = dot * dot / (norm2 * refNorm2);
+                    if (dot <= 0 || cos2 < hueCos2) continue;
+                    const double y = luma({double(r), double(g), double(b)});
+                    if (y > limit + 1e-9 || !monotone(y)) continue;
+                    const double cost = (y - wanted) * (y - wanted) + hueWeight * (1 - cos2);
+                    if (cost < bestCost) {
+                        bestCost = cost;
+                        best = {static_cast<uint8_t>(r), static_cast<uint8_t>(g), static_cast<uint8_t>(b)};
+                    }
+                }
+    }
+    if (!std::isfinite(bestCost)) best = {};
     previous_ = best;
+    previousLuma_ = luma({double(best[0]), double(best[1]), double(best[2])});
     valid_ = true;
     return best;
 }

@@ -198,17 +198,32 @@ Diagnostics RadarProvider::diagnostics(uint64_t now) const {
     d.presenceAgeMs = presenceSeen_ ? now - lastPresence_ : 0;
     d.frameAgeMs = lastFrame_ ? now - lastFrame_ : 0;
     const auto e = estimate(now);
+    d.cycles = e.cycles;
+    d.periodSpread = e.periodSpread;
+    const auto state = presence(now);
     if (!raw_.any) d.signal = Signal::NoData;
     else if (d.waveformAgeMs > gapMs()) d.signal = Signal::Stale;
     else if (!lastWaveFinite_) d.signal = Signal::Invalid;
-    else if (presence(now) == Presence::Absent) d.signal = Signal::Absent;
-    else if (presence(now) == Presence::Unknown) d.signal = Signal::AmbiguousPresence;
+    else if (state == Presence::Absent) d.signal = Signal::Absent;
+    else if (state == Presence::Unknown) d.signal = Signal::AmbiguousPresence;
     else if (e.cycles < 3 || !std::isfinite(e.rate.value)) d.signal = Signal::WarmingUp;
     else if (e.rate.value < specifiedRateMin || e.rate.value > observedRateMax) d.signal = Signal::UnsupportedRange;
     else d.signal = e.rate.quality == Quality::Valid ? Signal::Ok : Signal::Unverified;
-    const bool carriesEstimate = d.signal == Signal::UnsupportedRange || d.signal == Signal::Unverified ||
-                                 d.signal == Signal::Ok;
-    d.acquisitionGood = carriesEstimate && d.presenceFresh && signalAcquired(e);
+    // Blockers: same order, but presence is split into its distinct causes and the estimate into
+    // warm-up, missing rate, out-of-domain rate and irregular period spread.
+    if (!raw_.any) d.blocker = Blocker::NoData;
+    else if (d.waveformAgeMs > gapMs()) d.blocker = Blocker::Stale;
+    else if (!lastWaveFinite_) d.blocker = Blocker::NonFinite;
+    else if (state == Presence::Absent) d.blocker = Blocker::Absent;
+    else if (present_ && multiAmbiguous_) d.blocker = Blocker::MultiTarget;
+    else if (!presenceSeen_) d.blocker = Blocker::PresenceNeverReported;
+    else if (state == Presence::Unknown) d.blocker = Blocker::PresenceExpired;
+    else if (e.cycles < 3) d.blocker = Blocker::Warming;
+    else if (!std::isfinite(e.rate.value)) d.blocker = Blocker::RateMissing;
+    else if (e.rate.value < observedRateMin || e.rate.value > observedRateMax) d.blocker = Blocker::RateOutOfDomain;
+    else if (!std::isfinite(e.periodSpread) || e.periodSpread > .25) d.blocker = Blocker::Irregular;
+    else d.blocker = Blocker::None;
+    d.acquisitionGood = d.blocker == Blocker::None && signalAcquired(e);
     return d;
 }
 }

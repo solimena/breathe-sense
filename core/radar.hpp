@@ -33,9 +33,19 @@ struct RawSample {
     bool any = false;
 };
 
+// The first reason raw acquisition is not available, in precedence order. None means every
+// instantaneous criterion holds (this is raw quality, before any debounce dwell).
+enum class Blocker : uint8_t {
+    None, NoData, Stale, NonFinite, Absent, MultiTarget, PresenceNeverReported, PresenceExpired,
+    Warming, RateMissing, RateOutOfDomain, Irregular
+};
+
 struct Diagnostics {
     Signal signal = Signal::NoData;
-    bool acquisitionGood = false;
+    Blocker blocker = Blocker::NoData;
+    uint32_t cycles = 0;
+    double periodSpread = missing();
+    bool acquisitionGood = false;   // raw (instantaneous) acquisition: blocker == None
     uint64_t waveformAgeMs = 0, presenceAgeMs = 0, frameAgeMs = 0;
     double waveformHz = missing();
     // presenceFresh: the controller's own presence() is Present (a report within 5 s and no unresolved
@@ -43,6 +53,25 @@ struct Diagnostics {
     bool presenceSeen = false, presenceFresh = false, multiTarget = false;
     uint64_t targetEvidenceAgeMs = 0;
     uint32_t gapMs = 0;
+};
+
+// Counts how often raw acquisition was lost before the debounce dwell completed, and why. Used by
+// firmware diagnostics and host tests; it never feeds back into any decision.
+class AcquisitionTrace {
+public:
+    void update(const Diagnostics& d, bool debounced) {
+        if (previous_ && !d.acquisitionGood && !debounced) {
+            ++interruptions_;
+            lastBlocker_ = d.blocker;
+        }
+        previous_ = d.acquisitionGood;
+    }
+    uint32_t interruptions() const { return interruptions_; }
+    Blocker lastBlocker() const { return lastBlocker_; }
+private:
+    bool previous_ = false;
+    uint32_t interruptions_ = 0;
+    Blocker lastBlocker_ = Blocker::None;
 };
 
 // Seeed UART frame, bounded independently of declared packet length.

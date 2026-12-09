@@ -132,6 +132,7 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
         ambient_ = led::ambientFloorFraction;
         candidate_ = good_ = false;
         candidateSince_ = now;
+        dwellResets_ = 0;
         quantizer_.reset();
         pace_ = goal_ = accepted_ = previousAccepted_ = cfg.pace;
         validSeen_ = invalidSeen_ = dwelling_ = comfort_ = recovering_ = false;
@@ -255,11 +256,15 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
     // Bench: colour follows debounced acquisition quality, with a slow slew in both directions.
     // Continuing guidance during signal loss never changes the envelope, only the colour.
     if (in.signalGood != candidate_) {
+        if (candidate_ && !good_) ++dwellResets_;
         candidate_ = in.signalGood;
         candidateSince_ = now;
     }
-    if (!good_ && candidate_ && now - candidateSince_ >= 8000) good_ = true;
-    if (good_ && !candidate_ && now - candidateSince_ >= 4000) good_ = false;
+    if (!good_ && candidate_ && now - candidateSince_ >= led::signalUpDwellMs) good_ = true;
+    if (good_ && !candidate_ && now - candidateSince_ >= led::signalDownDwellMs) good_ = false;
+    out.signalCandidate = candidate_;
+    out.signalDwellMs = static_cast<uint32_t>(std::min<uint64_t>(now - candidateSince_, 0xffffffffu));
+    out.signalDwellResets = dwellResets_;
     mix_ += std::clamp((good_ ? 1.0 : 0.0) - mix_, -dt / 3, dt / 3);
     const bool bench = config_.palette == led::PaletteId::BenchGreenWhite;
     const double mix = bench ? mix_ : color_;

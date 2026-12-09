@@ -39,6 +39,8 @@ constexpr double ambientFullLux = 100;        // lux at which the ceiling is ful
 constexpr double startupSeconds = 6;          // smooth amplitude ramp after authorization
 constexpr double ambientTau = 8;              // seconds, first-order filter
 constexpr double ambientSlew = .05;           // max fraction change per second
+constexpr uint32_t signalUpDwellMs = 8000;    // raw acquisition must hold this long before green
+constexpr uint32_t signalDownDwellMs = 4000;  // raw loss must hold this long before white
 
 constexpr Rgb white{245, 245, 245};           // appearance reference #F5F5F5, not a calibrated drive
 constexpr Rgb softGreen{143, 217, 170};       // appearance reference #8FD9AA, not a calibrated drive
@@ -83,20 +85,25 @@ double startupGain(double elapsedSeconds);
 // Perceptual mapping of the envelope: gamma power law, exactly 0 at env 0.
 double perceptual(double envelope);
 
-// Joint, monotonic 8-bit quantizer. Deterministic, no temporal dithering. Chooses among the 8
-// floor/ceil neighbours the triple with the smallest weighted luminance error plus a penalised
-// chroma error. While direction != 0 each channel is constrained to be monotone with the
-// previous output, so a fixed-envelope half-cycle cannot step backwards.
+// Hue-preserving 8-bit quantizer. Deterministic, no temporal dithering. Searches the integer
+// triplets near the target, admits only those within hueToleranceDegrees of the target colour (or
+// exact black), and picks the smallest luminance error plus a small hue penalty. While
+// direction != 0 the output luminance is monotone with the envelope direction.
 class Quantizer {
 public:
     // lumaLimit is a hard bound on the nominal luminance of the transmitted bytes, applied after
     // quantization (candidates above it are rejected; the all-floor candidate always satisfies it
     // for a target within the limit). It is also clamped to maxCeiling regardless of the caller.
     Bytes step(const Rgb& target, int direction, double lumaLimit = maxCeiling);
-    void reset() { previous_ = {}; valid_ = false; }
-    static constexpr double chromaPenalty = .15;
+    void reset() { previous_ = {}; previousLuma_ = 0; valid_ = false; }
+    // Maximum angle between the transmitted triplet and the target colour in RGB space. Candidate
+    // value, not photometrically validated: it bounds hue error in code space only.
+    static constexpr double hueToleranceDegrees = 6;
+    static constexpr double hueCos2 = .98907;   // cos(6 deg)^2
+    static constexpr double hueWeight = 300;    // cost of residual angle against luminance error
 private:
     Bytes previous_{};
+    double previousLuma_ = 0;
     bool valid_ = false;
 };
 Bytes roundBytes(const Rgb& target);

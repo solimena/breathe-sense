@@ -99,6 +99,10 @@ struct Output {
     double colorMix = 0, ceilingLuma = 0, ambientLuma = 0, startupGain = 0;
     led::PaletteId palette = led::PaletteId::Production;
     bool signalGood = false;   // debounced acquisition quality (colour only; not validation)
+    // Debounce evidence: the raw instantaneous candidate, how long it has held its value, and how
+    // many times it was lost before the up-dwell completed.
+    bool signalCandidate = false;
+    uint32_t signalDwellMs = 0, signalDwellResets = 0;
     double inhaleFraction = missing(), requestedTiming = missing(), acceptedTiming = missing();
     std::array<uint8_t, 3> rgb{};
     bool active = false, closedLoop = false;
@@ -126,6 +130,7 @@ private:
     double phase_ = 0, pace_ = 0, goal_ = 0, accepted_ = 0, previousAccepted_ = 0;
     double color_ = 0, ambient_ = led::ambientFloorFraction, mix_ = 0;
     uint64_t candidateSince_ = 0;
+    uint32_t dwellResets_ = 0;
     bool candidate_ = false, good_ = false;
     led::Quantizer quantizer_;
 };
