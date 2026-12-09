@@ -33,3 +33,11 @@ These are subordinate evidence requirements mapped to existing IDs, not a relaxa
 
 Acceptance is NOT RUN for new candidates. Freeze quantitative benchmark limits before evaluation; retain existing G1 targets and review any future policy or measurement-domain amendment.
 
+
+## LED always-lit guidance and diagnostics (software evidence; physical acceptance pending)
+
+| ID | Required evidence | Gate |
+|---|---|---|
+| AC-LED01 | Active guidance never transmits RGB(0,0,0) (controller ticks and 50/100/200 Hz renderer frames), minimum ≥ 1 code and ≥ 10 % of the permitted peak by default, peak/ceiling unchanged, pure white/green only, no black frame at white↔green switches; STOP, termination and faults fully dark | C1 software; **owner optical acceptance NOT RUN** |
+| AC-LED02 | Degradation (unknown presence, poor quality, missing estimate, short absence flicker) never terminates an authorized session; confirmed absence, STOP, discomfort, fault, clock fault, deadline do; sustained 600 s session with intermittent degradation | C1 software |
+| AC-LED03 | Persistent diagnostics: exact termination reason and context, every dark interval with cause, levels, requested vs transmitted RGB, renderer statistics, remaining duration | C1 software; hardware cause of the owner's observed stop NOT RUN |

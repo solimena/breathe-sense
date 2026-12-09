@@ -62,3 +62,12 @@ All planned assertions/physical checks NOT RUN. No code or schema changes in the
 | #24 fallback + 1:1 → 2:3 → 1:1 program | `Config::program`, controller | `contract`: timingProgram | Lab UI protocol comparison table, parity ABI inputs (not yet added) |
 
 All physical and clinical checks NOT RUN.
+
+## Always-lit guidance, termination audit and diagnostics (owner test 2026-12-09; software verification only)
+
+| Requirement | Implementation | Verification (host/CI) | Not run |
+|---|---|---|---|
+| Never RGB(0,0,0) during active guidance; minimum 10 % of permitted peak, configurable, ≥ 1 code; peak unchanged; no black at palette switch | `led::scalarTarget`, `Renderer::evaluate`, `Config::minimum`, `Snapshot::minFraction` | `contract`: alwaysLitGuidance, ledShape, ledPalette | Owner optical acceptance, calibration of the minimum |
+| Smooth luminance, temporal dithering, low-intensity evaluation | `Renderer` accumulator, `Config::dither` | `contract`: lowIntensityRendering | Flicker perception, LED PWM interaction, jitter on target |
+| Degradation does not terminate; absence/STOP/fault/clock/deadline do | `SessionController::step` (unchanged semantics, now tested) | `contract`: terminationSemantics (600 s sustained) | Cause of the observed stop on hardware |
+| Persistent diagnostics and dark-interval causes | `led::DarkLog`, `DarkCause`, `LiveDiag`, `/api/v1/diag`, `web/device-view.mjs` | `contract`, `device-view.test.mjs`, `firmware-policy.test.mjs`, browser smoke | Real-device diagnostics after a termination |
