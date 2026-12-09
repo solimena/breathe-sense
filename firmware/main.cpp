@@ -1,5 +1,6 @@
 #include "device.hpp"
 #include "radar.hpp"
+#include <algorithm>
 #include <Wire.h>
 #include <esp_task_wdt.h>
 #include <esp_timer.h>
@@ -9,15 +10,157 @@ QueueHandle_t starts, observations, rawFrames, beats;
 std::atomic<unsigned> stopRequest{0};
 std::atomic<bool> returnPace{false};
 std::atomic<uint32_t> recordingSession{0}, beatDrops{0};
+std::atomic<unsigned> renderRequest{0};
+std::atomic<bool> benchRequest{false};
 namespace {
 portMUX_TYPE latestLock = portMUX_INITIALIZER_UNLOCKED;
+portMUX_TYPE renderLock = portMUX_INITIALIZER_UNLOCKED;
 Snapshot latest;
+LiveDiag latestDiag;
 std::atomic<float> ambient{NAN};
+std::atomic<uint32_t> ambientSeq{0};
 std::atomic<bool> fatal{false};
 constexpr int ledPin = 1;
 HardwareSerial uart(1);
 RadarProvider radar;
 SessionController controller(false);
+
+// ---- LED transport ---------------------------------------------------------------------------------
+// The renderer task is the only writer of the LED. The control task publishes the latest coherent
+// snapshot (latest wins, no queue) and invalidates a terminated generation before anything else.
+// WS2812 wire order is GRB: rgbLedWriteOrdered(GRB) takes logical (R,G,B) and was verified against
+// the pinned Arduino-ESP32 3.3.9 source, where the default order is also GRB. Its transmit call
+// waits without a timeout, so the renderer task is supervised by the task watchdog and a heartbeat.
+led::Snapshot renderLatest;
+std::atomic<uint32_t> terminatedGeneration{0};
+std::atomic<uint64_t> renderHeartbeatMs{0};
+TaskHandle_t renderTask = nullptr;
+struct RenderStats {
+    uint32_t hz = 100, frames = 0, writes = 0, overruns = 0, maxJitterUs = 0, maxWriteUs = 0;
+    uint8_t written[3]{};
+} renderStats;
+
+void writeLed(const uint8_t rgb[3]) { rgbLedWriteOrdered(ledPin, LED_COLOR_ORDER_GRB, rgb[0], rgb[1], rgb[2]); }
+
+bool sessionLive() {
+    led::Snapshot snap;
+    portENTER_CRITICAL(&renderLock);
+    snap = renderLatest;
+    portEXIT_CRITICAL(&renderLock);
+    return snap.active && snap.generation > terminatedGeneration.load();
+}
+
+// Dark-frame benchmark of the pinned driver at 50, 100 and 200 Hz. No light is emitted: every frame
+// is RGB(0,0,0) but has the same 24-symbol transmission and scheduling cost as a lit frame.
+void runBench() {
+    Serial.println("LED benchmark: dark frames only, 5 s each at 50, 100 and 200 Hz. Do not start a session.");
+    for (uint32_t hz : {50u, 100u, 200u}) {
+        const uint64_t period = 1000000ULL / hz;
+        const uint64_t start = esp_timer_get_time();
+        uint64_t next = start + period, maxWrite = 0, sumWrite = 0;
+        int64_t maxLate = 0;
+        uint32_t frames = 0, overruns = 0;
+        const uint8_t darkRgb[3] = {0, 0, 0};
+        while (esp_timer_get_time() - start < 5000000ULL) {
+            if (sessionLive()) { Serial.println("LED benchmark aborted: a session is active."); return; }
+            while (static_cast<int64_t>(esp_timer_get_time() - next) < 0) vTaskDelay(1);
+            const uint64_t before = esp_timer_get_time();
+            const int64_t late = static_cast<int64_t>(before - next);
+            if (late > maxLate) maxLate = late;
+            if (late > static_cast<int64_t>(period)) ++overruns;
+            writeLed(darkRgb);
+            const uint64_t took = esp_timer_get_time() - before;
+            sumWrite += took;
+            if (took > maxWrite) maxWrite = took;
+            ++frames;
+            next += period;
+            if (static_cast<int64_t>(esp_timer_get_time() - next) > static_cast<int64_t>(period)) next = esp_timer_get_time() + period;
+            renderHeartbeatMs = esp_timer_get_time() / 1000;
+            esp_task_wdt_reset();
+        }
+        Serial.printf("bench hz=%lu frames=%lu write_us_mean=%lu write_us_max=%lu wake_late_us_max=%lld overruns=%lu\n",
+                      static_cast<unsigned long>(hz), static_cast<unsigned long>(frames),
+                      static_cast<unsigned long>(frames ? sumWrite / frames : 0), static_cast<unsigned long>(maxWrite),
+                      static_cast<long long>(maxLate), static_cast<unsigned long>(overruns));
+    }
+    Serial.println("LED benchmark done.");
+}
+
+void ledTask(void*) {
+    if (esp_task_wdt_add(nullptr) != ESP_OK) fatal = true;
+    led::Renderer renderer;
+    led::Snapshot snap;
+    uint8_t last[3]{};
+    bool haveLast = false;
+    uint64_t next = esp_timer_get_time(), lastWrite = 0, previousWake = 0;
+    for (;;) {
+        const unsigned requested = renderRequest.exchange(0);
+        if (requested == 50 || requested == 100 || requested == 200) {
+            portENTER_CRITICAL(&renderLock);
+            renderStats.hz = requested;
+            portEXIT_CRITICAL(&renderLock);
+        }
+        const uint64_t period = 1000000ULL / renderStats.hz;
+        uint64_t now = esp_timer_get_time();
+        bool notified = false;
+        if (next > now) {
+            const TickType_t ticks = pdMS_TO_TICKS((next - now + 999) / 1000);
+            notified = ulTaskNotifyTake(pdTRUE, ticks ? ticks : 1) > 0;
+        }
+        const uint64_t t0 = esp_timer_get_time();
+        renderHeartbeatMs = t0 / 1000;
+        if (!notified) {
+            if (previousWake) {
+                const int64_t interval = static_cast<int64_t>(t0 - previousWake);
+                const uint32_t jitter = static_cast<uint32_t>(interval > static_cast<int64_t>(period) ? interval - period : period - interval);
+                if (jitter > renderStats.maxJitterUs) renderStats.maxJitterUs = jitter;
+            }
+            previousWake = t0;
+            next += period;
+            if (static_cast<int64_t>(t0 - next) > static_cast<int64_t>(period)) {
+                ++renderStats.overruns;
+                next = t0 + period;
+            }
+        }
+        portENTER_CRITICAL(&renderLock);
+        snap = renderLatest;
+        portEXIT_CRITICAL(&renderLock);
+        const bool permitted = snap.active && snap.generation > terminatedGeneration.load();
+        led::Frame frame;
+        if (permitted) frame = renderer.evaluate(snap, t0);
+        else renderer.reset();
+        ++renderStats.frames;
+        const uint64_t refresh = frame.dark ? 100000ULL : 250000ULL;
+        if (!haveLast || memcmp(frame.rgb.data(), last, 3) != 0 || t0 - lastWrite >= refresh) {
+            writeLed(frame.rgb.data());
+            const uint64_t w1 = esp_timer_get_time();
+            const uint32_t took = static_cast<uint32_t>(w1 - t0);
+            memcpy(last, frame.rgb.data(), 3);
+            haveLast = true;
+            lastWrite = w1;
+            ++renderStats.writes;
+            if (took > renderStats.maxWriteUs) renderStats.maxWriteUs = took;
+            memcpy(renderStats.written, last, 3);
+            // A termination that arrived while the transmission was in flight is honoured at once.
+            if (!frame.dark && snap.generation <= terminatedGeneration.load()) {
+                const uint8_t darkRgb[3] = {0, 0, 0};
+                writeLed(darkRgb);
+                memcpy(last, darkRgb, 3);
+                memcpy(renderStats.written, darkRgb, 3);
+                renderer.reset();
+            }
+        }
+        esp_task_wdt_reset();
+        if (benchRequest.exchange(false)) {
+            if (sessionLive()) Serial.println("LED benchmark refused: a session is active.");
+            else {
+                runBench();
+                haveLast = false;
+                next = esp_timer_get_time();
+            }
+        }
+    }
+}
 
 void luxTask(void*) {
     Wire.begin(22, 23);
@@ -34,6 +177,7 @@ void luxTask(void*) {
                 ambient = ((high << 8) | low) / 1.2f;
             } else ambient = NAN;
         } else ambient = NAN;
+        ++ambientSeq;
         vTaskDelay(pdMS_TO_TICKS(820));
     }
 }
@@ -41,41 +185,72 @@ void luxTask(void*) {
 void controlTask(void*) {
     if (esp_task_wdt_add(nullptr) != ESP_OK) fatal = true;
     Snapshot current;
+    LiveDiag diag;
     Command settings;
-    uint64_t lastLog = 0;
-    uint32_t frameSequence = 0, dropped = 0, rawDropped = 0;
+    led::AmbientEstimator ambientEstimator;
+    uint64_t lastLog = 0, lastDrain = 0, sessionStart = 0;
+    uint32_t frameSequence = 0, dropped = 0, rawDropped = 0, generation = 0, luxSequence = 0;
     TickType_t wake = xTaskGetTickCount();
     for (;;) {
         const auto now = clockMs();
+        // Frames drained in one tick share this receive time. The actual sample time lies within
+        // `uncertainty` before it and is never reconstructed.
+        const uint32_t uncertainty = lastDrain && now >= lastDrain ? static_cast<uint32_t>(std::min<uint64_t>(now - lastDrain, 1000)) : 0;
         for (int i = 0; i < 768 && uart.available(); ++i) {
-            const auto frame = radar.feed(uint8_t(uart.read()), now);
+            const auto frame = radar.feed(uint8_t(uart.read()), now, uncertainty);
             if (frame.bytes && current.guide.active && settings.raw) {
-                Raw raw{now, current.session, frame.sequence, frame.type, uint16_t(frame.size + 9), {}};
+                Raw raw{now, current.session, frame.sequence, frame.type, uint16_t(frame.size + 9), uncertainty, {}};
                 memcpy(raw.bytes, frame.bytes, raw.size);
                 if (xQueueSend(rawFrames, &raw, 0) != pdTRUE) ++rawDropped;
             }
         }
+        lastDrain = now;
+        const uint32_t sequence = ambientSeq.load();
+        if (sequence != luxSequence) {
+            luxSequence = sequence;
+            ambientEstimator.sample(ambient.load());
+        }
+        const bool wasActive = current.guide.active;
         Input in;
         Command requested;
-        if (xQueueReceive(starts, &requested, 0) == pdTRUE && !current.guide.active) {
+        if (xQueueReceive(starts, &requested, 0) == pdTRUE && !wasActive) {
             settings = requested;
             in.start = in.consent = true;
         }
         const auto stop = stopRequest.exchange(0);
         in.stop = stop == 1;
         in.discomfort = stop == 2;
-        in.fault = fatal.load();
+        // A renderer that stops running cannot be trusted to darken the LED: treat as a fatal fault.
+        const bool rendererStalled = wasActive && now > renderHeartbeatMs.load() + 250;
+        in.fault = fatal.load() || rendererStalled;
         in.previousPace = returnPace.exchange(false);
         in.presence = radar.presence(now);
-        in.lux = ambient.load();
+        in.lux = ambientEstimator.value();
+        const auto radarDiag = radar.diagnostics(now);
+        in.signalGood = radarDiag.acquisitionGood;
         auto filtered = radar.estimate(now);
         in.rate = filtered.rate;
         in.phase = filtered.phase;
         in.cycles = filtered.cycles;
-        const bool wasActive = current.guide.active;
         current.guide = controller.step(in, settings.config, now);
-        // STOP and every supervisor termination arrive here before telemetry or storage.
-        rgbLedWrite(ledPin, current.guide.rgb[0], current.guide.rgb[1], current.guide.rgb[2]);
+        if (current.guide.reason == Reason::Started) {
+            ++generation;
+            sessionStart = now;
+            diag.termination = Reason::None;
+        }
+        // STOP and every supervisor termination invalidate the generation here, before telemetry or
+        // storage, and wake the renderer so the dark frame is written immediately.
+        if (!current.guide.active) terminatedGeneration.store(generation);
+        {
+            const led::Snapshot snap{generation, now * 1000ULL, std::isfinite(current.guide.phase) ? current.guide.phase : 0.0,
+                                     current.guide.pace, std::isfinite(current.guide.inhaleFraction) ? current.guide.inhaleFraction : .5,
+                                     current.guide.brightnessCap, current.guide.startupGain, current.guide.colorMix,
+                                     current.guide.palette, current.guide.active};
+            portENTER_CRITICAL(&renderLock);
+            renderLatest = snap;
+            portEXIT_CRITICAL(&renderLock);
+            if (!current.guide.active && wasActive && renderTask) xTaskNotifyGive(renderTask);
+        }
         if (current.guide.reason == Reason::Started) {
             current.session = esp_random();
             if (!current.session) current.session = 1;
@@ -87,6 +262,8 @@ void controlTask(void*) {
             current.q = settings.config.q;
             current.authorizedPace = settings.config.pace;
             current.requestedTarget = settings.config.target;
+            current.palette = settings.config.palette;
+            current.ceiling = settings.config.ceiling;
             frameSequence = dropped = rawDropped = 0;
             beatDrops = 0;
             recordingSession = settings.record ? current.session : 0;
@@ -94,6 +271,8 @@ void controlTask(void*) {
         if (wasActive && !current.guide.active) {
             recordingSession = 0;
             bleDeactivate();
+            diag.termination = current.guide.reason;
+            diag.terminatedAtMs = now;
         }
         current.now = now;
         current.rate = radar.rate(now);
@@ -102,8 +281,9 @@ void controlTask(void*) {
         current.estimate = filtered.rate;
         current.distance = radar.distance(now);
         current.filtered = filtered.filtered;
-        current.vendorBreath = std::isfinite(filtered.filtered) ? radar.breath : missing();
-        current.lux = in.lux;
+        // Raw vendor displacement stays visible while it is fresh, independent of estimator validity.
+        current.vendorBreath = radar.raw().any && radarDiag.waveformAgeMs <= radarDiag.gapMs ? radar.raw().breath : missing();
+        current.lux = ambient.load();
         current.presence = in.presence;
         current.revision = radar.revision;
         current.malformed = radar.malformed;
@@ -119,8 +299,52 @@ void controlTask(void*) {
             lastLog = now;
             if (xQueueSend(observations, &current, 0) != pdTRUE) ++dropped;
         }
+        // Live diagnostics.
+        diag.now = now;
+        diag.sessionActive = current.guide.active;
+        if (current.guide.active || wasActive) diag.sessionElapsedMs = now - sessionStart;
+        for (int i = 0; i < 3; ++i) diag.command[i] = current.guide.rgb[i];
+        diag.intensity = current.guide.brightness;
+        diag.cap = current.guide.brightnessCap;
+        diag.ceiling = current.guide.ceilingLuma;
+        diag.ambientLuma = current.guide.ambientLuma;
+        diag.gain = current.guide.startupGain;
+        diag.mix = current.guide.colorMix;
+        diag.palette = static_cast<uint8_t>(current.guide.palette);
+        diag.signalGood = current.guide.signalGood;
+        portENTER_CRITICAL(&renderLock);
+        diag.renderHz = renderStats.hz;
+        diag.renderFrames = renderStats.frames;
+        diag.renderWrites = renderStats.writes;
+        diag.renderOverruns = renderStats.overruns;
+        diag.renderMaxJitterUs = renderStats.maxJitterUs;
+        diag.renderMaxWriteUs = renderStats.maxWriteUs;
+        memcpy(diag.written, renderStats.written, 3);
+        portEXIT_CRITICAL(&renderLock);
+        diag.luxRaw = ambient.load();
+        diag.luxEffective = ambientEstimator.value();
+        diag.luxSelf = ambientEstimator.selfIllumination();
+        diag.raw = radar.raw();
+        diag.radar = radarDiag;
+        diag.estimate = filtered;
+        diag.vendorRate = current.rate;
+        diag.vendorHeart = current.radarHeart;
+        diag.waveformFrames = radar.waveformFrames;
+        diag.presenceFrames = radar.presenceFrames;
+        diag.sameTick = radar.sameTick;
+        diag.nonFinite = radar.nonFinite;
+        diag.estimatorResets = radar.estimatorResets;
+        diag.scalarNoEstimate = radar.scalarNoEstimate;
+        diag.scalarOutOfRange = radar.scalarOutOfRange;
+        diag.malformed = radar.malformed;
+        diag.gaps = radar.gaps;
+        diag.duplicates = radar.duplicates;
+        diag.revision = radar.revision;
+        diag.presenceIntervalMin = radar.presenceIntervalMin;
+        diag.presenceIntervalMax = radar.presenceIntervalMax;
         portENTER_CRITICAL(&latestLock);
         latest = current;
+        latestDiag = diag;
         portEXIT_CRITICAL(&latestLock);
         esp_task_wdt_reset();
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(20));
@@ -136,11 +360,18 @@ Snapshot snapshot() {
     portEXIT_CRITICAL(&latestLock);
     return copy;
 }
+LiveDiag diagnostics() {
+    LiveDiag copy;
+    portENTER_CRITICAL(&latestLock);
+    copy = latestDiag;
+    portEXIT_CRITICAL(&latestLock);
+    return copy;
+}
 }
 
 void setup() {
     using namespace device;
-    rgbLedWrite(1, 0, 0, 0);
+    rgbLedWriteOrdered(1, LED_COLOR_ORDER_GRB, 0, 0, 0);
     Serial.begin(115200);
     uart.setRxBufferSize(4096);
     uart.begin(115200, SERIAL_8N1, 17, 16);
@@ -152,7 +383,9 @@ void setup() {
     const esp_task_wdt_config_t watchdog{1000, 0, true};
     if (esp_task_wdt_reconfigure(&watchdog) != ESP_OK && esp_task_wdt_init(&watchdog) != ESP_OK)
         fatal = true;
+    renderHeartbeatMs = clockMs();
     if (!starts || !observations || !rawFrames || !beats ||
+        xTaskCreate(ledTask, "led", 3072, nullptr, 4, &renderTask) != pdPASS ||
         xTaskCreate(controlTask, "control", 6144, nullptr, 5, nullptr) != pdPASS) {
         Serial.println("Control initialization failed. Unplug USB.");
         return;

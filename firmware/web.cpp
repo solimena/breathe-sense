@@ -57,6 +57,60 @@ String row(const Snapshot& s) {
     return out + ']';
 }
 
+
+const char* const signalNames[] = {"no_data", "stale", "invalid", "absent", "ambiguous_presence", "warming_up",
+                                   "unsupported_range", "unverified", "ok"};
+const char* const qualityNames[] = {"missing", "unverified", "valid", "invalid", "stale"};
+String jsonBool(bool value) { return value ? "true" : "false"; }
+String metric(const Metric& m) {
+    return "{\"value\":" + num(m.value) + ",\"quality\":\"" + qualityNames[static_cast<int>(m.quality)] + "\"}";
+}
+// Named live diagnostics. Receive times are control-tick times; sample times are unknown and carried
+// with an explicit uncertainty. Nothing here is a validation of any measurement.
+String diagJson(const LiveDiag& d, const Snapshot& s) {
+    String o;
+    o.reserve(1900);
+    const auto& r = d.radar;
+    char rev[16] = "null";
+    if (d.revision) snprintf(rev, sizeof(rev), "\"%u.%u.%u\"", unsigned(d.revision >> 16 & 255), unsigned(d.revision >> 8 & 255), unsigned(d.revision & 255));
+    o = "{\"schema_version\":1,\"now_ms\":" + ms(d.now) +
+        ",\"session\":{\"active\":" + jsonBool(d.sessionActive) + ",\"elapsed_ms\":" + ms(d.sessionElapsedMs) +
+        ",\"mode\":" + String(int(s.guide.mode)) + ",\"termination_reason\":" + String(int(d.termination)) +
+        ",\"terminated_at_ms\":" + ms(d.terminatedAtMs) + ",\"uptime_ms\":" + ms(d.now) + "}" +
+        ",\"led\":{\"palette\":\"" + (d.palette ? "bench_green_white" : "production") + "\",\"command_rgb\":[" +
+        String(d.command[0]) + "," + String(d.command[1]) + "," + String(d.command[2]) + "],\"written_rgb\":[" +
+        String(d.written[0]) + "," + String(d.written[1]) + "," + String(d.written[2]) + "],\"intensity\":" + num(d.intensity, 6) +
+        ",\"scale_cap\":" + num(d.cap, 6) + ",\"ceiling_luma_code\":" + num(d.ceiling, 1) + ",\"ambient_luma_code\":" +
+        num(d.ambientLuma, 3) + ",\"startup_gain\":" + num(d.gain, 3) + ",\"color_mix\":" + num(d.mix, 3) +
+        ",\"signal_good\":" + jsonBool(d.signalGood) + ",\"render_hz\":" + String(d.renderHz) + ",\"render_frames\":" +
+        String(d.renderFrames) + ",\"render_writes\":" + String(d.renderWrites) + ",\"render_overruns\":" +
+        String(d.renderOverruns) + ",\"render_max_jitter_us\":" + String(d.renderMaxJitterUs) + ",\"render_max_write_us\":" +
+        String(d.renderMaxWriteUs) + "}" +
+        ",\"ambient\":{\"lux_raw\":" + num(d.luxRaw, 1) + ",\"lux_effective\":" + num(d.luxEffective, 1) +
+        ",\"self_illumination_estimate\":" + num(d.luxSelf, 1) + "}" +
+        ",\"radar\":{\"signal\":\"" + signalNames[static_cast<int>(r.signal)] + "\",\"acquisition_good\":" + jsonBool(r.acquisitionGood) +
+        ",\"waveform_age_ms\":" + ms(r.waveformAgeMs) + ",\"waveform_hz\":" + num(r.waveformHz, 2) + ",\"gap_ms\":" + String(r.gapMs) +
+        ",\"presence_seen\":" + jsonBool(r.presenceSeen) + ",\"presence_latched\":" + jsonBool(r.presentLatched) +
+        ",\"presence_age_ms\":" + ms(r.presenceAgeMs) + ",\"multi_target\":" + jsonBool(r.multiTarget) +
+        ",\"frame_age_ms\":" + ms(r.frameAgeMs) +
+        ",\"raw\":{\"total\":" + num(d.raw.total) + ",\"breath\":" + num(d.raw.breath) + ",\"cardiac\":" + num(d.raw.cardiac) +
+        ",\"rx_ms\":" + ms(d.raw.rxMs) + ",\"rx_uncertainty_ms\":" + String(d.raw.uncertaintyMs) + ",\"sequence\":" + String(d.raw.sequence) +
+        ",\"time_basis\":\"control_tick_receive\"}" +
+        ",\"estimate\":{\"rate\":" + metric(d.estimate.rate) + ",\"phase\":" + metric(d.estimate.phase) + ",\"filtered\":" +
+        num(d.estimate.filtered) + ",\"cycles\":" + String(d.estimate.cycles) + ",\"cycle_s\":" + num(d.estimate.cycleSeconds, 2) +
+        ",\"period_spread\":" + num(d.estimate.periodSpread, 3) + "}" +
+        ",\"vendor_rate\":" + metric(d.vendorRate) + ",\"vendor_heart\":" + metric(d.vendorHeart) +
+        ",\"counters\":{\"waveform_frames\":" + String(d.waveformFrames) + ",\"presence_frames\":" + String(d.presenceFrames) +
+        ",\"same_tick_samples\":" + String(d.sameTick) + ",\"non_finite\":" + String(d.nonFinite) + ",\"estimator_resets\":" +
+        String(d.estimatorResets) + ",\"scalar_no_estimate\":" + String(d.scalarNoEstimate) + ",\"scalar_out_of_range\":" +
+        String(d.scalarOutOfRange) + ",\"malformed\":" + String(d.malformed) + ",\"gaps\":" + String(d.gaps) +
+        ",\"duplicates\":" + String(d.duplicates) + ",\"presence_interval_min_ms\":" + ms(d.presenceIntervalMin) +
+        ",\"presence_interval_max_ms\":" + ms(d.presenceIntervalMax) + "}" +
+        ",\"firmware_report\":{\"raw\":" + String(d.revision) + ",\"candidate_decode\":" + String(rev) +
+        ",\"source\":\"passive frame 0xFFFF; no documented read-only request found, nothing is transmitted to the radar\"}}}";
+    return o;
+}
+
 bool append(const String& path, const String& line, size_t limit) {
     if (!mounted) return false;
     const auto free = LittleFS.totalBytes() - LittleFS.usedBytes();
@@ -79,7 +133,9 @@ void drain() {
                 ms(s.now) + ",\"time_quality\":\"receive_only\",\"profile\":{\"duration\":" +
                 String(s.duration) + ",\"baseline\":" + String(s.baseline) + ",\"post\":" + String(s.post) +
                 ",\"q\":" + num(s.q) + ",\"fallback\":" + num(s.authorizedPace) +
-                ",\"target\":null,\"min\":6,\"max\":30,\"step\":0.5,\"dwell\":30000}}";
+                ",\"target\":null,\"min\":6,\"max\":30,\"step\":0.5,\"dwell\":30000,\"palette\":\"" +
+                (s.palette == led::PaletteId::BenchGreenWhite ? "bench_green_white" : "production") +
+                "\",\"comfort_ceiling_luma_code\":" + num(s.ceiling, 1) + "}}";
             if (!append(path, meta, StoragePolicy::samples)) { ++storageErrors; continue; }
         }
         if (!append(path, row(s), StoragePolicy::samples)) ++storageErrors;
@@ -95,7 +151,7 @@ void drain() {
     for (int i = 0; i < 8 && xQueueReceive(rawFrames, &raw, 0) == pdTRUE; ++i) {
         if (!LittleFS.exists(fileName(raw.session))) continue;
         String line = "{\"rx_monotonic_ms\":" + ms(raw.now) + ",\"seq\":" + String(raw.sequence) +
-                      ",\"type\":" + String(raw.type) + ",\"frame_hex\":\"";
+                      ",\"rx_uncertainty_ms\":" + String(raw.uncertainty) + ",\"type\":" + String(raw.type) + ",\"frame_hex\":\"";
         line.reserve(line.length() + 2 * raw.size + 4);
         for (unsigned j = 0; j < raw.size; ++j) {
             line += digits[raw.bytes[j] >> 4];
@@ -192,6 +248,7 @@ void routes() {
     server.on("/style.css", HTTP_GET, [] { stream("/style.css", "text/css"); });
     server.on("/app.mjs", HTTP_GET, [] { stream("/app.mjs", "text/javascript"); });
     server.on("/report.mjs", HTTP_GET, [] { stream("/report.mjs", "text/javascript"); });
+    server.on("/device-view.mjs", HTTP_GET, [] { stream("/device-view.mjs", "text/javascript"); });
     server.on("/api/v1/events", HTTP_GET, [] {
         if (!authenticate()) return;
         // Bounded single-event SSE response. Clients resume from snapshots without a backlog.
@@ -202,6 +259,10 @@ void routes() {
         if (!authenticate()) return;
         reply(200, "{\"schema_version\":1,\"adaptive_enabled\":false,\"build_id\":\"" BS_BUILD_ID
                    "\",\"storage_errors\":" + String(storageErrors) + "}");
+    });
+    server.on("/api/v1/diag", HTTP_GET, [] {
+        if (!authenticate()) return;
+        reply(200, diagJson(diagnostics(), snapshot()));
     });
     server.on("/api/v1/start", HTTP_POST, [] {
         if (!authenticate(true)) return;
@@ -216,6 +277,11 @@ void routes() {
             reply(507); return;
         }
         command.config.pace = number("pace");
+        // Bench optical profile: explicit, off by default, bounded by Config::valid().
+        const auto palette = server.arg("palette");
+        if (palette == "bench") command.config.palette = led::PaletteId::BenchGreenWhite;
+        else if (palette.length() && palette != "production") { reply(400); return; }
+        if (server.arg("ceiling").length()) command.config.ceiling = number("ceiling");
         if (boolean("longExhale")) {
             command.config.q = .4;
             command.config.exhaleOptIn = true;
@@ -292,6 +358,14 @@ void usbService(void*) {
                     line[used] = 0;
                     if (!strcmp(line, "enable")) enableRequested = true;
                     if (!strcmp(line, "stop")) stopRequest = 1;
+                    // Bench only: dark-frame LED transport benchmark and renderer cadence. Both refuse
+                    // to act while a session is live.
+                    if (!strcmp(line, "ledbench")) benchRequest = true;
+                    if (!snapshot().guide.active) {
+                        if (!strcmp(line, "led50")) renderRequest = 50;
+                        if (!strcmp(line, "led100")) renderRequest = 100;
+                        if (!strcmp(line, "led200")) renderRequest = 200;
+                    }
                 }
                 used = 0;
             } else if (used < sizeof(line)) {
