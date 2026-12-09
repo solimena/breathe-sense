@@ -32,11 +32,17 @@ SessionController controller(false);
 // Evaluated once in setup(), before any task can light the LED. The reset reason classifies the boot
 // but never proves intent: an eligible cold boot cannot be told apart from power restoration.
 NvsStandaloneStore standaloneStore;
-// Build identity: any rebuild invalidates an existing arm (conservative incompatibility rule).
-constexpr uint16_t firmwareId() {
-    const char stamp[] = __DATE__ __TIME__;
-    return static_cast<uint16_t>(bs::standalone::crc32(reinterpret_cast<const uint8_t*>(stamp), sizeof stamp - 1));
+// Build identity (32-bit FNV-1a of the compile date/time stamp plus an optional BS_BUILD_ID define). A
+// different build stamp never consumes an arm. Limitations, stated rather than hidden: two builds with
+// an identical stamp are treated as compatible, and an incremental build that does not recompile this
+// file keeps the old stamp; CI builds from a clean tree, and records carry a schema version for migration.
+constexpr uint32_t fnv1a(const char* text, uint32_t hash = 2166136261u) {
+    return *text ? fnv1a(text + 1, (hash ^ static_cast<uint8_t>(*text)) * 16777619u) : hash;
 }
+#ifndef BS_BUILD_ID
+#define BS_BUILD_ID ""
+#endif
+constexpr uint32_t firmwareId() { return fnv1a(BS_BUILD_ID, fnv1a(__DATE__ " " __TIME__)); }
 bs::standalone::ResetClass classifyReset() {
     using bs::standalone::ResetClass;
     switch (esp_reset_reason()) {
@@ -50,11 +56,14 @@ bs::standalone::ResetClass classifyReset() {
     default: return ResetClass::Unknown;
     }
 }
-std::atomic<bool> standalonePending{false};
-double standalonePace = 0;
+// The pending boot authorization lives in this arbiter (core/standalone.hpp), owned by the control task
+// after setup(). Other tasks only set the flags below or read the published atomics.
+bs::standalone::StartupArbiter startup;
 std::atomic<uint8_t> standaloneReason{uint8_t(bs::standalone::BootReason::NotArmed)};
 std::atomic<uint8_t> standaloneReset{uint8_t(bs::standalone::ResetClass::Unknown)};
-std::atomic<bool> standaloneStarted{false};
+std::atomic<uint8_t> standaloneOutcome{uint8_t(bs::standalone::StartupOutcome::None)};
+std::atomic<bool> disarmRequest{false};
+std::atomic<uint64_t> ambientOkMs{0};   // clockMs() of the newest successful BH1750 sample, 0 = none
 
 // ---- LED transport ---------------------------------------------------------------------------------
 // The renderer task is the only writer of the LED. The control task publishes the latest coherent
@@ -138,6 +147,7 @@ void runBench() {
 void ledTask(void*) {
     if (esp_task_wdt_add(nullptr) != ESP_OK) fatal = true;
     if (!rmtInit(ledPin, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_1, 10000000)) fatal = true;
+    else transmit({0, 0, 0});   // first frame is dark, through the bounded transmit path
     led::Transport transport;
     led::Snapshot snap;
     RenderStats stats;
@@ -219,6 +229,7 @@ void luxTask(void*) {
                 const unsigned high = Wire.read();
                 const unsigned low = Wire.read();
                 ambient = ((high << 8) | low) / 1.2f;
+                ambientOkMs = clockMs();
             } else ambient = NAN;
         } else ambient = NAN;
         ++ambientSeq;
@@ -262,27 +273,7 @@ void controlTask(void*) {
         const bool wasActive = current.guide.active;
         Input in;
         Command requested;
-        if (xQueueReceive(starts, &requested, 0) == pdTRUE && !wasActive) {
-            settings = requested;
-            in.start = in.consent = true;
-        }
-        // Standalone one-shot start: the arm was consumed in setup(). Light starts only after a credible
-        // BH1750 reading (no bright first frame, no start without a comfortable ceiling); otherwise the
-        // device stays dark, the arm stays consumed and the reason is reported.
-        if (standalonePending.load() && !wasActive) {
-            if (std::isfinite(ambientEstimator.value())) {
-                Command boot;
-                boot.config.pace = standalonePace;
-                boot.config.palette = led::PaletteId::BenchGreenWhite;
-                settings = boot;
-                in.start = in.consent = true;
-                standalonePending = false;
-                standaloneStarted = true;
-            } else if (now > 3000) {
-                standalonePending = false;
-                standaloneReason = uint8_t(bs::standalone::BootReason::LuxUnavailable);
-            }
-        }
+        const bool manualStart = xQueueReceive(starts, &requested, 0) == pdTRUE && !wasActive;
         const auto stop = stopRequest.exchange(0);
         in.stop = stop == 1;
         in.discomfort = stop == 2;
@@ -292,6 +283,32 @@ void controlTask(void*) {
         in.previousPace = returnPace.exchange(false);
         in.presence = radar.presence(now);
         in.lux = ambientEstimator.value();
+        // Start arbitration (single owner of the pending boot authorization). STOP, discomfort, disarm,
+        // fault, a manual start, a live session, confirmed absence and the 3 s deadline all cancel it and
+        // outrank it; it starts only on a fresh, finite BH1750 sample. See core/standalone.hpp.
+        const uint64_t luxOk = ambientOkMs.load();
+        bs::standalone::StartupTick tick;
+        tick.now = now;
+        tick.stop = in.stop;
+        tick.discomfort = in.discomfort;
+        tick.fault = in.fault;
+        tick.disarm = disarmRequest.exchange(false);
+        tick.manualStart = manualStart;
+        tick.sessionActive = wasActive;
+        tick.absent = in.presence == Presence::Absent;
+        tick.luxValid = luxOk != 0 && std::isfinite(ambient.load()) && std::isfinite(in.lux);
+        tick.luxAgeMs = luxOk && now >= luxOk ? now - luxOk : UINT64_MAX;
+        const auto source = startup.decide(tick);
+        if (source == bs::standalone::StartSource::Boot) {
+            Command boot;
+            boot.config.pace = startup.pace();
+            boot.config.palette = led::PaletteId::BenchGreenWhite;
+            settings = boot;
+            in.start = in.consent = true;
+        } else if (source == bs::standalone::StartSource::Manual) {
+            settings = requested;
+            in.start = in.consent = true;
+        }
         const auto radarDiag = radar.diagnostics(now);
         in.signalGood = radarDiag.acquisitionGood;
         auto filtered = radar.estimate(now);
@@ -299,6 +316,8 @@ void controlTask(void*) {
         in.phase = filtered.phase;
         in.cycles = filtered.cycles;
         current.guide = controller.step(in, settings.config, now);
+        if (source == bs::standalone::StartSource::Boot) startup.result(current.guide.reason == Reason::Started);
+        standaloneOutcome = uint8_t(startup.outcome());
         trace.update(radarDiag, current.guide.signalGood);
         if (current.guide.reason == Reason::Started) {
             ++generation;
@@ -455,26 +474,26 @@ String device::standaloneStatus() {
     json += result == bs::standalone::ReadResult::Ok ? "true" : "false";
     if (result == bs::standalone::ReadResult::Ok) json += ",\"pace\":" + String(r.paceTenths / 10.0, 1);
     json += ",\"bootReason\":" + String(standaloneReason.load()) + ",\"resetClass\":" + String(standaloneReset.load());
-    json += ",\"started\":" + String(standaloneStarted.load() ? "true" : "false");
-    json += ",\"pending\":" + String(standalonePending.load() ? "true" : "false") + "}";
+    json += ",\"outcome\":" + String(standaloneOutcome.load()) + "}";
     return json;
 }
 bool device::standaloneArm(double pace, bool consent) { return bs::standalone::arm(standaloneStore, pace, firmwareId(), consent); }
-bool device::standaloneDisarm() { return bs::standalone::disarm(standaloneStore); }
+bool device::standaloneDisarm() {
+    disarmRequest = true;   // cancels a consumed, still pending boot authorization as well as the persisted arm
+    return bs::standalone::disarm(standaloneStore);
+}
 
 void setup() {
     using namespace device;
-    rgbLedWriteOrdered(1, LED_COLOR_ORDER_GRB, 0, 0, 0);
+    // No blocking LED write here: the renderer task initialises the RMT channel and sends a dark frame
+    // through the bounded (4 ms timeout) transmit path before anything else can light the LED.
     // Consume-before-light: the persisted arm is decided, erased and verified gone before any task runs.
     {
         const auto reset = classifyReset();
         standaloneReset = uint8_t(reset);
         const auto decision = bs::standalone::decide(standaloneStore, reset, firmwareId());
         standaloneReason = uint8_t(decision.reason);
-        if (decision.authorized()) {
-            standalonePace = decision.pace;
-            standalonePending = true;
-        }
+        if (decision.authorized()) startup.authorize(decision.pace, clockMs());
     }
     Serial.begin(115200);
     uart.setRxBufferSize(4096);

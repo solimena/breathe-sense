@@ -387,6 +387,10 @@ void usbService(void*) {
                     line[used] = 0;
                     if (!strcmp(line, "enable")) enableRequested = true;
                     if (!strcmp(line, "stop")) stopRequest = 1;
+                    // USB-only cancellation of the standalone arm, so it needs no Wi-Fi. Wi-Fi itself stays
+                    // off until "enable" is typed; nothing in standalone start enables it.
+                    if (!strcmp(line, "disarm")) { const bool ok = standaloneDisarm(); Serial.println(ok ? "disarmed" : "disarm failed"); }
+                    if (!strcmp(line, "standalone")) Serial.println(standaloneStatus());
                     // Bench only: dark-frame LED transport benchmark and renderer cadence. Both refuse
                     // to act while a session is live.
                     if (!strcmp(line, "ledbench")) benchRequest = true;

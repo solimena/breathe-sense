@@ -812,7 +812,7 @@ Legibility legibility(double rate, double q, bool green, double cap, double expo
 
 void ledLegibility() {
     std::cout << "legibility (transmitted sequence, renderer 100 Hz, settled gain 1): rate q  palette cap  top codes  dark%  firstLit ms (%inh)  tail ms (%exh)  plateau%  maxStep  mean  perErr ms\n";
-    unsigned classA = 0, classAPass = 0;
+    unsigned classA = 0, classAPass = 0, openLow = 0, lowPass = 0;
     for (double rate : {6.0, 12.0, 20.0, 30.0})
         for (double q : {.5, .4})
             for (bool green : {false, true})
@@ -824,14 +824,19 @@ void ledLegibility() {
                     // Invariants for every cap, including those too low to be legible.
                     CHECK(r.zeroAtBoundary && r.onlyPalette && r.withinCap && r.monotone);
                     CHECK(r.periodErrorMs <= 10.0 + 1e-9);
+                    const bool pass = r.darkFraction <= .25 && r.plateauFraction <= .20 && r.maxStep <= 2 && r.inhaleCodes >= 3 && r.exhaleCodes >= 3;
                     if (r.top >= 10) {
                         ++classA;
-                        const bool pass = r.darkFraction <= .25 && r.plateauFraction <= .20 && r.maxStep <= 2 && r.inhaleCodes >= 3 && r.exhaleCodes >= 3;
                         classAPass += pass;
                         CHECK(pass);
+                    } else {
+                        // The >= 10 code split was chosen after seeing the data (post hoc). Every low-code case that misses a
+                        // tolerance stays OPEN and is listed; it is not an acceptance pass.
+                        if (!pass) { ++openLow; std::printf("  OPEN (post-hoc class boundary): %.0f/min q %.1f %s cap %.1f top %d dark %.1f%% plateau %.1f%% step %d codes %d/%d\n", rate, q, green ? "green" : "white", cap, r.top, 100 * r.darkFraction, 100 * r.plateauFraction, r.maxStep, r.inhaleCodes, r.exhaleCodes); }
+                        else ++lowPass;
                     }
                 }
-    std::printf("legibility: class A (largest code >= 10) cases %u, within predefined tolerances %u; classes B (<10 codes)/C reported as limitations\n", classA, classAPass);
+    std::printf("legibility: cases with >= 10 codes %u (within tolerances %u); cases with < 10 codes: %u within tolerances, %u OPEN (post-hoc boundary, not an acceptance pass)\n", classA, classAPass, lowPass, openLow);
     // Exponent comparison at equal peak and at equal mean code (12/min 1:1; C = 10 and C = 3; white and green).
     std::cout << "exponent comparison (equal peak): palette cap curve  dark%  codes  maxStep  mean  firstStep%peak  plateau%  runtime-ns\n";
     struct Curve { const char* name; std::function<double(double)> f; };
@@ -1195,7 +1200,7 @@ struct MemoryStore : standalone::Store {
 
 void standaloneAutostart() {
     using namespace standalone;
-    constexpr uint16_t fw = 7;
+    constexpr uint32_t fw = 0x12345607u;
     // Arming needs explicit consent, a supported fixed pace (no default) and a verified write.
     { MemoryStore m; CHECK(!arm(m, 12, fw, false) && !m.present); CHECK(!arm(m, 5.9, fw, true) && !arm(m, 30.1, fw, true) && !arm(m, NAN, fw, true) && !m.present);
       m.failWrite = true; CHECK(!arm(m, 12, fw, true)); }
@@ -1220,7 +1225,7 @@ void standaloneAutostart() {
     // Corrupt, wrong-version/consent/CRC records, incompatible firmware and out-of-range pace: dark, and the bad record is removed.
     { MemoryStore m; arm(m, 12, fw, true); m.corrupt = true; CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::InvalidRecord && !m.present); }
     { MemoryStore m; arm(m, 12, fw, true); m.rec.crc ^= 1; CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::InvalidRecord && !m.present); }
-    { MemoryStore m; arm(m, 12, fw, true); m.rec.version = 2; m.rec.crc = checksum(m.rec); CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::InvalidRecord); }
+    { MemoryStore m; arm(m, 12, fw, true); m.rec.version = 3; m.rec.crc = checksum(m.rec); CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::InvalidRecord); }
     { MemoryStore m; arm(m, 12, fw, true); m.rec.consent = 0; m.rec.crc = checksum(m.rec); CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::InvalidRecord); }
     { MemoryStore m; arm(m, 12, fw, true); CHECK(decide(m, ResetClass::PowerOn, fw + 1).reason == BootReason::IncompatibleFirmware && !m.present); }
     { MemoryStore m; arm(m, 12, fw, true); m.rec.paceTenths = 590; m.rec.crc = checksum(m.rec); CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::InvalidPace && !m.present); }
@@ -1264,6 +1269,166 @@ void standaloneAutostart() {
         CHECK(!again.step(boot, cfg, 0).active);
     }
     std::cout << "standalone one-shot autostart: arm/consume-before-light, reset classes, corrupt/failed persistence, one-shot, STOP, manual path unchanged\n";
+}
+
+// Startup orchestration: the same decide()/result() glue the firmware control loop runs each tick,
+// driven against the real SessionController and the persistence helper.
+struct BootEvents {
+    bool stop = false, discomfort = false, fault = false, disarm = false, manual = false, absent = false, luxValid = true;
+    uint64_t luxAgeMs = 100;
+};
+struct BootHarness {
+    MemoryStore store;
+    standalone::StartupArbiter arbiter;
+    SessionController controller{false};
+    Config boot, manual;
+    uint64_t t = 0;
+    uint32_t starts = 0;   // controller-accepted starts
+    bool everActive = false;
+    BootHarness(double pace = 12, standalone::ResetClass reset = standalone::ResetClass::PowerOn, double armPace = 12) {
+        boot.pace = pace;
+        boot.palette = led::PaletteId::BenchGreenWhite;
+        manual = boot;
+        manual.pace = 9;
+        if (armPace > 0) standalone::arm(store, armPace, 0x42u, true);
+        const auto d = standalone::decide(store, reset, 0x42u);
+        if (d.authorized()) { boot.pace = d.pace; arbiter.authorize(d.pace, 0); }
+    }
+    Output out;
+    Output tick(const BootEvents& e = {}) {
+        t += 20;
+        standalone::StartupTick st{t, e.stop, e.discomfort, e.fault, e.disarm, e.manual && !out.active, out.active, e.absent, e.luxValid, e.luxAgeMs};
+        const auto source = arbiter.decide(st);
+        Input in;
+        in.lux = e.luxValid ? 100 : NAN;
+        in.stop = e.stop;
+        in.discomfort = e.discomfort;
+        in.fault = e.fault;
+        const Config* cfg = &boot;
+        if (source == standalone::StartSource::Boot) in.start = in.consent = true;
+        if (source == standalone::StartSource::Manual) { in.start = in.consent = true; cfg = &manual; }
+        const Config& use = out.active || source != standalone::StartSource::Manual ? (source == standalone::StartSource::None && out.active ? activeConfig : *cfg) : *cfg;
+        if (source != standalone::StartSource::None) activeConfig = *cfg;
+        out = controller.step(in, source == standalone::StartSource::None ? activeConfig : use, t);
+        if (source == standalone::StartSource::Boot) arbiter.result(out.reason == Reason::Started);
+        if (out.reason == Reason::Started) ++starts;
+        everActive |= out.active;
+        return out;
+    }
+    Config activeConfig;
+};
+
+void standaloneStartupOrchestration() {
+    using namespace standalone;
+    // Baseline: armed cold boot, fresh lux -> exactly one accepted start at the stored pace, dark first frame, no later restart.
+    {
+        BootHarness h;
+        CHECK(h.arbiter.pending());
+        auto o = h.tick();
+        CHECK(o.active && o.pace == 12 && dark(o.rgb) && h.arbiter.outcome() == StartupOutcome::Started && h.starts == 1 && !h.store.present);
+        for (int i = 0; i < 400; ++i) h.tick();
+        o = h.tick({.stop = true});
+        CHECK(!o.active && dark(o.rgb));
+        for (int i = 0; i < 1000; ++i) CHECK(!h.tick().active);   // nothing restarts, however fresh the lux
+        CHECK(h.starts == 1);
+    }
+    // STOP and discomfort while waiting for the first credible lux cancel the pending authorization for good.
+    for (int variant = 0; variant < 2; ++variant) {
+        BootHarness h;
+        BootEvents wait{.luxValid = false};
+        for (int i = 0; i < 20; ++i) CHECK(!h.tick(wait).active);
+        BootEvents stop = wait;
+        (variant ? stop.discomfort : stop.stop) = true;
+        CHECK(!h.tick(stop).active && h.arbiter.outcome() == StartupOutcome::Stopped && !h.arbiter.pending());
+        for (int i = 0; i < 100; ++i) CHECK(!h.tick().active);   // a valid reading afterwards must not start it
+        CHECK(h.starts == 0 && !h.everActive);
+    }
+    // Disarm while pending cancels the consumed authorization (not only the NVS record).
+    {
+        BootHarness h;
+        BootEvents wait{.luxValid = false};
+        for (int i = 0; i < 10; ++i) h.tick(wait);
+        CHECK(disarm(h.store));
+        BootEvents d = wait;
+        d.disarm = true;
+        h.tick(d);
+        CHECK(h.arbiter.outcome() == StartupOutcome::Disarmed);
+        for (int i = 0; i < 100; ++i) CHECK(!h.tick().active);
+        CHECK(h.starts == 0);
+    }
+    // Fault and confirmed absence cancel; so does the deadline, even if a reading arrives afterwards.
+    { BootHarness h; h.tick({.luxValid = false}); h.tick({.fault = true, .luxValid = false}); CHECK(h.arbiter.outcome() == StartupOutcome::Fault); for (int i = 0; i < 50; ++i) CHECK(!h.tick().active); }
+    { BootHarness h; h.tick({.luxValid = false}); h.tick({.absent = true, .luxValid = false}); CHECK(h.arbiter.outcome() == StartupOutcome::Absent); for (int i = 0; i < 50; ++i) CHECK(!h.tick().active); }
+    {
+        BootHarness h;
+        for (int i = 0; i < 160; ++i) CHECK(!h.tick({.luxValid = false}).active);   // 3.2 s without a reading
+        CHECK(h.arbiter.outcome() == StartupOutcome::Timeout);
+        for (int i = 0; i < 100; ++i) CHECK(!h.tick().active);
+        CHECK(h.starts == 0);
+    }
+    // Deadline beats a reading that arrives in the very tick it expires; a stale reading never starts.
+    {
+        BootHarness h;
+        for (int i = 0; i < 149; ++i) h.tick({.luxValid = true, .luxAgeMs = 9000});   // finite but stale (> 2.5 s)
+        CHECK(h.arbiter.pending() && !h.everActive);
+        const auto o = h.tick({.luxValid = true, .luxAgeMs = 10});                    // t = 3000 ms: deadline first
+        CHECK(!o.active && h.arbiter.outcome() == StartupOutcome::Timeout);
+    }
+    { BootHarness h; for (int i = 0; i < 100; ++i) CHECK(!h.tick({.luxValid = true, .luxAgeMs = 2501}).active); }
+    { BootHarness h; const auto o = h.tick({.luxValid = true, .luxAgeMs = 2500}); CHECK(o.active); }
+    // Manual start and pending autostart in the same tick: the manual start wins deterministically, the autostart is
+    // superseded and never restarts after the manual session ends.
+    {
+        BootHarness h;
+        auto o = h.tick({.manual = true, .luxValid = true});
+        CHECK(o.active && o.pace == 9 && h.arbiter.outcome() == StartupOutcome::Superseded && h.starts == 1);
+        o = h.tick({.stop = true});
+        CHECK(!o.active);
+        for (int i = 0; i < 500; ++i) CHECK(!h.tick().active);
+        CHECK(h.starts == 1);
+    }
+    // A manual session that started earlier also supersedes (a late boot reading cannot restart anything).
+    {
+        BootHarness h;
+        h.tick({.manual = true, .luxValid = false});
+        for (int i = 0; i < 400; ++i) { const auto o = h.tick({.luxValid = true}); CHECK(o.active && o.pace == 9); }
+        CHECK(h.starts == 1);
+    }
+    // STOP in the very tick the boot start would be issued: no start at all.
+    { BootHarness h; const auto o = h.tick({.stop = true}); CHECK(!o.active && h.arbiter.outcome() == StartupOutcome::Stopped && h.starts == 0); }
+    // started is true only after the controller accepted: a rejected start (invalid pace) is reported, not retried.
+    {
+        BootHarness h;
+        h.boot.pace = 0;
+        const auto o = h.tick();
+        CHECK(!o.active && h.arbiter.outcome() == StartupOutcome::Rejected);
+        for (int i = 0; i < 100; ++i) CHECK(!h.tick().active);
+        CHECK(h.starts == 0);
+    }
+    // Persistence errors and ineligible resets never create a pending authorization.
+    {
+        BootHarness failed(12, ResetClass::PowerOn, 0);
+        CHECK(!failed.arbiter.pending());
+        MemoryStore m;
+        arm(m, 12, 0x42u, true);
+        m.failRead = true;
+        CHECK(decide(m, ResetClass::PowerOn, 0x42u).reason == BootReason::PersistenceFailure);
+        m.failRead = false;
+        CHECK(decide(m, ResetClass::PowerOn, 0x42u).authorized());   // transient read error did not consume or lose it
+        BootHarness watchdog(12, ResetClass::Watchdog);
+        CHECK(!watchdog.arbiter.pending());
+        for (int i = 0; i < 100; ++i) CHECK(!watchdog.tick().active);
+        // Erase failing and readback failing after erase never authorize.
+        MemoryStore e; arm(e, 12, 0x42u, true); e.failErase = true;
+        CHECK(!decide(e, ResetClass::PowerOn, 0x42u).authorized() && e.present);
+        MemoryStore r; arm(r, 12, 0x42u, true); r.failRead = false; r.eraseLies = true;
+        CHECK(decide(r, ResetClass::PowerOn, 0x42u).reason == BootReason::ConsumeNotVerified);
+        // Arm whose write succeeds but read-back fails is not reported armed.
+        MemoryStore w; w.failRead = true; CHECK(!arm(w, 12, 0x42u, true));
+        // 32-bit identity: a one-bit difference in the upper half is incompatible.
+        MemoryStore i; arm(i, 12, 0x42u, true); CHECK(decide(i, ResetClass::PowerOn, 0x10042u).reason == BootReason::IncompatibleFirmware);
+    }
+    std::cout << "standalone startup orchestration: STOP/disarm/fault/absence/timeout cancel, deterministic manual arbitration, stale lux, rejection, errors\n";
 }
 
 void ledStop() {
@@ -1658,6 +1823,7 @@ int main() {
     ledPalette();
     timingProgram();
     standaloneAutostart();
+    standaloneStartupOrchestration();
     ledStop();
     ledLumaBoundAndTransport();
     rendererParity();
