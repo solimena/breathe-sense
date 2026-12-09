@@ -58,7 +58,7 @@ All planned assertions/physical checks NOT RUN. No code or schema changes in the
 |---|---|---|---|
 | #20 pure green/white, scalar γ 0.75, boundary palette commit | `core/led.hpp`, `core/led.cpp`, `core/breathe.cpp` | `contract`: ledLegibility, ledPalette, ledColorFidelity, ledStop, rendererParity | Optical measurement, human legibility |
 | #20 ambient-adaptive map, no startup flash | `led::ambientFraction`, controller slews | `contract`: ledAmbientAdaptive | BH1750 self-illumination, flicker |
-| #23 one-shot standalone autostart | `core/standalone.hpp`, `firmware/standalone_nvs.hpp`, `firmware/main.cpp`, `/api/v1/standalone` | `contract`: standaloneAutostart | Reset classification and STOP timing on hardware; recurring policy |
+| #23 one-shot standalone autostart, pending-start arbitration | `core/standalone.hpp` (`decide`, `StartupArbiter`), `firmware/standalone_nvs.hpp`, `firmware/main.cpp`, `/api/v1/standalone`, USB `disarm` | `contract`: standaloneAutostart, standaloneStartupOrchestration; `tests/firmware-policy.test.mjs` (Wi-Fi/NVS source guards) | NVS error paths, reset classification, STOP timing at boot, bounded dark first frame on hardware; recurring policy |
 | #24 fallback + 1:1 → 2:3 → 1:1 program | `Config::program`, controller | `contract`: timingProgram | Lab UI protocol comparison table, parity ABI inputs (not yet added) |
 
 All physical and clinical checks NOT RUN.
