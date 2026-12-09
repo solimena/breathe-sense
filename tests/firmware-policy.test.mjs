@@ -34,3 +34,12 @@ test('control loop uses the shared arbiter and reports started only on controlle
   assert.match(main, /startup\.result\(current\.guide\.reason == Reason::Started\)/);
   assert.doesNotMatch(main, /rgbLedWriteOrdered\(/.source ? /rgbLedWriteOrdered\(1,/ : /x/);
 });
+
+test('renderer snapshot carries the always-lit minimum and dither; dark causes are logged and published', () => {
+  assert.match(main, /settings\.config\.minimum, settings\.config\.dither\}/);
+  assert.match(main, /darkLog\.observe\(snap\.active, result\.frame, t0\)/);
+  assert.match(main, /diag\.terminationElapsedMs = now - sessionStart/);
+  assert.match(web, /"termination":\{"reason"/.source ? /termination\\":\{\\"reason/ : /x/);
+  assert.match(web, /dark\\":\{\\"intervals/);
+  assert.match(web, /number\("minimum"\) \/ 100\.0/);
+});

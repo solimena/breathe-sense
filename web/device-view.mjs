@@ -251,3 +251,58 @@ export function activePaletteText(diag) {
 export function nextPaletteText(value) {
   return `Next session will use: ${value === 'production' ? paletteNames.production : paletteNames.bench_green_white}`;
 }
+
+// ---- persistent session and LED diagnostics (issue #20 hardware remediation) -------------------------
+export const darkCauseLabels = ['lit', 'no session', 'stale snapshot (controller silent > 120 ms)', 'invalid guide input or baseline/post stage',
+  'envelope at zero (legacy mapping)', 'ambient cap below one code', 'generation terminated (STOP or termination)'];
+const presenceLabels = ['unknown (no recent presence report)', 'present', 'absent (explicit radar report)'];
+const faultLabels = ['none', 'fatal flag (task, RMT or transmit failure)', 'renderer heartbeat older than 250 ms'];
+const stageLabels = ['baseline (observe only, LED dark by design)', 'guidance', 'post-session (autonomous, LED dark by design)'];
+
+// Exact, human-readable termination explanation from the persisted context. Kept after the LED stops.
+export function terminationText(session) {
+  const t = session?.termination;
+  if (!t || !t.reason) return 'No session has ended since boot.';
+  const base = reasonLabels[t.reason] ?? `reason ${t.reason}`;
+  const at = `after ${duration(t.elapsed_ms)}`;
+  const detail = {
+    8: 'a STOP was requested (dashboard, USB or accepted command)',
+    9: 'discomfort was signalled',
+    10: `the authorized session duration (${duration(session.duration_ms)}) was reached`,
+    11: `the radar reported absence continuously for at least 2 s (presence ${presenceLabels[t.presence] ?? t.presence}, last report ${t.presence_age_ms} ms old). Unknown presence and poor signal quality never end a session`,
+    12: `fault: ${faultLabels[t.fault_cause] ?? t.fault_cause}; renderer heartbeat age ${t.renderer_age_ms} ms`,
+    13: `control loop gap of ${t.loop_gap_ms} ms (limit 500 ms) or time ran backwards; renderer heartbeat age ${t.renderer_age_ms} ms`
+  }[t.reason] ?? 'no further detail for this reason';
+  return `${base} ${at}: ${detail}. Raw acquisition at that moment: ${t.raw_good ? 'good' : 'not good'}. Dark intervals before it: ${t.dark_intervals_before}.`;
+}
+
+export function sessionLines(diag, rowNow) {
+  const s = diag?.session;
+  if (!s) return [];
+  const elapsed = sessionElapsed(diag, rowNow);
+  const remaining = s.active && finite(elapsed) && s.duration_ms ? Math.max(0, s.duration_ms - elapsed) : null;
+  return [
+    ['Session state', s.active ? `active · stage: ${stageLabels[s.stage] ?? s.stage}` : 'not running'],
+    ['Elapsed / remaining / authorized duration', `${duration(elapsed)} / ${remaining === null ? '—' : duration(remaining)} / ${s.duration_ms ? duration(s.duration_ms) : '—'}` +
+      (s.baseline_ms || s.post_ms ? ` (baseline ${duration(s.baseline_ms)}, post ${duration(s.post_ms)})` : '')],
+    ['Last termination (kept until the next start)', terminationText(s)],
+    ['Control loop gap (last / worst)', `${s.last_loop_gap_ms} ms / ${s.max_loop_gap_ms} ms (clock fault above 500 ms)`],
+    ['Radar presence / report age', `${diag.radar?.presence_seen ? (diag.radar.presence_fresh ? 'fresh' : 'expired to unknown') : 'none seen'} / ${finite(diag.radar?.presence_age_ms) ? diag.radar.presence_age_ms + ' ms' : '—'}`],
+    ['Acquisition quality (raw → displayed colour)', `${diag.acquisition?.raw_good ? 'good' : 'not good'} → ${diag.acquisition?.debounced_good ? 'green' : 'white'}`]
+  ];
+}
+
+export function ledLines(diag) {
+  const l = diag?.led;
+  if (!l) return [];
+  const dark = l.dark ?? { frames: [], intervals: 0 };
+  const causes = dark.frames.map((n, i) => [i, n]).filter(([i, n]) => i > 1 && n > 0).map(([i, n]) => `${darkCauseLabels[i]}: ${n} frames`);
+  const [r, g, b] = l.command_rgb ?? [], w = l.written_rgb ?? [];
+  return [
+    ['Effective brightness levels available', `${l.level_top ?? '—'} lit codes at the current cap${l.level_top < 3 ? ' (too few for a smooth cue)' : ''}; minimum ${show((l.min_fraction ?? 0) * 100, 0)} % of the permitted peak, never below 1 code; dithering ${l.dither ? 'on' : 'off'}`],
+    ['Requested vs controller vs transmitted', `requested ${show(l.requested_level, 2)} codes · controller RGB ${r},${g},${b} · last transmitted RGB ${w.join(',') || '—'}`],
+    ['Renderer', `${l.render_hz} Hz · max jitter ${l.render_max_jitter_us} µs · overruns ${l.render_overruns} · failures ${l.render_failures} · blocked ${l.render_blocked_before_send} · late dark ${l.render_late_dark}`],
+    ['Dark intervals during sessions (count / longest)', `${dark.intervals} / ${dark.longest_ms} ms${dark.intervals ? ` · last cause: ${darkCauseLabels[dark.last_cause] ?? dark.last_cause}` : ' (none)'}`],
+    ['Dark frames by cause', causes.length ? causes.join(' · ') : 'none']
+  ];
+}

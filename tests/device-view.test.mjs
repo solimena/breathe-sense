@@ -131,3 +131,60 @@ test('acquisition evidence separates raw quality from the debounced state and na
   assert.match(nextPaletteText('bench'), /soft white/);
   assert.match(nextPaletteText('production'), /legacy production blue\/green/);
 });
+
+// ---- persistent session and LED diagnostics -------------------------------------------------------------
+import { darkCauseLabels, ledLines, sessionLines, terminationText } from '../web/device-view.mjs';
+
+const liveDiag = (over = {}) => ({
+  now_ms: 61000,
+  session: {
+    active: false, elapsed_ms: 123000, stage: 1, duration_ms: 300000, baseline_ms: 0, post_ms: 0, max_loop_gap_ms: 42, last_loop_gap_ms: 20,
+    termination_reason: 10, terminated_at_ms: 60000, uptime_ms: 61000,
+    termination: { reason: 11, elapsed_ms: 123000, fault_cause: 0, presence: 2, presence_age_ms: 180, loop_gap_ms: 20, renderer_age_ms: 8, raw_good: false, dark_intervals_before: 0 },
+    ...over.session
+  },
+  radar: { presence_seen: true, presence_fresh: true, presence_age_ms: 180 },
+  acquisition: { raw_good: false, debounced_good: false },
+  led: {
+    command_rgb: [1, 1, 1], written_rgb: [1, 1, 1], requested_level: 1.31, level_top: 3, min_fraction: 0.1, dither: true,
+    render_hz: 100, render_max_jitter_us: 120, render_overruns: 0, render_failures: 0, render_blocked_before_send: 0, render_late_dark: 0,
+    dark: { intervals: 2, longest_ms: 130, last_cause: 2, last_at_ms: 59000, frames: [0, 0, 13, 0, 0, 0, 0] }, ...over.led
+  }
+});
+
+test('termination text names the exact reason and keeps its context after the LED stopped', () => {
+  const text = terminationText(liveDiag().session);
+  assert.match(text, /Confirmed absence after 2:03/);
+  assert.match(text, /absent \(explicit radar report\)/);
+  assert.match(text, /Unknown presence and poor signal quality never end a session/);
+  assert.match(terminationText(liveDiag({ session: { termination: { reason: 10, elapsed_ms: 300000 } } }).session), /duration \(5:00\) was reached/);
+  assert.match(terminationText(liveDiag({ session: { termination: { reason: 12, elapsed_ms: 5000, fault_cause: 2, renderer_age_ms: 400 } } }).session), /renderer heartbeat older than 250 ms/);
+  assert.match(terminationText(liveDiag({ session: { termination: { reason: 13, elapsed_ms: 5000, loop_gap_ms: 640 } } }).session), /gap of 640 ms/);
+  assert.equal(terminationText({}), 'No session has ended since boot.');
+  assert.equal(terminationText({ termination: { reason: 0 } }), 'No session has ended since boot.');
+});
+
+test('session lines show state, remaining time and persist after termination', () => {
+  const stopped = Object.fromEntries(sessionLines(liveDiag(), 62000));
+  assert.equal(stopped['Session state'], 'not running');
+  assert.match(stopped['Last termination (kept until the next start)'], /Confirmed absence/);
+  const running = Object.fromEntries(sessionLines(liveDiag({ session: { active: true, elapsed_ms: 100000, termination: { reason: 0 } } }), 61000));
+  assert.match(running['Session state'], /active · stage: guidance/);
+  assert.match(running['Elapsed / remaining / authorized duration'], /1:40 \/ 3:20 \/ 5:00/);
+  assert.match(sessionLines(liveDiag({ session: { active: true, stage: 0 } }), 61000)[0][1], /baseline \(observe only, LED dark by design\)/);
+});
+
+test('LED lines expose levels, requested vs transmitted, renderer and every dark interval cause', () => {
+  const lines = Object.fromEntries(ledLines(liveDiag()));
+  assert.match(lines['Effective brightness levels available'], /^3 lit codes/);
+  assert.match(lines['Effective brightness levels available'], /minimum 10 % of the permitted peak, never below 1 code; dithering on/);
+  assert.match(lines['Requested vs controller vs transmitted'], /requested 1\.31 codes · controller RGB 1,1,1 · last transmitted RGB 1,1,1/);
+  assert.match(lines.Renderer, /100 Hz · max jitter 120 µs · overruns 0 · failures 0/);
+  assert.match(lines['Dark intervals during sessions (count / longest)'], /2 \/ 130 ms · last cause: stale snapshot/);
+  assert.match(lines['Dark frames by cause'], /stale snapshot \(controller silent > 120 ms\): 13 frames/);
+  assert.equal(Object.fromEntries(ledLines(liveDiag({ led: { dark: { intervals: 0, longest_ms: 0, frames: [0, 0, 0, 0, 0, 0, 0], last_cause: 0 } } })))['Dark frames by cause'], 'none');
+  assert.equal(darkCauseLabels.length, 7);
+  // Older firmware without the new fields must not break the dashboard.
+  assert.doesNotThrow(() => ledLines({ led: { command_rgb: [0, 0, 0] } }));
+  assert.doesNotThrow(() => sessionLines({ session: { active: false }, now_ms: 1 }, 1));
+});

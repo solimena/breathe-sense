@@ -131,6 +131,8 @@ Frame Renderer::evaluate(const Snapshot& s, uint64_t nowUs) {
     const bool fresh = nowUs >= s.timeUs && nowUs - s.timeUs <= maxAgeUs;
     if (!s.active || !fresh || !std::isfinite(s.pace) || s.pace <= 0 || !std::isfinite(s.phase)) {
         quantizer_.reset();
+        accumulator_ = .5;
+        out.cause = !s.active ? DarkCause::Inactive : !fresh ? DarkCause::Stale : DarkCause::InvalidInput;
         return out;
     }
     const double seconds = double(nowUs - s.timeUs) / 1e6;
@@ -144,10 +146,26 @@ Frame Renderer::evaluate(const Snapshot& s, uint64_t nowUs) {
     out.envelope = envelope(phase, s.inhale);
     if (s.palette == PaletteId::BenchGreenWhite) {
         const bool green = s.mix >= .5;
-        const int level = scalarLevel(out.envelope, s.gain, std::min(s.lumaLimit, maxCeiling), green);
+        const double cap = std::min(s.lumaLimit, maxCeiling);
+        out.top = scalarMaxLevel(cap, green);
+        out.requested = scalarTarget(out.envelope, s.gain, cap, green, experimentalGamma, s.minFraction);
+        int level;
+        if (s.dither && out.top > 0) {
+            // First-order accumulation between the two adjacent codes: the mean over frames equals the
+            // fractional target, the value never leaves [floor(x), ceil(x)] and never exceeds the cap.
+            const double v = out.requested + accumulator_;
+            level = std::min(out.top, static_cast<int>(std::floor(v)));
+            accumulator_ = v - level;
+            if (accumulator_ >= 1) accumulator_ = .999999;   // clipped at the cap
+        } else {
+            level = scalarLevel(out.envelope, s.gain, cap, green, experimentalGamma, s.minFraction);
+            accumulator_ = .5;
+        }
+        if (s.minFraction > 0 && out.top > 0 && level < 1) level = 1;   // never zero while guidance is active
         out.rgb = scalarRgb(green, level);
         out.drive = level / 255.0;
         out.dark = level == 0;
+        out.cause = level == 0 ? (out.top == 0 ? DarkCause::ZeroCap : DarkCause::Envelope) : DarkCause::None;
         return out;
     }
     out.drive = s.scale * clamp01(s.gain) * perceptual(out.envelope);
@@ -156,6 +174,7 @@ Frame Renderer::evaluate(const Snapshot& s, uint64_t nowUs) {
     const int direction = phase / tau < s.inhale ? 1 : -1;
     out.rgb = quantizer_.step(target, direction, s.lumaLimit);
     out.dark = out.rgb[0] == 0 && out.rgb[1] == 0 && out.rgb[2] == 0;
+    out.cause = out.dark ? DarkCause::Envelope : DarkCause::None;
     return out;
 }
 }

@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <atomic>
 #include "breathe.hpp"
+#include "led.hpp"
 #include "radar.hpp"
 
 namespace device {
@@ -31,6 +32,23 @@ struct LiveDiag {
     uint64_t now = 0, sessionElapsedMs = 0, terminatedAtMs = 0;
     bool sessionActive = false;
     Reason termination = Reason::None;   // persists until the next authorized start
+    uint8_t stage = 0;                   // 0 baseline (observe, dark by design), 1 guidance, 2 post (autonomous, dark by design)
+    uint32_t durationMs = 0, baselineMs = 0, postMs = 0;
+    // Context of the last termination, kept until the next start: elapsed time, fault cause (1 fatal flag,
+    // 2 renderer heartbeat), presence state (0 unknown, 1 present, 2 absent) and its age, control-loop gap,
+    // renderer heartbeat age, raw acquisition, dark intervals seen before it.
+    uint64_t terminationElapsedMs = 0;
+    uint8_t terminationFault = 0, terminationPresence = 0;
+    uint32_t terminationPresenceAgeMs = 0, terminationLoopGapMs = 0, terminationRendererAgeMs = 0, terminationDarkIntervals = 0;
+    bool terminationRawGood = false;
+    uint32_t maxLoopGapMs = 0, lastLoopGapMs = 0;
+    // Dark frames while a session was authorized, by led::DarkCause index, and the newest requested level.
+    uint32_t darkFrames[led::darkCauseCount]{}, darkIntervals = 0, darkLongestMs = 0;
+    uint8_t lastDarkCause = 0;
+    uint64_t lastDarkAtMs = 0;
+    double requestedLevel = 0, minFraction = 0;
+    uint32_t levelTop = 0;
+    bool dither = false;
     // LED command (controller 50 Hz), renderer statistics and actual bytes last written.
     uint8_t command[3]{}, written[3]{};
     double intensity = 0, cap = 0, ceiling = 0, ambientLuma = 0, gain = 0, mix = 0;

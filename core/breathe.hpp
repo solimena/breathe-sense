@@ -74,6 +74,10 @@ struct Config {
     // gray-equivalent luminance code bounded independently of ambient compensation.
     led::PaletteId palette = led::PaletteId::Production;
     double ceiling = led::defaultCeiling;
+    // Mandatory always-lit guidance (bench palette): minimum as a fraction of the permitted peak, and the renderer's
+    // temporal accumulation between adjacent codes. See led::defaultMinFraction.
+    double minimum = led::defaultMinFraction;
+    bool dither = true;
     // Research-only open-loop timing program (issue #24, ADR-004 research): a preauthorized,
     // deterministic 1:1 -> 2:3 -> 1:1 schedule at a CONSTANT frequency. Complete-cycle counts, not
     // a response to any measurement. Needs exhaleOptIn and a controller built with research
@@ -115,6 +119,7 @@ struct Output {
     // boundary, at exact dark), the transmitted level and the number of lit codes available.
     bool paletteRequestedGreen = false, paletteActualGreen = false, palettePending = false, legible = false;
     uint32_t levelsAvailable = 0, level = 0;
+    double levelTarget = 0;   // fractional target in transmitted codes (requested), before quantization
     // Research timing program stage (0 none, 1 balanced, 2 ramp to 2:3, 3 2:3, 4 ramp back, 5 returned/done) and completed cycles.
     uint8_t programStage = 0;
     uint32_t programCycles = 0;

@@ -1,4 +1,4 @@
-import { acquisitionLines, activePaletteText, compactDiagnostics, nextPaletteText, duration, firmwareText, ledText, renderCharts, sessionElapsed, signalLabels, swatches } from './device-view.mjs';
+import { acquisitionLines, activePaletteText, compactDiagnostics, nextPaletteText, duration, firmwareText, ledLines, ledText, renderCharts, sessionElapsed, sessionLines, signalLabels, swatches } from './device-view.mjs';
 import { csv, modes, qualities, readSession, reasons, samples, show, summarize, validate } from './report.mjs';
 let diagRows = [];
 export const $ = id => document.getElementById(id);
@@ -257,6 +257,13 @@ if (document.body.dataset.mode === 'device') {
     $('session-info').textContent = `${diag.session.active ? 'Session active' : 'No active session'} · session elapsed ${duration(elapsed)} · device uptime ${duration(diag.session.uptime_ms)}` +
       (!diag.session.active && diag.session.terminated_at_ms ? ` · last ended: ${reasons[diag.session.termination_reason] ?? 'unknown'}` : '');
     $('led-text').textContent = ledText(diag.led);
+    for (const [id, lines] of [['session-detail', sessionLines(diag, rowNow)], ['led-detail', ledLines(diag)]]) {
+      $(id).replaceChildren(...lines.map(([label, value]) => {
+        const div = node('div');
+        div.append(node('span', label), node('strong', value));
+        return div;
+      }));
+    }
     $('palette-active').textContent = activePaletteText(diag);
     $('acq-detail').replaceChildren(...acquisitionLines(diag).map(([label, value]) => {
       const div = node('div');
@@ -311,6 +318,8 @@ if (document.body.dataset.mode === 'device') {
     data.longExhale = +$('long-exhale').checked;
     data.palette = $('palette').value;
     if ($('ceiling').value) data.ceiling = $('ceiling').value;
+    if ($('minimum').value) data.minimum = $('minimum').value;
+    data.dither = $('dither').checked ? '1' : '0';
     api('start', data).then(() => {
       $('consent').checked = $('record').checked = $('raw').checked = false;
       $('message').textContent = 'Start accepted.';

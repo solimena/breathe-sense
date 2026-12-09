@@ -73,6 +73,7 @@ bool Config::valid() const {
            min <= target && target <= max && step > 0 && step <= .5 &&
            rateTolerance > 0 && rateTolerance <= 1 && phaseTolerance > 0 && phaseTolerance <= pi / 4 &&
            std::isfinite(ceiling) && ceiling >= led::minCeiling && ceiling <= led::maxCeiling &&
+           std::isfinite(minimum) && minimum >= led::minFractionLow && minimum <= led::minFractionHigh &&
            (q == .5 || (q == .4 && exhaleOptIn)) && duration > 0 && duration <= 600000 &&
            uint64_t(baseline) + post < duration && dwell >= 30000 && recovery >= 10000 &&
            loss > 0 && loss <= 2000 &&
@@ -340,7 +341,8 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
         out.paletteActualGreen = paletteGreen_;
         out.palettePending = good_ != paletteGreen_;
         const int top = led::scalarMaxLevel(lumaCode, paletteGreen_);
-        const int level = led::scalarLevel(env, gain, lumaCode, paletteGreen_);
+        const int level = led::scalarLevel(env, gain, lumaCode, paletteGreen_, led::experimentalGamma, config_.minimum);
+        out.levelTarget = led::scalarTarget(env, gain, lumaCode, paletteGreen_, led::experimentalGamma, config_.minimum);
         out.levelsAvailable = static_cast<uint32_t>(top);
         out.legible = top >= led::minLegibleLevels;
         out.level = static_cast<uint32_t>(level);

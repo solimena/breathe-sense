@@ -71,14 +71,22 @@ String metric(const Metric& m) {
 // with an explicit uncertainty. Nothing here is a validation of any measurement.
 String diagJson(const LiveDiag& d, const Snapshot& s) {
     String o;
-    o.reserve(1900);
+    o.reserve(3600);
     const auto& r = d.radar;
     char rev[16] = "null";
     if (d.revision) snprintf(rev, sizeof(rev), "\"%u.%u.%u\"", unsigned(d.revision >> 16 & 255), unsigned(d.revision >> 8 & 255), unsigned(d.revision & 255));
     o = "{\"schema_version\":1,\"now_ms\":" + ms(d.now) +
         ",\"session\":{\"active\":" + jsonBool(d.sessionActive) + ",\"elapsed_ms\":" + ms(d.sessionElapsedMs) +
         ",\"mode\":" + String(int(s.guide.mode)) + ",\"termination_reason\":" + String(int(d.termination)) +
-        ",\"terminated_at_ms\":" + ms(d.terminatedAtMs) + ",\"uptime_ms\":" + ms(d.now) + "}" +
+        ",\"terminated_at_ms\":" + ms(d.terminatedAtMs) + ",\"uptime_ms\":" + ms(d.now) +
+        ",\"stage\":" + String(d.stage) + ",\"duration_ms\":" + String(d.durationMs) + ",\"baseline_ms\":" + String(d.baselineMs) +
+        ",\"post_ms\":" + String(d.postMs) + ",\"max_loop_gap_ms\":" + String(d.maxLoopGapMs) +
+        ",\"last_loop_gap_ms\":" + String(d.lastLoopGapMs) +
+        ",\"termination\":{\"reason\":" + String(int(d.termination)) + ",\"elapsed_ms\":" + ms(d.terminationElapsedMs) +
+        ",\"fault_cause\":" + String(d.terminationFault) + ",\"presence\":" + String(d.terminationPresence) +
+        ",\"presence_age_ms\":" + String(d.terminationPresenceAgeMs) + ",\"loop_gap_ms\":" + String(d.terminationLoopGapMs) +
+        ",\"renderer_age_ms\":" + String(d.terminationRendererAgeMs) + ",\"raw_good\":" + jsonBool(d.terminationRawGood) +
+        ",\"dark_intervals_before\":" + String(d.terminationDarkIntervals) + "}}" +
         ",\"led\":{\"palette\":\"" + (d.palette ? "bench_green_white" : "production") + "\",\"command_rgb\":[" +
         String(d.command[0]) + "," + String(d.command[1]) + "," + String(d.command[2]) + "],\"written_rgb\":[" +
         String(d.written[0]) + "," + String(d.written[1]) + "," + String(d.written[2]) + "],\"intensity\":" + num(d.intensity, 6) +
@@ -89,7 +97,13 @@ String diagJson(const LiveDiag& d, const Snapshot& s) {
         String(d.renderOverruns) + ",\"render_max_jitter_us\":" + String(d.renderMaxJitterUs) + ",\"render_max_write_us\":" +
         String(d.renderMaxWriteUs) + ",\"render_failures\":" + String(d.renderFailures) + ",\"render_blocked_before_send\":" +
         String(d.renderBlocked) + ",\"render_late_dark\":" + String(d.renderLateDark) + ",\"render_consecutive_failures\":" +
-        String(d.renderConsecutiveFailures) + ",\"transport\":\"rmtWrite timeout 4 ms, explicit GRB\"}" +
+        String(d.renderConsecutiveFailures) + ",\"transport\":\"rmtWrite timeout 4 ms, explicit GRB\"" +
+        ",\"requested_level\":" + num(d.requestedLevel, 3) + ",\"level_top\":" + String(d.levelTop) +
+        ",\"min_fraction\":" + num(d.minFraction, 3) + ",\"dither\":" + jsonBool(d.dither) +
+        ",\"dark\":{\"intervals\":" + String(d.darkIntervals) + ",\"longest_ms\":" + String(d.darkLongestMs) +
+        ",\"last_cause\":" + String(d.lastDarkCause) + ",\"last_at_ms\":" + ms(d.lastDarkAtMs) + ",\"frames\":[" +
+        String(d.darkFrames[0]) + "," + String(d.darkFrames[1]) + "," + String(d.darkFrames[2]) + "," + String(d.darkFrames[3]) + "," +
+        String(d.darkFrames[4]) + "," + String(d.darkFrames[5]) + "," + String(d.darkFrames[6]) + "]}}" +
         ",\"ambient\":{\"lux_raw\":" + num(d.luxRaw, 1) + ",\"lux_effective\":" + num(d.luxEffective, 1) +
         ",\"self_illumination_estimate\":" + num(d.luxSelf, 1) + "}" +
         ",\"acquisition\":{\"raw_good\":" + jsonBool(d.rawGood) + ",\"debounced_good\":" + jsonBool(d.signalGood) +
@@ -297,6 +311,10 @@ void routes() {
         if (palette == "production") command.config.palette = led::PaletteId::Production;
         else if (palette.length() && palette != "bench") { reply(400); return; }
         if (server.arg("ceiling").length()) command.config.ceiling = number("ceiling");
+        // Always-lit guidance: minimum as a percentage of the permitted peak (2-50, default 10) and the
+        // renderer's temporal accumulation (default on). Both are calibration settings, not safety limits.
+        if (server.arg("minimum").length()) command.config.minimum = number("minimum") / 100.0;
+        if (server.arg("dither").length()) command.config.dither = boolean("dither");
         if (boolean("longExhale")) {
             command.config.q = .4;
             command.config.exhaleOptIn = true;

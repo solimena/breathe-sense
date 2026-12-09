@@ -3,6 +3,7 @@
 // firmware renderer task, host tests and WASM. No hardware access.
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 
 namespace bs {
@@ -54,7 +55,13 @@ constexpr uint32_t signalDownDwellMs = 4000;  // raw loss must hold this long be
 // E^0.75 ~ x^1.5), short dark plateau. 1.0 is the reference, 1.6 the earlier baseline. No evidence
 // establishes an optimal exponent; physical comparison is pending.
 constexpr double experimentalGamma = .75;
-constexpr uint8_t minLegibleLevels = 3;       // fewer lit codes than this cannot show a smooth rise/fall: reported, never compensated
+constexpr uint8_t minLegibleLevels = 3;
+// Mandatory owner-approved requirement (supersedes the exact-dark-at-end-expiration rule of issue #20 for
+// ACTIVE guidance): RGB(0,0,0) is never transmitted while a session is active. The minimum is a fraction of
+// the permitted peak (the ambient-limited cap), default 10 %, configurable for physical calibration, and is
+// raised to at least one transmitted code so that it stays non-zero after quantization. It never raises the
+// peak. Darkness remains for STOP, every termination, inactive/stale snapshots and genuine faults.
+constexpr double defaultMinFraction = .10, minFractionLow = .02, minFractionHigh = .5;       // fewer lit codes than this cannot show a smooth rise/fall: reported, never compensated
 
 constexpr Rgb white{245, 245, 245};           // appearance reference #F5F5F5, not a calibrated drive
 constexpr Rgb softGreen{143, 217, 170};       // appearance reference #8FD9AA, not a calibrated drive
@@ -98,11 +105,25 @@ inline int scalarMaxLevel(double lumaCap, bool green) {
     const double n = std::floor(lumaCap / scalarWeight(green) + 1e-9);
     return n > 255 ? 255 : static_cast<int>(n);
 }
-inline int scalarLevel(double envelope, double gain, double lumaCap, bool green, double exponent = experimentalGamma) {
+// Continuous (fractional) target in transmitted codes. minFraction > 0 selects the always-lit mapping
+// frac = m + (1 - m) * gain * E^gamma (continuous, >= m, <= 1) and a hard floor of one code; 0 selects the
+// legacy mapping that reaches exact zero. The target never exceeds `top`, the hard luma bound.
+inline double scalarTarget(double envelope, double gain, double lumaCap, bool green, double exponent = experimentalGamma,
+                           double minFraction = 0) {
     const int top = scalarMaxLevel(lumaCap, green);
-    if (!(envelope > 0) || !(gain > 0) || top == 0) return 0;
-    const double e = envelope > 1 ? 1 : envelope, g = gain > 1 ? 1 : gain;
-    const int n = static_cast<int>(std::floor(top * g * std::pow(e, exponent) + .5));
+    if (top == 0) return 0;
+    const double e = envelope > 0 ? (envelope > 1 ? 1 : envelope) : 0, g = gain > 0 ? (gain > 1 ? 1 : gain) : 0;
+    const double m = std::isfinite(minFraction) && minFraction > 0 ? (minFraction > minFractionHigh ? minFractionHigh : minFraction) : 0;
+    double x = top * (m + (1 - m) * g * (e > 0 ? std::pow(e, exponent) : 0));
+    if (m > 0 && x < 1) x = 1;
+    return x > top ? top : x;
+}
+inline int scalarLevel(double envelope, double gain, double lumaCap, bool green, double exponent = experimentalGamma,
+                       double minFraction = 0) {
+    const int top = scalarMaxLevel(lumaCap, green);
+    if (top == 0) return 0;
+    if (minFraction <= 0 && (!(envelope > 0) || !(gain > 0))) return 0;
+    const int n = static_cast<int>(std::floor(scalarTarget(envelope, gain, lumaCap, green, exponent, minFraction) + .5));
     return n < 0 ? 0 : n > top ? top : n;
 }
 inline std::array<uint8_t, 3> scalarRgb(bool green, int level) {
@@ -154,6 +175,8 @@ struct Snapshot {
     PaletteId palette = PaletteId::Production;
     bool active = false;
     double lumaLimit = maxCeiling;   // ambient-limited ceiling in gray-equivalent code; hard post-quantization bound
+    double minFraction = 0;          // always-lit minimum as a fraction of the permitted peak (0 = legacy exact dark)
+    bool dither = false;             // renderer-level first-order temporal accumulation between adjacent codes
 };
 
 // WS2812 wire encoding, explicit GRB. One symbol is level 1 for `high` then level 0 for `low`, in
@@ -169,10 +192,52 @@ inline std::array<Symbol, 24> encodeGrb(const Bytes& rgb) {
     return out;
 }
 
+// Why a frame is dark. Everything except None is a deliberate or fault-class darkness; none occurs
+// during healthy active guidance with a minimum fraction configured.
+enum class DarkCause : uint8_t { None, Inactive, Stale, InvalidInput, Envelope, ZeroCap, Terminated };
+constexpr size_t darkCauseCount = 7;
+inline const char* darkCauseName(DarkCause cause) {
+    switch (cause) {
+    case DarkCause::None: return "lit";
+    case DarkCause::Inactive: return "no session";
+    case DarkCause::Stale: return "stale snapshot (controller not updating within 120 ms)";
+    case DarkCause::InvalidInput: return "invalid guide input or baseline/post stage";
+    case DarkCause::Envelope: return "envelope reached zero (legacy mapping)";
+    case DarkCause::ZeroCap: return "ambient cap below one code";
+    case DarkCause::Terminated: return "generation terminated (STOP or termination)";
+    }
+    return "?";
+}
 struct Frame {
     Bytes rgb{};
     double envelope = 0, drive = 0, phase = 0;
+    double requested = 0;    // fractional target in transmitted codes before quantization / accumulation
+    int top = 0;             // transmitted codes available under the current cap
     bool dark = true;
+    DarkCause cause = DarkCause::Inactive;
+};
+
+// Records every dark frame while a session is authorized, by cause, and dark intervals (consecutive dark
+// frames). Shared by the firmware renderer task and the host tests. A healthy always-lit session produces
+// no entry; entries are the evidence for "the LED went dark and why".
+struct DarkLog {
+    uint32_t frames[darkCauseCount]{};
+    uint32_t intervals = 0, longestMs = 0;
+    uint8_t lastCause = 0;
+    uint64_t lastAtUs = 0;
+    void observe(bool sessionActive, const Frame& frame, uint64_t nowUs) {
+        if (!sessionActive || !frame.dark) { open_ = false; return; }
+        const size_t cause = static_cast<size_t>(frame.cause);
+        if (cause < darkCauseCount) ++frames[cause];
+        lastCause = static_cast<uint8_t>(cause);
+        lastAtUs = nowUs;
+        if (!open_) { open_ = true; startUs_ = nowUs; ++intervals; }
+        const uint32_t ms = static_cast<uint32_t>((nowUs - startUs_) / 1000);
+        if (ms > longestMs) longestMs = ms;
+    }
+private:
+    bool open_ = false;
+    uint64_t startUs_ = 0;
 };
 
 // Invalidates in-flight or delayed snapshots of terminated sessions. The controller calls
@@ -193,9 +258,10 @@ class Renderer {
 public:
     static constexpr uint64_t maxAgeUs = 120000;
     Frame evaluate(const Snapshot& snapshot, uint64_t nowUs);
-    void reset() { quantizer_.reset(); }
+    void reset() { quantizer_.reset(); accumulator_ = .5; }
 private:
     Quantizer quantizer_;
+    double accumulator_ = .5;   // first-order error diffusion state, reset whenever the output goes dark
 };
 
 // The renderer's transport step, shared by firmware and host tests so the real decision path is
@@ -216,7 +282,10 @@ public:
         Result result;
         const bool permitted = snapshot.active && snapshot.generation > terminated();
         if (permitted) result.frame = renderer_.evaluate(snapshot, nowUs);
-        else renderer_.reset();
+        else {
+            renderer_.reset();
+            if (snapshot.active) result.frame.cause = DarkCause::Terminated;
+        }
         const uint64_t refresh = result.frame.dark ? darkRefreshUs : litRefreshUs;
         const bool changed = !haveLast_ || result.frame.rgb != last_;
         if (!changed && nowUs - lastWriteUs_ < refresh) return result;

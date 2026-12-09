@@ -84,6 +84,11 @@ struct RenderStats {
     uint32_t hz = 100, frames = 0, writes = 0, overruns = 0, maxJitterUs = 0, maxWriteUs = 0, failures = 0, blocked = 0,
              lateDark = 0, consecutiveFailures = 0;
     uint8_t written[3]{};
+    // Dark frames while a session was authorized, by cause, and the newest frame's requested level.
+    uint32_t darkFrames[led::darkCauseCount]{}, darkIntervals = 0, darkLongestMs = 0, top = 0;
+    uint8_t lastDarkCause = 0;
+    uint64_t lastDarkAtMs = 0;
+    double requested = 0;
 };
 RenderStats renderStats;   // only ever replaced as a whole under renderLock, so readers see one coherent set
 constexpr uint32_t transmitTimeoutMs = 4;
@@ -149,6 +154,7 @@ void ledTask(void*) {
     if (!rmtInit(ledPin, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_1, 10000000)) fatal = true;
     else transmit({0, 0, 0});   // first frame is dark, through the bounded transmit path
     led::Transport transport;
+    led::DarkLog darkLog;
     led::Snapshot snap;
     RenderStats stats;
     uint64_t next = esp_timer_get_time(), previousWake = 0;
@@ -190,7 +196,14 @@ void ledTask(void*) {
             if (took > tookUs) tookUs = took;
             return ok;
         }, [] { return terminatedGeneration.load(); });
-        (void)result;
+        darkLog.observe(snap.active, result.frame, t0);
+        for (size_t i = 0; i < led::darkCauseCount; ++i) stats.darkFrames[i] = darkLog.frames[i];
+        stats.darkIntervals = darkLog.intervals;
+        stats.darkLongestMs = darkLog.longestMs;
+        stats.lastDarkCause = darkLog.lastCause;
+        stats.lastDarkAtMs = darkLog.lastAtUs / 1000;
+        stats.requested = result.frame.requested;
+        stats.top = static_cast<uint32_t>(result.frame.top);
         if (tookUs > stats.maxWriteUs) stats.maxWriteUs = tookUs;
         stats.writes = transport.writes();
         stats.failures = transport.failures();
@@ -244,11 +257,15 @@ void controlTask(void*) {
     Command settings;
     led::AmbientEstimator ambientEstimator;
     AcquisitionTrace trace;
-    uint64_t lastLog = 0, lastDrain = 0, sessionStart = 0;
+    uint64_t lastLog = 0, lastDrain = 0, sessionStart = 0, previousTick = 0;
     uint32_t frameSequence = 0, dropped = 0, rawDropped = 0, generation = 0, luxSequence = 0;
     TickType_t wake = xTaskGetTickCount();
     for (;;) {
         const auto now = clockMs();
+        const uint32_t loopGapMs = previousTick && now >= previousTick ? static_cast<uint32_t>(std::min<uint64_t>(now - previousTick, 0xffffffffu)) : 0;
+        previousTick = now;
+        if (loopGapMs > diag.maxLoopGapMs) diag.maxLoopGapMs = loopGapMs;
+        diag.lastLoopGapMs = loopGapMs;
         // Frames drained in one tick share this receive time. The actual sample time lies within
         // `uncertainty` before it and is never reconstructed.
         const uint32_t uncertainty = lastDrain && now >= lastDrain ? static_cast<uint32_t>(std::min<uint64_t>(now - lastDrain, 1000)) : 0;
@@ -280,6 +297,7 @@ void controlTask(void*) {
         // A renderer that stops running cannot be trusted to darken the LED: treat as a fatal fault.
         const bool rendererStalled = wasActive && now > renderHeartbeatMs.load() + 250;
         in.fault = fatal.load() || rendererStalled;
+        const uint8_t faultCause = fatal.load() ? 1 : rendererStalled ? 2 : 0;   // 1 = fatal flag (task/RMT/transmit failure), 2 = renderer heartbeat > 250 ms
         in.previousPace = returnPace.exchange(false);
         in.presence = radar.presence(now);
         in.lux = ambientEstimator.value();
@@ -331,7 +349,8 @@ void controlTask(void*) {
             const led::Snapshot snap{generation, now * 1000ULL, std::isfinite(current.guide.phase) ? current.guide.phase : 0.0,
                                      current.guide.pace, std::isfinite(current.guide.inhaleFraction) ? current.guide.inhaleFraction : .5,
                                      current.guide.brightnessCap, current.guide.startupGain, current.guide.colorMix,
-                                     current.guide.palette, current.guide.active, current.guide.ambientLuma};
+                                     current.guide.palette, current.guide.active, current.guide.ambientLuma,
+                                     settings.config.minimum, settings.config.dither};
             portENTER_CRITICAL(&renderLock);
             renderLatest = snap;
             portEXIT_CRITICAL(&renderLock);
@@ -359,6 +378,15 @@ void controlTask(void*) {
             bleDeactivate();
             diag.termination = current.guide.reason;
             diag.terminatedAtMs = now;
+            // Persistent evidence for the termination, kept until the next authorized start.
+            diag.terminationElapsedMs = now - sessionStart;
+            diag.terminationFault = faultCause;
+            diag.terminationPresence = static_cast<uint8_t>(in.presence);
+            diag.terminationPresenceAgeMs = static_cast<uint32_t>(std::min<uint64_t>(radarDiag.presenceAgeMs, 0xffffffffu));
+            diag.terminationLoopGapMs = loopGapMs;
+            diag.terminationRendererAgeMs = static_cast<uint32_t>(now > renderHeartbeatMs.load() ? std::min<uint64_t>(now - renderHeartbeatMs.load(), 0xffffffffu) : 0);
+            diag.terminationRawGood = radarDiag.acquisitionGood;
+            diag.terminationDarkIntervals = diag.darkIntervals;
         }
         current.now = now;
         current.rate = radar.rate(now);
@@ -388,6 +416,12 @@ void controlTask(void*) {
         // Live diagnostics.
         diag.now = now;
         diag.sessionActive = current.guide.active;
+        diag.stage = current.guide.stage;
+        diag.durationMs = current.guide.active ? settings.config.duration : diag.durationMs;
+        diag.baselineMs = current.guide.active ? settings.config.baseline : diag.baselineMs;
+        diag.postMs = current.guide.active ? settings.config.post : diag.postMs;
+        diag.minFraction = settings.config.minimum;
+        diag.dither = settings.config.dither;
         if (current.guide.active || wasActive) diag.sessionElapsedMs = now - sessionStart;
         for (int i = 0; i < 3; ++i) diag.command[i] = current.guide.rgb[i];
         diag.intensity = current.guide.brightness;
@@ -417,6 +451,13 @@ void controlTask(void*) {
         diag.renderLateDark = renderStats.lateDark;
         diag.renderConsecutiveFailures = renderStats.consecutiveFailures;
         memcpy(diag.written, renderStats.written, 3);
+        for (size_t i = 0; i < led::darkCauseCount; ++i) diag.darkFrames[i] = renderStats.darkFrames[i];
+        diag.darkIntervals = renderStats.darkIntervals;
+        diag.darkLongestMs = renderStats.darkLongestMs;
+        diag.lastDarkCause = renderStats.lastDarkCause;
+        diag.lastDarkAtMs = renderStats.lastDarkAtMs;
+        diag.requestedLevel = renderStats.requested;
+        diag.levelTop = renderStats.top;
         portEXIT_CRITICAL(&renderLock);
         diag.luxRaw = ambient.load();
         diag.luxEffective = ambientEstimator.value();
