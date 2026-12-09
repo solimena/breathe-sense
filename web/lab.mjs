@@ -3,6 +3,7 @@ import { $, download, node, reportPanel } from './app.mjs';
 import { qualities, reasons, show } from './report.mjs';
 import { LabObservation } from './lab-observation.mjs';
 import { scenarios, scenarioFrame, scenarioHelp, scriptedState } from './scenarios.mjs';
+import { RobustHistory, defaultVisibility, labInfo, labRecord, renderRobustChart } from './robust-view.mjs';
 import { advanceClock, cycleTiming, drawSignal, lightFrame, stepMs } from './lab-view.mjs';
 
 const states = ['Idle', 'Baseline', 'Fixed pace', 'Finding rhythm', 'Adjusting pace', 'Holding pace',
@@ -84,6 +85,8 @@ const engine = await createEngine().catch(error => {
   throw error;
 });
 const buffer = engine._lab_input() / 8;
+const labRobust = new RobustHistory(), labRobustVisibility = { ...defaultVisibility };
+let robustValues = null;
 let seed, frame, action, trace, history, session, replay, scenario, current, previous, activeConfig, count;
 let terminated = false, lifecycle = 'Ready', firstStart, observation, events, lastEvent;
 let playing = true, recording = false, pending = 0, lastWall = performance.now(), lastChart = -Infinity;
@@ -99,6 +102,8 @@ function reset(nextSeed = 713) {
   frame = action = count = 0;
   trace = [];
   history = [];
+  labRobust.clear();
+  robustValues = null;
   replay = scenario = session = current = previous = activeConfig = null;
   recording = false;
   terminated = false;
@@ -164,6 +169,12 @@ function tick() {
   previous = current;
   current = Array.from(engine.HEAPF64.subarray(pointer, pointer + frameFields), n => Number.isFinite(n) ? n : null);
   history.push(current);
+  {   // Additive: the SAME shared C++ robust pipeline results (no JS approximation); observational only.
+    const at = engine._lab_robust() / 8;
+    robustValues = Array.from(engine.HEAPF64.subarray(at, at + engine._lab_robust_size()));
+    labRobust.add('rr', [labRecord(robustValues, 0)]);
+    labRobust.add('hr', [labRecord(robustValues, 16)]);
+  }
 
   if (current[2] === 1) {
     lifecycle = 'Running';
@@ -286,6 +297,11 @@ function refresh() {
   $('heart-chart').setAttribute('aria-label', 'Heart rate — radar vs wearable (bpm), ' + extent);
   drawSignal($('breathing-chart'), chartRows, { ...chartOptions, series: [6, 3, 26], min: 0, max: 40, target });
   drawSignal($('heart-chart'), chartRows, { ...chartOptions, series: [8, 9], min: 20, max: 260 });
+  if ($('advanced').open && robustValues) {
+    for (const metric of ['rr', 'hr'])
+      renderRobustChart($('robust-lab'), metric, { history: labRobust, info: labInfo(robustValues, metric), visibility: labRobustVisibility,
+        rows: chartRows, waveformColumn: metric === 'rr' ? 6 : 9, guideColumn: 3 });
+  }
   if ($('advanced').open) {
     put('led-diagnostics', `RGB ${row.slice(14, 17).join(', ') || '0, 0, 0'} · drive ${show(100 * (row[13] ?? 0))}% · ambient cap ${row[27] ? show(100 * row[27]) + '%' : '—'}`);
     put('diagnostic-summary', `Model’s actual breathing rate ${show(row[26])} breaths/min · phase ${qualities[row[20]] ?? 'Missing'} · wearable ${qualities[row[21]] ?? 'Missing'} · heart-rate difference ${Number.isFinite(row[8]) && Number.isFinite(row[9]) ? row[9] - row[8] + ' bpm' : '—'} · synchronization ${row[17] ? 'locked' : 'not locked'}.`);
@@ -342,6 +358,8 @@ $('led-mode').onchange = () => paintLight(false);
 $('advanced').addEventListener('toggle', refresh);
 $('long-exhale').onchange = updateTiming;
 $('full-trend').onchange = refresh;
+$('robust-bypass').onchange = () => { engine._lab_robust_bypass($('robust-bypass').checked ? 1 : 0); labRobust.clear(); refresh(); };
+document.addEventListener('robustvisibility', () => refresh());
 $('start-form').addEventListener('invalid', event => {
   lifecycle = 'Rejected';
   $('message').textContent = event.target.id === 'consent' ? 'Authorize simulated guidance before starting.' :

@@ -49,10 +49,14 @@ try {
   await mobile.locator('#preset').selectOption('14');
   await mobile.locator('#start-form button[type=submit]').click();
   await mobile.waitForFunction(() =>
-    Number(document.querySelector('#light').style.backgroundColor.match(/\d+/g)?.at(-1)) > 70);
+    Number(document.querySelector('#light').style.backgroundColor.match(/\d+/g)?.at(1)) > 70);
   await mobile.locator('#play').click();
   await mobile.locator('#advanced summary').click();
   const enhanced = await mobile.locator('#light').evaluate(el => el.style.backgroundColor);
+  // Robust RR/HR conditioning from the shared WASM core: originals, conditioned line, visible status and controls.
+  await mobile.waitForFunction(() => { const c = document.querySelector('#robust-lab canvas'); return c?.dataset.robust && JSON.parse(c.dataset.robust).series.original >= 3; }, null, { timeout: 90000 });
+  assert.match(await mobile.locator('#robust-lab').textContent(), /Hampel filter .* window 20 s .* accepted .* coverage .* status/s);
+  assert.ok(await mobile.locator('#robust-lab .robust-controls input').count() >= 16);
   await mobile.locator('#led-mode').selectOption('raw');
   assert.notEqual(await mobile.locator('#light').evaluate(el => el.style.backgroundColor), enhanced);
   await mobile.waitForFunction(() =>

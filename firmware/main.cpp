@@ -19,6 +19,7 @@ std::atomic<unsigned> renderRequest{0};
 std::atomic<bool> benchRequest{false};
 TaskHandle_t webTask = nullptr, bleTask = nullptr;
 std::atomic<uint32_t> wakesUsb{0}, wakesWeb{0}, wakesBle{0};
+std::atomic<bool> robustBypassRequest{false};
 std::atomic<uint32_t> wifiStartedMs{0}, httpActiveUntilMs{0}, usbActiveUntilMs{0};
 namespace {
 portMUX_TYPE latestLock = portMUX_INITIALIZER_UNLOCKED;
@@ -31,6 +32,8 @@ std::atomic<bool> fatal{false};
 constexpr int ledPin = 1;
 HardwareSerial uart(1);
 RadarProvider radar;
+bs::robust::Scalars robustScalars;   // control task only; results are copied into LiveDiag
+uint32_t robustUsLast = 0, robustUsMax = 0;
 SessionController controller(false);
 
 // ---- recurring standalone USB startup (owner-approved, ADR-007) -------------------------------------
@@ -369,6 +372,17 @@ void controlTask(void*) {
         // stated uncertainty. Counted, never corrected.
         if (drained == 768 && uart.available()) ++radar.drainLimited;
         lastDrain = now;
+        {   // Additive observational robust RR/HR pipeline: after acquisition, before and independent of control decisions.
+            robustScalars.setBypass(device::robustBypassRequest.load());
+            if (!robustScalars.bypass) {
+                const uint64_t t0 = esp_timer_get_time();
+                const auto rr = radar.rawRate(), hr = radar.rawHeart();
+                robustScalars.feed(rr.sequence, rr.time, rr.value, std::isfinite(rr.value) && rr.value != 0, hr.sequence, hr.time, hr.value,
+                                   std::isfinite(hr.value) && hr.value != 0, diag.sessionActive && !diag.continuous && diag.stage == 0);
+                robustUsLast = static_cast<uint32_t>(esp_timer_get_time() - t0);
+                robustUsMax = std::max(robustUsMax, robustUsLast);
+            }
+        }
         const uint32_t sequence = ambientSeq.load();
         if (sequence != luxSequence) {
             luxSequence = sequence;
@@ -557,6 +571,17 @@ void controlTask(void*) {
         diag.wakesControl = static_cast<uint32_t>(iterations);
         diag.wakesRender = diag.renderFrames;
         diag.wakesLux = wakesLux.load();
+        diag.robustBypass = robustScalars.bypass;
+        diag.robustRr = robustScalars.rr.result(now);
+        diag.robustHr = robustScalars.hr.result(now);
+        diag.robustRecentN[0] = static_cast<uint8_t>(robustScalars.rr.records(robustScalars.rr.latestSeq() > 16 ? robustScalars.rr.latestSeq() - 16 : 0, diag.robustRecent[0], 16));
+        diag.robustRecentN[1] = static_cast<uint8_t>(robustScalars.hr.records(robustScalars.hr.latestSeq() > 16 ? robustScalars.hr.latestSeq() - 16 : 0, diag.robustRecent[1], 16));
+        diag.robustMissed[0] = robustScalars.missedRr;
+        diag.robustMissed[1] = robustScalars.missedHr;
+        diag.robustUsLast = robustUsLast;
+        diag.robustUsMax = robustUsMax;
+        diag.robustBaseline[0] = robustScalars.rr.baselineMedian(); diag.robustBaseline[1] = robustScalars.rr.baselineMad();
+        diag.robustBaseline[2] = robustScalars.hr.baselineMedian(); diag.robustBaseline[3] = robustScalars.hr.baselineMad();
         diag.wakesUsb = wakesUsb.load();
         diag.wakesWeb = wakesWeb.load();
         diag.wakesBle = wakesBle.load();

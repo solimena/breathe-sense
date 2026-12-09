@@ -47,3 +47,6 @@ Start with interpretable per-metric flags: freshness and timing certainty, prese
 
 Select the simplest bounded method meeting the [comparative benchmark](../validation/VALIDATION_PLAN.md#comparative-signal-processing-benchmark-proposed). Candidates are not required production dependencies; no Kalman/ML, new hardware or proprietary radar reflashing unless justified and separately reviewed. Use shared deterministic C++17 and versioned constants with replay parity, fixed memory budgets, and explicit reset behavior. Preserve safety and consent independently of quality estimation. No controller input change or physical color-policy change follows merely from this research contract.
 
+## Implementation status of candidate set A
+
+Mean (comparison), median and Hampel with change recovery are implemented in `core/robust.hpp` as an **observational** pipeline and benchmarked on synthetic fixtures; see [ROBUST_SCALAR_BENCHMARK.md](ROBUST_SCALAR_BENCHMARK.md). It does not feed the controller. Candidate sets B and C are not implemented.

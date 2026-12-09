@@ -2481,6 +2481,110 @@ void randomized() {
     CHECK(ctrl.step({}, cfg, 0).mode == Mode::Idle);
 }
 
+
+// Robust scalar pipeline (additive, observational): originals preserved, explicit warm-up/stale/coverage, level-change recovery,
+// timestamp handling and the diagnostic bypass. Deterministic and clock-injected.
+void robustScalars() {
+    using namespace bs::robust;
+    static_assert(sizeof(Scalars) < 8192, "fixed bounded state for the ESP32-C6");
+    const Params p = respiratoryParams();
+    // Warm-up: unavailable (NaN), never zero, until minCount accepted observations.
+    Pipeline a(p);
+    for (unsigned i = 0; i < p.minCount - 1; ++i) a.observe(1000 + i * 1000, 12);
+    CHECK(a.result(5000).status == Status::WarmingUp && std::isnan(a.result(5000).selected));
+    a.observe(1000 + (p.minCount - 1) * 1000, 12);   // minCount reached with a 3 s span
+    // Flat signal: zero MAD handled through the epsilon floor, output equals the level.
+    auto r = a.result(1000 + (p.minCount - 1) * 1000);
+    CHECK(r.status == Status::Ok && r.selected == 12 && r.mad == 0 && r.coverage > 0);
+    // Isolated artifact: original preserved and flagged; the Hampel estimate is not pulled toward it.
+    uint64_t t = 1000 + p.minCount * 1000;
+    a.observe(t, 30);
+    Record rec[32];
+    size_t n = a.records(0, rec, 32);
+    CHECK(rec[n - 1].original == 30 && (rec[n - 1].flags & Suspicious) && rec[n - 1].hampel == 12);
+    CHECK(rec[n - 1].mean > 12 && rec[n - 1].mean < 30);   // the comparison mean is allowed to move; it is observational
+    a.observe(t += 1000, 12.2);
+    CHECK(a.result(t).suspiciousTotal == 1 && a.result(t).selected < 12.5);
+    // Sustained genuine level change recovers within a few observations and is not rejected forever.
+    Pipeline b(p);
+    for (int i = 0; i < 12; ++i) b.observe(1000 + i * 1000, 12 + (i % 3) * .1);
+    uint64_t tb = 13000;
+    int firstAccepted = -1;
+    for (int i = 0; i < 12; ++i) {
+        b.observe(tb += 1000, 20 + (i % 3) * .1);
+        n = b.records(0, rec, 32);
+        if (firstAccepted < 0 && !(rec[n - 1].flags & Suspicious)) firstAccepted = i;
+    }
+    CHECK(firstAccepted >= 0 && firstAccepted <= int(p.persist) && b.result(tb).levelChanges == 1 && std::fabs(b.result(tb).selected - 20.1) < .3);
+    // Duplicate and out-of-order timestamps: kept in history and counted, never processed or given invented times.
+    const auto before = b.result(tb);
+    b.observe(tb, 25);
+    b.observe(tb - 500, 25);
+    CHECK(b.result(tb).outOfOrderTotal == 2 && b.result(tb).selected == before.selected && b.result(tb).count == before.count);
+    // Out-of-domain / no-estimate (0): original retained in the record, windows untouched, missing is not zero.
+    b.observe(tb + 1000, 0, false);
+    b.observe(tb + 2000, 99);
+    n = b.records(0, rec, 32);
+    CHECK(rec[n - 1].original == 99 && (rec[n - 1].flags & OutOfDomain) && b.result(tb + 2000).outOfDomainTotal == 2);
+    CHECK(b.result(tb + 2000).count == before.count);
+    // Stale after a gap: no held value is reported as fresh; a long gap expires the window entirely.
+    CHECK(b.result(tb + 2000 + p.staleMs + 500).status == Status::Stale && std::isnan(b.result(tb + 8000).selected));
+    b.observe(tb + 60000, 20);
+    CHECK(b.result(tb + 60000).count == 1 && b.result(tb + 60000).status == Status::WarmingUp);
+    // Insufficient temporal coverage: enough samples, but a short burst does not describe the window.
+    Pipeline c(p);
+    for (int i = 0; i < 6; ++i) c.observe(1000 + i * 100, 12);
+    CHECK(c.result(1500).status == Status::InsufficientCoverage && std::isnan(c.result(1500).selected));
+    // Irregular but valid sampling still produces an estimate once coverage is sufficient.
+    Pipeline d(p);
+    uint64_t td = 0;
+    const uint32_t gaps[] = {700, 1300, 900, 1600, 1100, 800, 1500, 1200, 1000, 1400, 900, 1100, 1300, 700, 1600, 1000, 1200};
+    for (uint32_t g : gaps) d.observe(td += g, 12);
+    CHECK(d.result(td).status == Status::Ok && d.result(td).selected == 12);
+    // Heart-rate pipeline has its own domain and scale floor.
+    Pipeline h(cardiacParams());
+    for (int i = 0; i < 10; ++i) h.observe(1000 + i * 1000, 70 + (i % 2));
+    h.observe(11000, 150);
+    CHECK(h.result(11000).suspiciousTotal == 1 && std::fabs(h.result(11000).selected - 70.5) < .6);
+    // Pre-guidance baseline is separate from the rolling reference and never required: none unless a baseline stage is fed.
+    Scalars s;
+    for (int i = 0; i < 12; ++i)
+        for (int pass = 0; pass < 2; ++pass) s.feed(i + 1, 1000 + i * 1000, 12, true, i + 1, 1000 + i * 1000, 70, true, false);
+    CHECK(!s.rr.baselineEstablished() && std::isnan(s.rr.baselineMedian()) && s.rr.result(12000).status == Status::Ok);
+    Scalars staged;
+    for (int i = 0; i < 8; ++i)
+        for (int pass = 0; pass < 2; ++pass) staged.feed(i + 1, 1000 + i * 1000, 14, true, i + 1, 1000 + i * 1000, 66, true, true);
+    staged.feed(9, 9000, 14, true, 9, 9000, 66, true, false);
+    CHECK(staged.rr.baselineEstablished() && staged.rr.baselineMedian() == 14 && staged.hr.baselineMedian() == 66);
+    // One metric per pass; a counter jump is counted as missed, never silently absorbed.
+    Scalars one;
+    CHECK(one.feed(1, 1000, 12, true, 1, 1000, 70, true, false) && one.rr.result(1000).observations == 1 && one.hr.result(1000).observations == 0);
+    CHECK(one.feed(1, 1000, 12, true, 1, 1000, 70, true, false) && one.hr.result(1000).observations == 1);
+    CHECK(!one.feed(1, 1000, 12, true, 1, 1000, 70, true, false));
+    one.feed(4, 4000, 12, true, 1, 1000, 70, true, false);
+    CHECK(one.missedRr == 2);
+    // Bypass: nothing is processed, and enabling it clears state (restores the pre-pipeline behaviour exactly).
+    Scalars off;
+    off.setBypass(true);
+    CHECK(!off.feed(1, 1000, 12, true, 1, 1000, 70, true, false) && off.rr.result(2000).observations == 0);
+    // Lab: results are identical with the pipeline bypassed or not (observational only), and the vendor scalars are explicit.
+    Config cfg;
+    cfg.pace = 6;
+    LabInput in;
+    in.rate = 10; in.heart = 70; in.lag = 2; in.noise = .05; in.motion = .8;
+    in.presence = Presence::Present; in.quality = true; in.follows = true;
+    Lab on(5), bypassed(5);
+    bypassed.setRobustBypass(true);
+    bool anyFlag = false;
+    for (int i = 0; i < 6000; ++i) {
+        const double* x = on.tick(in, cfg, 10);
+        const double* y = bypassed.tick(in, cfg, 10);
+        for (unsigned k = 0; k < labFields; ++k) CHECK((std::isnan(x[k]) && std::isnan(y[k])) || x[k] == y[k]);
+        anyFlag |= (int(on.robust()[12]) & Suspicious) != 0;
+    }
+    CHECK(anyFlag && on.robust()[13] >= 59 && bypassed.robust()[13] == 0 && bypassed.robust()[11] == double(uint8_t(Status::WarmingUp)));
+}
+
 int main() {
     hrs();
     radar();
@@ -2505,6 +2609,7 @@ int main() {
     standalonePolicy();
     standaloneStartupOrchestration();
     continuousStandaloneAndMonotone();
+    robustScalars();
     std::puts("continuous standalone: no deadline or absence stop, signal loss/recovery, 1:1 -> 2:3 -> 1:1 program, monotone brightness, STOP/fault");
     laboratoryFloorOption();
     lowIntensityRendering();

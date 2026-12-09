@@ -12,6 +12,13 @@ let variant = 'normal', events = 0;
 const posts = [];
 
 const stats = (hz, p95, max, n = 800) => ({ n, hz, mean_us: 1e6 / hz, p50_ms: 10, p95_ms: p95, p99_ms: p95 + 1, max_us: max, max_at_ms: 4200, max_flags: 1, missed: max > 20000 ? 2 : 0 });
+const robustMetric = (name, base, spike, unit) => {
+  const records = Array.from({ length: 6 }, (_, i) => { const k = Math.max(1, events - 5 + i), bad = k % 7 === 0, v = base + Math.sin(k / 3) * .3;
+    return [k, 120000 + k * 600, bad ? spike : v, v + .2, v + .1, v, base, .3, bad ? 1 : 0, 12, .9]; });
+  return { name, status: 'ok', algorithm: 'hampel', window_ms: 20000, epsilon: .5, threshold: 4.5, min_count: 4, min_coverage: .6, observations: events, count: 12, coverage: .9,
+    suspicious_total: Math.floor(events / 7), out_of_domain_total: 0, out_of_order_total: 0, level_changes: 0, age_ms: 300, original: base, selected: base + .1, mean: base, median: base, hampel: base,
+    reference: base, mad: .3, baseline: { established: false, median: null, mad: null }, records };
+};
 const diag = () => {
   const long = variant === 'long', missing = variant === 'missing', acquiring = variant === 'acquiring', ended = variant === 'ended';
   const t = events * 600;
@@ -30,6 +37,7 @@ const diag = () => {
       raw: { rx_ms: 900, rx_uncertainty_ms: 20, drain_limited: 0 }, estimate: { cycles: 5, period_spread: .1, phase: { value: (events * .4) % 6.28 } },
       counters: { waveform_frames: 9000, presence_frames: 120, same_tick_samples: 0, non_finite: 0, estimator_resets: 1, scalar_no_estimate: 0, scalar_out_of_range: 0, malformed: 0, gaps: 0, duplicates: 0, presence_interval_min_ms: 900, presence_interval_max_ms: 1100 } },
     power: { cpu_mhz: 160, control_busy_avg_us: 180, control_busy_max_us: 900, render_busy_avg_us: 300, render_busy_max_us: 1200, wakes: { control: 20000, render: 40000, lux: 400, usb: 10, web: 100, ble: 0 }, heap_free: 140000, heap_min_free: 120000, chip_temp_c: 38 },
+    robust: { observational_only: true, bypassed: variant === 'bypassed', cost_us: { last: 80, max: 210 }, rr: robustMetric('RR', 12, 30), hr: robustMetric('HR', 70, 150) },
     cycle: { valid: true, available_codes: 32, distinct_nonzero: 31, peak_code: 32, zero_plateau_ms: 190, peak_plateau_ms: 460, cycle_ms: 5000, extra_reversals: 0, requested_peak: 32.1, transmitted_peak_rgb: [32, 32, 32] },
     timing: { flags: 'bit 0 access point on, 1 HTTP, 2 recording, 3 USB, 4 session start', render: { startup: stats(96, 14, 169854, 1200), steady: stats(100, 10, 11500), wifi_activation: stats(99, 12, 24000, 300), dashboard: stats(100, 11, 12500) }, control: { startup: stats(48, 40, 166000, 700), steady: stats(50, 20, 21000), wifi_activation: stats(50, 22, 30000, 150) } },
     firmware_report: long ? { raw: 0x1234, candidate_decode: 'V' + 'ery-long-unbroken-firmware-revision-string-'.repeat(6) } : { raw: 0 }
@@ -91,6 +99,20 @@ try {
     assert.ok(order[0] < order[1] && order[1] < order[3], `${width}px: section order ${order}`);
     const overview = await page.locator('#stats').textContent();
     for (const label of ['Guide breaths/min', 'Estimated breaths/min', 'Radar HR', 'BLE HR', 'Elapsed', 'Remaining']) assert.ok(overview.includes(label), `${width}px: overview lacks ${label}`);
+    // robust conditioning: originals and conditioned series, markers, visibility controls, visible algorithm/window/count/coverage/status
+    await page.waitForFunction(() => { const c = document.querySelector('#chart-rr canvas'); return c?.dataset.robust && JSON.parse(c.dataset.robust).series.selected >= 2; });
+    const robust = await page.evaluate(() => ({ rr: JSON.parse(document.querySelector('#chart-rr canvas').dataset.robust), hr: JSON.parse(document.querySelector('#chart-hr canvas').dataset.robust),
+      text: document.getElementById('chart-rr').textContent, boxes: document.querySelectorAll('#chart-rr .robust-controls input').length }));
+    assert.ok(robust.rr.series.original >= robust.rr.series.selected && robust.rr.series.original >= 2, `${width}px: originals drawn`);
+    assert.equal(robust.rr.series.mean, 0, 'comparison series are off by default');
+    for (const needle of ['Hampel', 'window 20 s', 'accepted', 'coverage', 'status ok', 'not a target']) assert.ok(robust.text.includes(needle), `${width}px: robust chart text lacks ${needle}`);
+    assert.ok(robust.boxes >= 8, 'series visibility controls');
+    await page.locator('#chart-rr input[data-series=mean]').check();
+    await page.waitForFunction(() => JSON.parse(document.querySelector('#chart-rr canvas').dataset.robust).series.mean >= 1);
+    await page.locator('#chart-rr input[data-series=original]').uncheck();
+    await page.waitForFunction(() => JSON.parse(document.querySelector('#chart-rr canvas').dataset.robust).series.original === 0);
+    await page.locator('#chart-rr input[data-series=original]').check();
+    assert.ok((await page.locator('#stats').textContent()).includes('Conditioned breaths/min'), 'conditioned value in overview, original retained');
     assert.equal(await page.locator('#stop').isVisible(), true);
     assert.equal(await page.locator('#stop2').isVisible(), true);
     for (const id of ['tech-led', 'tech-acq', 'tech-power', 'standalone', 'tech-session', 'tech-other']) assert.equal(await page.locator('#' + id).evaluate(el => el.open), false, `${id} starts collapsed`);
@@ -115,6 +137,12 @@ try {
         await page.waitForTimeout(900);
         await page.locator('#technical').screenshot({ path: `${process.env.BROWSER_SCREENSHOTS}/dashboard-${width}-led-diagnostics.png` });
       }
+    }
+    if (width === 1024) {   // diagnostic bypass posts to the device and never to the session controls
+      await page.evaluate(() => { document.getElementById('tech-robust').open = true; });
+      await page.locator('#robust-toggle').click();
+      await page.waitForFunction(() => true);
+      assert.ok(posts.some(([endpoint, body]) => endpoint === 'robust' && String(body).includes('mode=off')), 'bypass request sent');
     }
     await page.close();
   }

@@ -4,6 +4,7 @@
 #include "breathe.hpp"
 #include "led.hpp"
 #include "radar.hpp"
+#include "robust.hpp"
 
 namespace device {
 using namespace bs;
@@ -34,6 +35,13 @@ struct LiveDiag {
     uint8_t stage = 0;                   // 0 baseline (observe, dark by design), 1 guidance, 2 post (autonomous, dark by design)
     uint32_t durationMs = 0, baselineMs = 0, postMs = 0;
     bool continuous = false;
+    // Additive robust RR/HR scalar pipeline (observational only; never feeds control). Originals stay in the records.
+    bs::robust::Result robustRr, robustHr;
+    bs::robust::Record robustRecent[2][16];
+    uint8_t robustRecentN[2] = {0, 0};
+    bool robustBypass = false;
+    uint32_t robustUsLast = 0, robustUsMax = 0, robustMissed[2] = {0, 0};
+    float robustBaseline[4] = {NAN, NAN, NAN, NAN};   // RR median, RR MAD, HR median, HR MAD of the pre-guidance baseline stage
     // Context of the last termination, kept until the next start: elapsed time, fault cause (1 fatal flag,
     // 2 renderer heartbeat), presence state (0 unknown, 1 present, 2 absent) and its age, control-loop gap,
     // renderer heartbeat age, raw acquisition, dark intervals seen before it.
@@ -105,6 +113,7 @@ bool standaloneConfigure(bool enabled, double pace, bool consent);
 bool standaloneClear();
 extern TaskHandle_t webTask, bleTask;
 extern std::atomic<uint32_t> wakesUsb, wakesWeb, wakesBle;
+extern std::atomic<bool> robustBypassRequest;   // diagnostic bypass (USB `robust off|on`, /api/v1/robust); non-persistent, default on
 extern std::atomic<uint32_t> wifiStartedMs, httpActiveUntilMs, usbActiveUntilMs;   // WP-01 activity context for timing attribution
 String timingJson();      // frame-interval statistics per context (startup / steady / wifi_activation / dashboard)
 String ledLevelsJson();   // native levels, last completed cycle summary

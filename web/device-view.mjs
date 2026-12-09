@@ -1,3 +1,4 @@
+import { renderRobustChart } from './robust-view.mjs';
 // Presentation helpers for the physical device dashboard. No physiological algorithm lives here:
 // every value is drawn exactly as the firmware reported it, and missing values stay missing.
 const TAU = 2 * Math.PI;
@@ -128,11 +129,11 @@ export function drawChart(canvas, rows, { title, series, min, max, unit = '' }, 
 
 // The four primary and secondary device charts, in reading order.
 export const chartSpecs = [
-  { id: 'chart-rr', title: 'Respiratory rate by source', unit: ' /min', series: [
+  { id: 'chart-rr', robust: 'rr', title: 'Respiratory rate by source', unit: ' /min', series: [
     { column: 6, label: 'Vendor RR (radar scalar, unverified)' },
     { column: 38, label: 'Independent RR (shared C++ estimator, unvalidated)', dash: [6, 3] },
     { column: 3, label: 'Guide RR (authorized fixed pace)', color: '#b4472f', dash: [2, 3] }] },
-  { id: 'chart-hr', title: 'Heart rate by source', unit: ' bpm', series: [
+  { id: 'chart-hr', robust: 'hr', title: 'Heart rate by source', unit: ' bpm', series: [
     { column: 8, label: 'Radar HR (vendor, unverified)' },
     { column: 9, label: 'BLE HRS (receive time)', dash: [6, 3] }] },
   { id: 'chart-raw', title: 'Raw vendor respiratory waveform', unit: '', series: [
@@ -150,6 +151,10 @@ export const secondaryChartIds = ['chart-raw', 'chart-filtered', 'chart-phase'];
 export function renderCharts(target, rows, extra = {}, ids = chartSpecs.map(spec => spec.id)) {
   if (!target) return;
   const groups = chartSpecs.filter(spec => ids.includes(spec.id)).map(spec => {
+    if (extra.robust && spec.robust && !extra.robust.info?.[spec.robust]?.bypassed && extra.robust.info?.[spec.robust]) {
+      return renderRobustChart(target, spec.robust, { history: extra.robust.history, info: extra.robust.info[spec.robust], visibility: extra.robust.visibility,
+        rows, waveformColumn: spec.robust === 'rr' ? 38 : 9, guideColumn: 3 });
+    }
     const group = target.querySelector('#' + spec.id) ?? Object.assign(document.createElement('div'), { id: spec.id });
     if (!group.firstChild) {
       group.append(Object.assign(document.createElement('h3'), { textContent: spec.title }),

@@ -83,6 +83,11 @@ public:
     Metric rate(uint64_t now) const;
     Metric heart(uint64_t now) const;
     Metric distance(uint64_t now) const;
+    // Additive (robust scalar pipeline): the last decoded vendor scalar exactly as received, its receive time and a counter
+    // that advances once per decoded frame. No freshness, presence or range gating; existing accessors are unchanged.
+    struct RawScalar { double value = missing(); Quality quality = Quality::Missing; uint64_t time = 0; uint32_t sequence = 0; };
+    RawScalar rawRate() const { return {rateRaw_, rate_.value.quality, rate_.time, rateSeq_}; }
+    RawScalar rawHeart() const { return {heartRaw_, heart_.value.quality, heart_.time, heartSeq_}; }
     Presence presence(uint64_t now) const;
     Estimate estimate(uint64_t now) const;
     Diagnostics diagnostics(uint64_t now) const;
@@ -114,6 +119,8 @@ private:
     uint32_t sequence_ = 0;
     bool presenceSeen_ = false, present_ = false, multiAmbiguous_ = false;
     Timed rate_, heart_, distance_;
+    uint32_t rateSeq_ = 0, heartSeq_ = 0;
+    double rateRaw_ = missing(), heartRaw_ = missing();   // vendor values exactly as decoded (including 0 and out-of-range)
     uint32_t gapMs() const { return estimator_.gap(); }
     RespiratoryEstimator estimator_;
     Estimate estimate_;

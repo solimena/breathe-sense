@@ -75,6 +75,36 @@ String metric(const Metric& m) {
 }
 // Named live diagnostics. Receive times are control-tick times; sample times are unknown and carried
 // with an explicit uncertainty. Nothing here is a validation of any measurement.
+
+const char* const robustStatusNames[] = {"bypassed", "warming_up", "ok", "stale", "insufficient_coverage"};
+const char* const robustAlgorithmNames[] = {"rolling_mean", "rolling_median", "hampel"};
+String robustMetricJson(const bs::robust::Result& r, const bs::robust::Record* rec, uint8_t n, bool bypass, const bs::robust::Params& p, float baseMedian, float baseMad) {
+    String o = "{\"name\":\"" + String(p.name) + "\",\"status\":\"" + (bypass ? "bypassed" : robustStatusNames[uint8_t(r.status) < 5 ? uint8_t(r.status) : 0]) +
+        "\",\"algorithm\":\"" + robustAlgorithmNames[uint8_t(p.selected)] + "\",\"window_ms\":" + String(p.windowMs) +
+        ",\"epsilon\":" + num(p.epsilon, 2) + ",\"threshold\":" + num(p.threshold, 2) + ",\"min_count\":" + String(p.minCount) + ",\"min_coverage\":" + num(p.minCoverage, 2) +
+        ",\"observations\":" + String(r.observations) + ",\"count\":" + String(r.count) + ",\"coverage\":" + num(r.coverage, 3) +
+        ",\"suspicious_total\":" + String(r.suspiciousTotal) + ",\"out_of_domain_total\":" + String(r.outOfDomainTotal) +
+        ",\"out_of_order_total\":" + String(r.outOfOrderTotal) + ",\"level_changes\":" + String(r.levelChanges) +
+        ",\"age_ms\":" + ms(r.ageMs) + ",\"original\":" + num(r.original, 3) + ",\"selected\":" + num(r.selected, 3) +
+        ",\"mean\":" + num(r.mean, 3) + ",\"median\":" + num(r.median, 3) + ",\"hampel\":" + num(r.hampel, 3) +
+        ",\"reference\":" + num(r.reference, 3) + ",\"mad\":" + num(r.mad, 3) +
+        ",\"baseline\":{\"established\":" + jsonBool(!std::isnan(baseMedian)) + ",\"median\":" + num(baseMedian, 3) + ",\"mad\":" + num(baseMad, 3) +
+        "},\"records\":[";
+    for (uint8_t i = 0; i < n; ++i) {
+        const auto& k = rec[i];
+        if (i) o += ",";
+        o += "[" + String(k.seq) + "," + ms(k.timeMs) + "," + num(k.original, 3) + "," + num(k.mean, 3) + "," + num(k.median, 3) + "," + num(k.hampel, 3) +
+             "," + num(k.reference, 3) + "," + num(k.mad, 3) + "," + String(k.flags) + "," + String(k.count) + "," + num(k.coverage, 3) + "]";
+    }
+    return o + "]}";
+}
+String robustJson(const LiveDiag& d) {
+    return "{\"observational_only\":true,\"bypassed\":" + jsonBool(d.robustBypass) + ",\"cost_us\":{\"last\":" + String(d.robustUsLast) +
+           ",\"max\":" + String(d.robustUsMax) + "},\"missed_observations\":{\"rr\":" + String(d.robustMissed[0]) + ",\"hr\":" + String(d.robustMissed[1]) + "},\"record_fields\":[\"seq\",\"t_ms\",\"original\",\"mean\",\"median\",\"hampel\",\"reference\",\"mad\",\"flags\",\"count\",\"coverage\"]" +
+           ",\"flag_bits\":{\"suspicious\":1,\"level_change\":4,\"rapid_change\":8,\"out_of_domain\":16,\"out_of_order\":32}" +
+           ",\"rr\":" + robustMetricJson(d.robustRr, d.robustRecent[0], d.robustRecentN[0], d.robustBypass, bs::robust::respiratoryParams(), d.robustBaseline[0], d.robustBaseline[1]) +
+           ",\"hr\":" + robustMetricJson(d.robustHr, d.robustRecent[1], d.robustRecentN[1], d.robustBypass, bs::robust::cardiacParams(), d.robustBaseline[2], d.robustBaseline[3]) + "}";
+}
 String diagJson(const LiveDiag& d, const Snapshot& s) {
     String o;
     o.reserve(6200);
@@ -291,6 +321,7 @@ void routes() {
     server.on("/app.mjs", HTTP_GET, [] { stream("/app.mjs", "text/javascript"); });
     server.on("/report.mjs", HTTP_GET, [] { stream("/report.mjs", "text/javascript"); });
     server.on("/device-view.mjs", HTTP_GET, [] { stream("/device-view.mjs", "text/javascript"); });
+    server.on("/robust-view.mjs", HTTP_GET, [] { stream("/robust-view.mjs", "text/javascript"); });
     server.on("/api/v1/events", HTTP_GET, [] {
         if (!authenticate()) return;
         // Bounded single-event SSE response. Clients resume from snapshots without a backlog.
@@ -305,6 +336,15 @@ void routes() {
     server.on("/api/v1/ledcurve", HTTP_GET, [] {
         if (!authenticate()) return;
         reply(200, ledCurveJson());
+    });
+    // Diagnostic bypass of the observational robust scalar pipeline: restores the previous behaviour without reflashing.
+    // Not persistent; reboot returns to enabled. It cannot affect control, LED or guidance, which never read it.
+    server.on("/api/v1/robust", HTTP_POST, [] {
+        if (!authenticate(true)) return;
+        const String mode = server.arg("mode");
+        if (mode != "on" && mode != "off") { reply(400); return; }
+        robustBypassRequest = mode == "off";
+        reply(200, String("{\"robust_bypassed\":") + (robustBypassRequest ? "true" : "false") + "}");
     });
     server.on("/api/v1/diag", HTTP_GET, [] {
         if (!authenticate()) return;
@@ -437,6 +477,10 @@ void usbService(void*) {
                         Serial.println(standaloneConfigure(true, pace, true) ? "standalone enabled (persistent)" : "standalone enable failed (pace 6..30)");
                     }
                     else if (!strcmp(line, "standalone default")) Serial.println(standaloneClear() ? "standalone policy cleared: compiled-in profile applies" : "clear failed");
+                    if (!strcmp(line, "robust off") || !strcmp(line, "robust on")) {
+                        robustBypassRequest = !strcmp(line, "robust off");
+                        Serial.println(robustBypassRequest ? "robust scalar pipeline bypassed (not persistent)" : "robust scalar pipeline enabled");
+                    }
                     if (!strcmp(line, "power")) {
                         const auto d = diagnostics();
                         Serial.printf("power cpu_mhz=%lu chip_temp_c=%.1f control_busy_avg_us=%lu control_busy_max_us=%lu render_busy_avg_us=%lu render_busy_max_us=%lu wakes control=%lu render=%lu lux=%lu usb=%lu web=%lu ble=%lu heap_free=%lu uptime_ms=%llu\n",

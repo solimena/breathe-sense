@@ -14,7 +14,7 @@ if(EMSCRIPTEN)
     target_link_libraries(breathe-lab PRIVATE lab)
     target_link_options(breathe-lab PRIVATE
         -sMODULARIZE=1 -sEXPORT_ES6=1 -sALLOW_MEMORY_GROWTH=0
-        "-sEXPORTED_FUNCTIONS=['_lab_reset','_lab_input','_lab_step']"
+        "-sEXPORTED_FUNCTIONS=['_lab_reset','_lab_input','_lab_step','_lab_robust','_lab_robust_size','_lab_robust_bypass']"
         "-sEXPORTED_RUNTIME_METHODS=['HEAPF64']" --no-entry)
     set_target_properties(breathe-lab PROPERTIES SUFFIX ".mjs")
 else()
@@ -24,6 +24,7 @@ else()
     add_test(NAME contract COMMAND contract)
     add_executable(led-curves tools/led_curves.cpp)
     add_executable(led-profiles tools/led_profiles.cpp)
+    add_executable(robust-benchmark tools/robust_benchmark.cpp)
     target_link_libraries(led-profiles PRIVATE breathe)
     target_link_libraries(led-curves PRIVATE breathe)
     add_executable(native-replay tests/replay.cpp simulator/abi.cpp)

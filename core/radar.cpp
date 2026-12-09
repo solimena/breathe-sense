@@ -105,11 +105,11 @@ RadarFrame RadarProvider::feed(uint8_t byte, uint64_t now, uint32_t uncertaintyM
         }
         break;
     case 0x0a14:
-        if (length == 4) rate_ = scalar(float32(data), observedRateMin, observedRateMax);
+        if (length == 4) { rateRaw_ = float32(data); rate_ = scalar(rateRaw_, observedRateMin, observedRateMax); ++rateSeq_; }
         else ++malformed;
         break;
     case 0x0a15:
-        if (length == 4) heart_ = scalar(float32(data), 20, 250);
+        if (length == 4) { heartRaw_ = float32(data); heart_ = scalar(heartRaw_, 20, 250); ++heartSeq_; }
         else ++malformed;
         break;
     case 0x0a16:
