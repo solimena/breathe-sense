@@ -1,10 +1,12 @@
 #pragma once
-// NVS-backed store for the one-shot standalone arm (core/standalone.hpp). Holds only the minimal
-// versioned record: no recordings, no physiological data, no credentials.
+// NVS-backed store for the persistent standalone policy (core/standalone.hpp). Holds only the minimal versioned
+// record: no recordings, no physiological data, no credentials. The key is "policy"; a leftover one-shot "arm" blob
+// of an earlier build lives under a different key and is simply ignored (no migration is needed or attempted).
 //
 // Uses the ESP-IDF NVS API directly so that "not found" (genuinely not armed) is never confused with a
-// storage error: every other error is reported as Failed and callers stay dark. Writes and erases are
-// committed and are verified by a read-back in core/standalone.hpp (arm/disarm/decide).
+// storage error: every other error is reported as Failed, which the boot decision treats as "storage unavailable"
+// (the compiled-in profile still applies; storage is not a startup dependency). Writes and erases are committed and
+// verified by a read-back in core/standalone.hpp (configure/clearPolicy).
 #include <nvs.h>
 #include <nvs_flash.h>
 #include "standalone.hpp"
@@ -12,7 +14,7 @@
 namespace device {
 struct NvsStandaloneStore : bs::standalone::Store {
     static constexpr const char* space = "bs_sa";
-    static constexpr const char* key = "arm";
+    static constexpr const char* key = "policy";
 
     static bool ready() {
         const esp_err_t err = nvs_flash_init();   // idempotent after Arduino's own initialisation
@@ -22,7 +24,7 @@ struct NvsStandaloneStore : bs::standalone::Store {
         if (!ready()) return bs::standalone::ReadResult::Failed;
         nvs_handle_t handle;
         esp_err_t err = nvs_open(space, NVS_READONLY, &handle);
-        if (err == ESP_ERR_NVS_NOT_FOUND) return bs::standalone::ReadResult::Absent;   // namespace never written: not armed
+        if (err == ESP_ERR_NVS_NOT_FOUND) return bs::standalone::ReadResult::Absent;   // namespace never written: no persisted policy
         if (err != ESP_OK) return bs::standalone::ReadResult::Failed;
         size_t size = 0;
         err = nvs_get_blob(handle, key, nullptr, &size);

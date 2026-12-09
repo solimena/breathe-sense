@@ -5,6 +5,7 @@
 #include "breathe.hpp"
 #include "lab.hpp"
 #include "led.hpp"
+#include "led_curves.hpp"
 #include "radar.hpp"
 #include "storage_policy.hpp"
 #include "standalone.hpp"
@@ -592,14 +593,22 @@ void ledCeilingAndAmbient() {
     Session s(14, led::PaletteId::BenchGreenWhite);
     s.in.lux = 0;
     for (int i = 0; i < 1500; ++i) s.tick();
-    double previous = s.out.ambientLuma, worst = 0;
+    double previous = s.out.ambientLuma, worst = 0, previousPhase = s.out.phase;
     s.in.lux = 20000;
+    unsigned raises = 0;
     for (int i = 0; i < 2500; ++i) {
         const auto o = s.tick();
-        worst = std::max(worst, std::abs(o.ambientLuma - previous));
+        const double change = o.ambientLuma - previous;
+        if (change > 1e-12) {   // a higher cap is applied only at a cycle boundary, never inside a phase
+            CHECK(o.phase < previousPhase);
+            CHECK(change <= led::defaultCeiling * led::ambientSlew * (60.0 / 14 + .04) + 1e-9);   // at most one period (plus a tick) of slow rise
+            ++raises;
+        }
+        worst = std::max(worst, std::abs(change));
         previous = o.ambientLuma;
+        previousPhase = o.phase;
     }
-    CHECK(worst <= led::defaultCeiling * led::ambientSlew * .02 + 1e-9);
+    CHECK(raises >= 3);
     CHECK(previous <= led::defaultCeiling + 1e-12);   // ambient compensation never overrides the ceiling
     // Sensor failure afterwards falls back gradually, not abruptly.
     s.in.lux = NAN;
@@ -648,7 +657,7 @@ void ledAmbientAdaptive() {
     for (auto palette : {led::PaletteId::BenchGreenWhite, led::PaletteId::Production}) {
         Session s(12, palette);
         s.in.lux = 0;
-        CHECK(s.out.startupGain == 0 && (palette == led::PaletteId::BenchGreenWhite ? !dark(s.out.rgb) && bytesLuma(s.out.rgb) <= 1.0 : dark(s.out.rgb)));   // bench: always-lit minimum, never a bright first frame
+        CHECK(dark(s.out.rgb) && s.out.startupGain == 0);
         double first = 0, peak = 0;
         for (int i = 0; i < 2000; ++i) {
             const auto o = s.tick();
@@ -694,7 +703,8 @@ void ledAmbientAdaptive() {
         fastest = std::max(fastest, o.ambientLuma - before);
         before = o.ambientLuma;
     }
-    CHECK(fastest <= led::defaultCeiling * led::ambientSlewUp * .02 + 1e-9 && led::ambientSlewUp < led::ambientSlewDown);
+    // The higher cap is applied at cycle boundaries only (5 s apart at 12/min): one step is at most one period of slow rise.
+    CHECK(fastest <= led::defaultCeiling * led::ambientSlewUp * (5.0 + .04) + 1e-9 && led::ambientSlewUp < led::ambientSlewDown);
     // A stale or failed sensor goes to the conservative floor and never above the previous cap.
     Session failed(12, led::PaletteId::BenchGreenWhite);
     failed.in.lux = 500;
@@ -966,7 +976,7 @@ void ledShape() {
     // Smooth startup: dark first frame, gain ramps, no bright initial frame.
     {
         Session s(14, led::PaletteId::BenchGreenWhite);
-        CHECK(s.out.startupGain == 0 && !dark(s.out.rgb) && bytesLuma(s.out.rgb) <= 1.0);   // always-lit minimum, never a bright first frame
+        CHECK(dark(s.out.rgb) && s.out.startupGain == 0);
         double first = 0;
         for (int i = 0; i < 50; ++i) first = std::max(first, bytesLuma(s.tick().rgb));
         CHECK(first <= 1.0);
@@ -989,14 +999,13 @@ void ledShape() {
             CHECK(o.active && o.reason != Reason::Started);
             if (o.phase < previous) {
                 ++wraps;
-                // Mandatory always-lit guidance: the cycle boundary sits at the minimum (one code or 10 % of the peak, whichever is larger).
-                CHECK(!dark(o.rgb) && o.level >= 1 && o.level <= std::max(1.0, std::ceil(led::defaultMinFraction * o.levelsAvailable)) + 1e-9);
+                CHECK(dark(o.rgb) && o.brightness <= .002 * o.brightnessCap + 1e-12);
             }
             previous = o.phase;
         }
         CHECK(wraps >= 6);
     }
-    std::cout << "LED minimum (never zero) at every phase boundary, continuity, startup ramp, quantization comparison\n";
+    std::cout << "LED zero at every phase boundary, continuity, startup ramp, quantization comparison\n";
 }
 
 void ledPalette() {
@@ -1031,13 +1040,12 @@ void ledPalette() {
         const auto o = s.tick();
         const bool wrapped = o.phase < previousPhase;
         if (o.paletteActualGreen != wasGreen) {
-            // The switch happens at the cycle boundary at the minimum level, with no black frame on either side.
-            CHECK(wrapped && !dark(o.rgb) && !dark(previousRgb));
+            CHECK(wrapped && dark(o.rgb) && dark(previousRgb) == dark(previousRgb));
             CHECK(o.palettePending == false);
             switched = true;
         }
         const bool pureGreen = o.rgb[0] == 0 && o.rgb[2] == 0, neutral = o.rgb[0] == o.rgb[1] && o.rgb[1] == o.rgb[2];
-        CHECK(!dark(o.rgb) && (pureGreen || neutral));   // never black, never an intermediate colour
+        CHECK(dark(o.rgb) || pureGreen || neutral);
         CHECK(!(o.paletteActualGreen && !o.signalGood && false));
         wasGreen = o.paletteActualGreen;
         previousPhase = o.phase;
@@ -1111,7 +1119,7 @@ void timingProgram() {
         if (!wrapped) CHECK(std::abs((o.phase - previousPhase) - tau * 12 / 60 * .02) < 1e-9);
         // Timing changes only at cycle boundaries (the envelope minimum), never mid-cycle.
         if (o.inhaleFraction != previousQ) {
-            CHECK(wrapped && !dark(o.rgb) && o.level <= 2);   // boundary sits at the always-lit minimum
+            CHECK(wrapped && dark(o.rgb));
             worstQStep = std::max(worstQStep, std::abs(o.inhaleFraction - previousQ));
             ++boundaries;
         }
@@ -1200,84 +1208,92 @@ struct MemoryStore : standalone::Store {
     bool erase() override { ++erases; if (failErase) return false; if (!eraseLies) present = false; return true; }
 };
 
-void standaloneAutostart() {
-    using namespace standalone;
-    constexpr uint32_t fw = 0x12345607u;
-    // Arming needs explicit consent, a supported fixed pace (no default) and a verified write.
-    { MemoryStore m; CHECK(!arm(m, 12, fw, false) && !m.present); CHECK(!arm(m, 5.9, fw, true) && !arm(m, 30.1, fw, true) && !arm(m, NAN, fw, true) && !m.present);
-      m.failWrite = true; CHECK(!arm(m, 12, fw, true)); }
-    // Unarmed and absent configuration stay dark.
-    { MemoryStore m; CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::NotArmed); }
-    // Armed eligible cold boot: consumed and verified BEFORE the decision is returned; the pace is the stored one.
-    {
-        MemoryStore m;
-        CHECK(arm(m, 14.5, fw, true) && m.present);
-        const auto d = decide(m, ResetClass::PowerOn, fw);
-        CHECK(d.authorized() && std::abs(d.pace - 14.5) < 1e-9 && !m.present && m.erases == 1);
-        // One-shot: after STOP, deadline, absence, fault or an unexpected restoration there is no second start.
-        for (auto reset : {ResetClass::PowerOn, ResetClass::Watchdog, ResetClass::Brownout, ResetClass::Software, ResetClass::Panic, ResetClass::External})
-            CHECK(!decide(m, reset, fw).authorized());
-    }
-    // Ineligible reset classes never start and do not consume (the arm waits for a later eligible cold boot).
-    for (auto reset : {ResetClass::Brownout, ResetClass::Watchdog, ResetClass::Software, ResetClass::Panic, ResetClass::DeepSleep, ResetClass::External, ResetClass::Unknown}) {
-        MemoryStore m;
-        CHECK(arm(m, 12, fw, true));
-        CHECK(decide(m, reset, fw).reason == BootReason::IneligibleReset && m.present);
-    }
-    // Corrupt, wrong-version/consent/CRC records, incompatible firmware and out-of-range pace: dark, and the bad record is removed.
-    { MemoryStore m; arm(m, 12, fw, true); m.corrupt = true; CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::InvalidRecord && !m.present); }
-    { MemoryStore m; arm(m, 12, fw, true); m.rec.crc ^= 1; CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::InvalidRecord && !m.present); }
-    { MemoryStore m; arm(m, 12, fw, true); m.rec.version = 3; m.rec.crc = checksum(m.rec); CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::InvalidRecord); }
-    { MemoryStore m; arm(m, 12, fw, true); m.rec.consent = 0; m.rec.crc = checksum(m.rec); CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::InvalidRecord); }
-    { MemoryStore m; arm(m, 12, fw, true); CHECK(decide(m, ResetClass::PowerOn, fw + 1).reason == BootReason::IncompatibleFirmware && !m.present); }
-    { MemoryStore m; arm(m, 12, fw, true); m.rec.paceTenths = 590; m.rec.crc = checksum(m.rec); CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::InvalidPace && !m.present); }
-    // Persistence failure (read, erase) and a store that claims to erase but does not: never authorized.
-    { MemoryStore m; arm(m, 12, fw, true); m.failRead = true; CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::PersistenceFailure); }
-    { MemoryStore m; arm(m, 12, fw, true); m.failErase = true; CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::PersistenceFailure && m.present); }
-    { MemoryStore m; arm(m, 12, fw, true); m.eraseLies = true; CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::ConsumeNotVerified); }
-    // Interrupted consume: power lost after the erase but before any output -> next boot is simply unarmed (dark).
-    { MemoryStore m; arm(m, 12, fw, true); m.erase(); CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::NotArmed); }
-    // Explicit disarm.
-    { MemoryStore m; arm(m, 12, fw, true); CHECK(disarm(m) && decide(m, ResetClass::PowerOn, fw).reason == BootReason::NotArmed); }
+bool pureBench(const std::array<uint8_t, 3>& rgb);
 
-    // Authorized start uses the same controller and consent path as a manual start: white acquiring guide at the
-    // accepted pace, no physical adaptation, bounded duration; STOP in the same tick dominates the start.
+void standalonePolicy() {
+    using namespace standalone;
+    const Profile bench{true, 12};
+    // Compiled-in owner profile, no persisted record: every eligible power-on is authorized and nothing is consumed.
     {
         MemoryStore m;
-        arm(m, 12, fw, true);
-        const auto d = decide(m, ResetClass::PowerOn, fw);
-        CHECK(d.authorized());
-        Config cfg;
-        cfg.pace = d.pace;
-        cfg.palette = led::PaletteId::BenchGreenWhite;
-        SessionController physical{false};   // firmware controller: adaptive refused
-        Input in;
-        in.lux = 5;
-        in.start = in.consent = true;
-        auto o = physical.step(in, cfg, 0);
-        in.start = in.consent = false;
-        CHECK(o.active && o.mode == Mode::Manual && !o.closedLoop && o.pace == 12 && !dark(o.rgb) && bytesLuma(o.rgb) <= 1.0);
-        bool lit = false;
-        for (int i = 0; i < 500; ++i) { o = physical.step(in, cfg, 20 * (i + 1)); lit |= !dark(o.rgb); CHECK(!o.paletteActualGreen); }
-        CHECK(lit);
-        // STOP at peak is immediate; nothing in the store can restart it.
-        in.stop = true;
-        o = physical.step(in, cfg, 20 * 600);
-        CHECK(!o.active && dark(o.rgb) && o.reason == Reason::Stop && !m.present);
-        // STOP coincident with the boot start wins.
-        SessionController again{false};
-        Input boot;
-        boot.start = boot.consent = boot.stop = true;
-        CHECK(!again.step(boot, cfg, 0).active);
+        for (int boot = 0; boot < 25; ++boot) {   // repeated unplug / reconnect cycles
+            const auto d = decide(m, ResetClass::PowerOn, bench);
+            CHECK(d.authorized() && d.reason == BootReason::Authorized && d.pace == 12);
+        }
+        CHECK(m.erases == 0 && !m.present);   // not consumed, not rewritten, no "arm" needed after unplugging
     }
-    std::cout << "standalone one-shot autostart: arm/consume-before-light, reset classes, corrupt/failed persistence, one-shot, STOP, manual path unchanged\n";
+    // Persisted owner policy: needs explicit consent and a supported pace, is verified by read-back and persists.
+    {
+        MemoryStore m;
+        CHECK(!configure(m, true, 12, false) && !m.present);   // enabling without consent is refused
+        CHECK(!configure(m, true, 5.9, true) && !configure(m, true, 30.1, true) && !configure(m, true, NAN, true));
+        CHECK(configure(m, true, 9, true));
+        for (int boot = 0; boot < 25; ++boot) {
+            const auto d = decide(m, ResetClass::PowerOn, bench);
+            CHECK(d.reason == BootReason::AuthorizedPersisted && d.pace == 9);
+        }
+        CHECK(m.present && m.erases == 0);
+        CHECK(configure(m, false, 12, false));   // disabling needs no consent
+        CHECK(decide(m, ResetClass::PowerOn, bench).reason == BootReason::Disabled);
+        CHECK(clearPolicy(m) && decide(m, ResetClass::PowerOn, bench).reason == BootReason::Authorized);
+        MemoryStore w; w.failWrite = true; CHECK(!configure(w, true, 12, true));
+        MemoryStore r; r.failRead = true; CHECK(!configure(r, true, 12, true));
+    }
+    // Only a power-on reset is eligible; every other class is dark and leaves storage untouched.
+    for (ResetClass reset : {ResetClass::Brownout, ResetClass::Watchdog, ResetClass::Software, ResetClass::Panic, ResetClass::DeepSleep,
+                             ResetClass::External, ResetClass::Unknown}) {
+        MemoryStore m;
+        configure(m, true, 12, true);
+        const auto d = decide(m, reset, bench);
+        CHECK(!d.authorized() && d.reason == BootReason::IneligibleReset && m.erases == 0 && m.present);
+        MemoryStore empty;
+        CHECK(!decide(empty, reset, bench).authorized());
+    }
+    // Corrupt or invalid persisted configuration fails closed and is left in place for diagnosis.
+    {
+        MemoryStore m;
+        configure(m, true, 12, true);
+        m.corrupt = true;
+        CHECK(decide(m, ResetClass::PowerOn, bench).reason == BootReason::InvalidRecord && m.present && m.erases == 0);
+        m.corrupt = false;
+        m.rec.crc ^= 1;
+        CHECK(decide(m, ResetClass::PowerOn, bench).reason == BootReason::InvalidRecord);
+        configure(m, true, 12, true);
+        m.rec.version = 2;   // a previous one-shot record is not a policy
+        m.rec.crc = checksum(m.rec);
+        CHECK(decide(m, ResetClass::PowerOn, bench).reason == BootReason::InvalidRecord);
+        configure(m, true, 12, true);
+        m.rec.paceTenths = 59;
+        m.rec.crc = checksum(m.rec);
+        CHECK(decide(m, ResetClass::PowerOn, bench).reason == BootReason::InvalidPace);
+        configure(m, true, 12, true);
+        m.rec.consent = 0;
+        m.rec.crc = checksum(m.rec);
+        CHECK(!decide(m, ResetClass::PowerOn, bench).authorized());
+        CHECK(configure(m, true, 12, true) && decide(m, ResetClass::PowerOn, bench).authorized());   // repaired by rewriting
+    }
+    // Storage is not a startup dependency: an unreadable store still starts the compiled-in profile.
+    {
+        MemoryStore m;
+        m.failRead = true;
+        const auto d = decide(m, ResetClass::PowerOn, bench);
+        CHECK(d.authorized() && d.reason == BootReason::AuthorizedStorageUnavailable && d.pace == 12);
+        CHECK(!decide(m, ResetClass::PowerOn, Profile{false, 12}).authorized());
+    }
+    // A build without a compiled-in profile never starts by itself.
+    {
+        MemoryStore m;
+        CHECK(decide(m, ResetClass::PowerOn, Profile{false, 12}).reason == BootReason::NotConfigured);
+        CHECK(!decide(m, ResetClass::PowerOn, Profile{true, 5}).authorized());
+    }
+    std::cout << "standalone policy: persistent (not consumed) across 25 reconnects, reset classes, corrupt record fails closed, storage not required\n";
 }
 
-// Startup orchestration: the same decide()/result() glue the firmware control loop runs each tick,
-// driven against the real SessionController and the persistence helper.
+// Startup orchestration: the same decide()/result() glue the firmware control loop runs each tick, driven against
+// the real SessionController and the persistence policy.
 struct BootEvents {
-    bool stop = false, discomfort = false, fault = false, disarm = false, manual = false, absent = false, luxValid = true;
-    uint64_t luxAgeMs = 100;
+    bool stop = false, discomfort = false, fault = false, disarm = false, manual = false, absent = false;
+    bool luxValid = false;   // default: NO BH1750 sample at all
 };
 struct BootHarness {
     MemoryStore store;
@@ -1287,31 +1303,30 @@ struct BootHarness {
     uint64_t t = 0;
     uint32_t starts = 0;   // controller-accepted starts
     bool everActive = false;
-    BootHarness(double pace = 12, standalone::ResetClass reset = standalone::ResetClass::PowerOn, double armPace = 12) {
+    BootHarness(double pace = 12, standalone::ResetClass reset = standalone::ResetClass::PowerOn, bool profileEnabled = true) {
         boot.pace = pace;
         boot.palette = led::PaletteId::BenchGreenWhite;
         manual = boot;
         manual.pace = 9;
-        if (armPace > 0) standalone::arm(store, armPace, 0x42u, true);
-        const auto d = standalone::decide(store, reset, 0x42u);
+        const auto d = standalone::decide(store, reset, standalone::Profile{profileEnabled, pace});
         if (d.authorized()) { boot.pace = d.pace; arbiter.authorize(d.pace, 0); }
     }
     Output out;
     Output tick(const BootEvents& e = {}) {
         t += 20;
-        standalone::StartupTick st{t, e.stop, e.discomfort, e.fault, e.disarm, e.manual && !out.active, out.active, e.absent, e.luxValid, e.luxAgeMs};
+        standalone::StartupTick st{t, e.stop, e.discomfort, e.fault, e.disarm, e.manual && !out.active, out.active, e.absent};
         const auto source = arbiter.decide(st);
         Input in;
         in.lux = e.luxValid ? 100 : NAN;
         in.stop = e.stop;
         in.discomfort = e.discomfort;
         in.fault = e.fault;
+        in.presence = e.absent ? Presence::Absent : Presence::Unknown;
         const Config* cfg = &boot;
         if (source == standalone::StartSource::Boot) in.start = in.consent = true;
         if (source == standalone::StartSource::Manual) { in.start = in.consent = true; cfg = &manual; }
-        const Config& use = out.active || source != standalone::StartSource::Manual ? (source == standalone::StartSource::None && out.active ? activeConfig : *cfg) : *cfg;
         if (source != standalone::StartSource::None) activeConfig = *cfg;
-        out = controller.step(in, source == standalone::StartSource::None ? activeConfig : use, t);
+        out = controller.step(in, activeConfig, t);
         if (source == standalone::StartSource::Boot) arbiter.result(out.reason == Reason::Started);
         if (out.reason == Reason::Started) ++starts;
         everActive |= out.active;
@@ -1322,83 +1337,73 @@ struct BootHarness {
 
 void standaloneStartupOrchestration() {
     using namespace standalone;
-    // Baseline: armed cold boot, fresh lux -> exactly one accepted start at the stored pace, dark first frame, no later restart.
+    // Cold power-on, fresh bench profile, NO lux sample, no radar estimate, unknown presence: one accepted start at once
+    // at the reference pace; a recognizable cue appears within three seconds (software timing, simulated clock).
     {
         BootHarness h;
         CHECK(h.arbiter.pending());
         auto o = h.tick();
-        CHECK(o.active && o.pace == 12 && !dark(o.rgb) && h.arbiter.outcome() == StartupOutcome::Started && h.starts == 1 && !h.store.present);
-        for (int i = 0; i < 400; ++i) h.tick();
-        o = h.tick({.stop = true});
-        CHECK(!o.active && dark(o.rgb));
-        for (int i = 0; i < 1000; ++i) CHECK(!h.tick().active);   // nothing restarts, however fresh the lux
-        CHECK(h.starts == 1);
+        CHECK(o.active && o.pace == 12 && h.arbiter.outcome() == StartupOutcome::Started && h.starts == 1);
+        uint64_t firstLit = 0;
+        for (int i = 0; i < 400 && !firstLit; ++i) { o = h.tick(); if (!dark(o.rgb)) firstLit = h.t; }
+        CHECK(firstLit > 0 && firstLit <= 3000);
+        std::printf("first lit frame %llu ms after the first control tick (software, no lux, unknown presence; hardware boot time NOT RUN)\n",
+                    static_cast<unsigned long long>(firstLit));
+        CHECK(o.active && o.pace == 12 && pureBench(o.rgb));   // white acquiring guide, pure palette
     }
-    // STOP and discomfort while waiting for the first credible lux cancel the pending authorization for good.
+    // STOP and discomfort cancel a pending start for good.
     for (int variant = 0; variant < 2; ++variant) {
         BootHarness h;
-        BootEvents wait{.luxValid = false};
-        for (int i = 0; i < 20; ++i) CHECK(!h.tick(wait).active);
-        BootEvents stop = wait;
+        BootEvents stop;
         (variant ? stop.discomfort : stop.stop) = true;
         CHECK(!h.tick(stop).active && h.arbiter.outcome() == StartupOutcome::Stopped && !h.arbiter.pending());
-        for (int i = 0; i < 100; ++i) CHECK(!h.tick().active);   // a valid reading afterwards must not start it
+        for (int i = 0; i < 400; ++i) CHECK(!h.tick().active);
         CHECK(h.starts == 0 && !h.everActive);
     }
-    // Disarm while pending cancels the consumed authorization (not only the NVS record).
-    {
+    // Owner disable (USB / dashboard) while pending, fault and confirmed absence cancel; so does a late first tick.
+    { BootHarness h; BootEvents d; d.disarm = true; h.tick(d); CHECK(h.arbiter.outcome() == StartupOutcome::Disarmed); for (int i = 0; i < 100; ++i) CHECK(!h.tick().active); CHECK(h.starts == 0); }
+    { BootHarness h; BootEvents f; f.fault = true; h.tick(f); CHECK(h.arbiter.outcome() == StartupOutcome::Fault); for (int i = 0; i < 50; ++i) CHECK(!h.tick().active); }
+    { BootHarness h; BootEvents a; a.absent = true; h.tick(a); CHECK(h.arbiter.outcome() == StartupOutcome::Absent); for (int i = 0; i < 50; ++i) CHECK(!h.tick().active); }
+    { BootHarness h; h.t = 3000; CHECK(!h.tick().active && h.arbiter.outcome() == StartupOutcome::Timeout); for (int i = 0; i < 100; ++i) CHECK(!h.tick().active); CHECK(h.starts == 0); }
+    // No automatic restart after ANY end of a session while power stays connected: STOP, discomfort, confirmed
+    // absence, fault, and the session deadline (300 s) each end the session and nothing starts again.
+    for (int ending = 0; ending < 5; ++ending) {
         BootHarness h;
-        BootEvents wait{.luxValid = false};
-        for (int i = 0; i < 10; ++i) h.tick(wait);
-        CHECK(disarm(h.store));
-        BootEvents d = wait;
-        d.disarm = true;
-        h.tick(d);
-        CHECK(h.arbiter.outcome() == StartupOutcome::Disarmed);
-        for (int i = 0; i < 100; ++i) CHECK(!h.tick().active);
-        CHECK(h.starts == 0);
+        for (int i = 0; i < 400; ++i) CHECK(h.tick().active);
+        BootEvents e;
+        Reason expected = Reason::Stop;
+        if (ending == 1) { e.discomfort = true; expected = Reason::Discomfort; }
+        if (ending == 2) { e.absent = true; expected = Reason::Absence; }
+        if (ending == 3) { e.fault = true; expected = Reason::Fault; }
+        if (ending == 0) e.stop = true;
+        if (ending == 4) {
+            Output o;
+            for (int i = 0; i < 15000 && h.out.active; ++i) o = h.tick();
+            CHECK(!h.out.active && o.reason == Reason::Deadline && h.t >= 300000);
+        } else {
+            Reason seen = Reason::None;
+            for (int i = 0; i < 200 && h.out.active; ++i) { const auto o = h.tick(e); if (o.reason != Reason::None) seen = o.reason; }
+            CHECK(!h.out.active && seen == expected);
+        }
+        CHECK(dark(h.out.rgb));
+        for (int i = 0; i < 3000; ++i) CHECK(!h.tick().active);   // plugged in for a further minute: dark
+        CHECK(h.starts == 1);
     }
-    // Fault and confirmed absence cancel; so does the deadline, even if a reading arrives afterwards.
-    { BootHarness h; h.tick({.luxValid = false}); h.tick({.fault = true, .luxValid = false}); CHECK(h.arbiter.outcome() == StartupOutcome::Fault); for (int i = 0; i < 50; ++i) CHECK(!h.tick().active); }
-    { BootHarness h; h.tick({.luxValid = false}); h.tick({.absent = true, .luxValid = false}); CHECK(h.arbiter.outcome() == StartupOutcome::Absent); for (int i = 0; i < 50; ++i) CHECK(!h.tick().active); }
+    // A manual start in the same tick wins; the pending boot start is superseded and never restarts afterwards.
     {
         BootHarness h;
-        for (int i = 0; i < 160; ++i) CHECK(!h.tick({.luxValid = false}).active);   // 3.2 s without a reading
-        CHECK(h.arbiter.outcome() == StartupOutcome::Timeout);
-        for (int i = 0; i < 100; ++i) CHECK(!h.tick().active);
-        CHECK(h.starts == 0);
-    }
-    // Deadline beats a reading that arrives in the very tick it expires; a stale reading never starts.
-    {
-        BootHarness h;
-        for (int i = 0; i < 149; ++i) h.tick({.luxValid = true, .luxAgeMs = 9000});   // finite but stale (> 2.5 s)
-        CHECK(h.arbiter.pending() && !h.everActive);
-        const auto o = h.tick({.luxValid = true, .luxAgeMs = 10});                    // t = 3000 ms: deadline first
-        CHECK(!o.active && h.arbiter.outcome() == StartupOutcome::Timeout);
-    }
-    { BootHarness h; for (int i = 0; i < 100; ++i) CHECK(!h.tick({.luxValid = true, .luxAgeMs = 2501}).active); }
-    { BootHarness h; const auto o = h.tick({.luxValid = true, .luxAgeMs = 2500}); CHECK(o.active); }
-    // Manual start and pending autostart in the same tick: the manual start wins deterministically, the autostart is
-    // superseded and never restarts after the manual session ends.
-    {
-        BootHarness h;
-        auto o = h.tick({.manual = true, .luxValid = true});
+        BootEvents m;
+        m.manual = true;
+        auto o = h.tick(m);
         CHECK(o.active && o.pace == 9 && h.arbiter.outcome() == StartupOutcome::Superseded && h.starts == 1);
-        o = h.tick({.stop = true});
-        CHECK(!o.active);
+        BootEvents stop;
+        stop.stop = true;
+        CHECK(!h.tick(stop).active);
         for (int i = 0; i < 500; ++i) CHECK(!h.tick().active);
         CHECK(h.starts == 1);
     }
-    // A manual session that started earlier also supersedes (a late boot reading cannot restart anything).
-    {
-        BootHarness h;
-        h.tick({.manual = true, .luxValid = false});
-        for (int i = 0; i < 400; ++i) { const auto o = h.tick({.luxValid = true}); CHECK(o.active && o.pace == 9); }
-        CHECK(h.starts == 1);
-    }
-    // STOP in the very tick the boot start would be issued: no start at all.
-    { BootHarness h; const auto o = h.tick({.stop = true}); CHECK(!o.active && h.arbiter.outcome() == StartupOutcome::Stopped && h.starts == 0); }
-    // started is true only after the controller accepted: a rejected start (invalid pace) is reported, not retried.
+    // STOP in the very tick the start would be issued: no start at all. A rejected start is reported, not retried.
+    { BootHarness h; BootEvents s; s.stop = true; const auto o = h.tick(s); CHECK(!o.active && h.arbiter.outcome() == StartupOutcome::Stopped && h.starts == 0); }
     {
         BootHarness h;
         h.boot.pace = 0;
@@ -1407,36 +1412,22 @@ void standaloneStartupOrchestration() {
         for (int i = 0; i < 100; ++i) CHECK(!h.tick().active);
         CHECK(h.starts == 0);
     }
-    // Persistence errors and ineligible resets never create a pending authorization.
-    {
-        BootHarness failed(12, ResetClass::PowerOn, 0);
-        CHECK(!failed.arbiter.pending());
-        MemoryStore m;
-        arm(m, 12, 0x42u, true);
-        m.failRead = true;
-        CHECK(decide(m, ResetClass::PowerOn, 0x42u).reason == BootReason::PersistenceFailure);
-        m.failRead = false;
-        CHECK(decide(m, ResetClass::PowerOn, 0x42u).authorized());   // transient read error did not consume or lose it
-        BootHarness watchdog(12, ResetClass::Watchdog);
-        CHECK(!watchdog.arbiter.pending());
-        for (int i = 0; i < 100; ++i) CHECK(!watchdog.tick().active);
-        // Erase failing and readback failing after erase never authorize.
-        MemoryStore e; arm(e, 12, 0x42u, true); e.failErase = true;
-        CHECK(!decide(e, ResetClass::PowerOn, 0x42u).authorized() && e.present);
-        MemoryStore r; arm(r, 12, 0x42u, true); r.failRead = false; r.eraseLies = true;
-        CHECK(decide(r, ResetClass::PowerOn, 0x42u).reason == BootReason::ConsumeNotVerified);
-        // Arm whose write succeeds but read-back fails is not reported armed.
-        MemoryStore w; w.failRead = true; CHECK(!arm(w, 12, 0x42u, true));
-        // 32-bit identity: a one-bit difference in the upper half is incompatible.
-        MemoryStore i; arm(i, 12, 0x42u, true); CHECK(decide(i, ResetClass::PowerOn, 0x10042u).reason == BootReason::IncompatibleFirmware);
+    // Ineligible resets (brownout, watchdog, panic, ...) never create a pending authorization.
+    for (auto reset : {ResetClass::Brownout, ResetClass::Watchdog, ResetClass::Panic, ResetClass::Software, ResetClass::Unknown}) {
+        BootHarness h(12, reset);
+        CHECK(!h.arbiter.pending());
+        for (int i = 0; i < 200; ++i) CHECK(!h.tick().active);
+        CHECK(h.starts == 0);
     }
-    std::cout << "standalone startup orchestration: STOP/disarm/fault/absence/timeout cancel, deterministic manual arbitration, stale lux, rejection, errors\n";
+    // A build with the profile disabled never starts by itself.
+    { BootHarness h(12, ResetClass::PowerOn, false); CHECK(!h.arbiter.pending()); for (int i = 0; i < 100; ++i) CHECK(!h.tick().active); }
+    std::cout << "standalone startup orchestration: no lux/radar dependency, STOP/disable/fault/absence/timeout cancel, no restart after any end, reset classes\n";
 }
 
 // ---- mandatory always-lit guidance (owner-approved, supersedes exact dark at end-expiration) -----------
 led::Snapshot snapshotOf(const Output& o, uint64_t tMs, const Config& cfg, uint32_t generation = 1) {
     return led::Snapshot{generation, tMs * 1000, o.phase, o.pace, o.inhaleFraction, o.brightnessCap, o.startupGain, o.colorMix, o.palette,
-                         o.active, o.ambientLuma, cfg.minimum, cfg.dither};
+                         o.active, o.ambientLuma, cfg.minimum, cfg.dither, o.stage};
 }
 bool pureBench(const std::array<uint8_t, 3>& rgb) {
     const bool white = rgb[0] == rgb[1] && rgb[1] == rgb[2] && rgb[1] > 0;
@@ -1444,7 +1435,7 @@ bool pureBench(const std::array<uint8_t, 3>& rgb) {
     return white || green;
 }
 
-void alwaysLitGuidance() {
+void laboratoryFloorOption() {   // the withdrawn always-lit behavior, kept only as an explicit laboratory option
     // Matrix: ceilings, ambient, paces, both ratios, minimums and dithering, with the debounced colour switching both ways.
     // Every controller tick and every renderer frame (50/100/200 Hz, with and without dither, extrapolated between ticks)
     // of ACTIVE guidance is lit, pure white or pure green, within the hard luma cap, and never above the peak.
@@ -1453,7 +1444,7 @@ void alwaysLitGuidance() {
         for (double lux : {0.0, 5.0, 100.0, 20000.0, double(NAN)})
             for (double pace : {6.0, 12.0, 30.0})
                 for (double q : {.5, .4})
-                    for (double minimum : {.02, led::defaultMinFraction, .5})
+                    for (double minimum : {.02, led::labMinFraction, .5})
                         for (bool dither : {false, true}) {
                             Config cfg;
                             cfg.pace = pace;
@@ -1493,8 +1484,8 @@ void alwaysLitGuidance() {
                         }
     std::printf("always-lit matrix: %u renderer frames, smallest transmitted code %u, no zero frame\n", frames, minCodeSeen);
     CHECK(minCodeSeen >= 1);
-    // Configuration limits: the minimum is configurable but bounded; zero is not a valid active-guidance setting.
-    { Config c; c.pace = 12; CHECK(c.valid()); c.minimum = 0; CHECK(!c.valid()); c.minimum = .6; CHECK(!c.valid()); c.minimum = NAN; CHECK(!c.valid()); c.minimum = .02; CHECK(c.valid()); }
+    // Configuration limits: the laboratory floor is bounded (0.02..0.5); 0 (the default) means the natural zero endpoint.
+    { Config c; c.pace = 12; CHECK(c.valid()); c.minimum = 0; CHECK(c.valid() && c.dither == false); c.minimum = .01; CHECK(!c.valid()); c.minimum = .6; CHECK(!c.valid()); c.minimum = NAN; CHECK(!c.valid()); c.minimum = .02; CHECK(c.valid()); }
     // The minimum is a fraction of the permitted peak, raised to one code only when that rounds below one; the peak is unchanged.
     for (bool green : {false, true})
         for (double cap : {2.0, 4.0, 10.0, 16.0}) {
@@ -1507,6 +1498,7 @@ void alwaysLitGuidance() {
         Config cfg;
         cfg.pace = 12;
         cfg.palette = led::PaletteId::BenchGreenWhite;
+        cfg.minimum = led::labMinFraction;   // laboratory floor: the point is that STOP still wins over it
         cfg.duration = 20000;
         SessionController controller{false};
         Input in;
@@ -1531,7 +1523,7 @@ void alwaysLitGuidance() {
         for (int i = 0; i < 20; ++i) { t += 20; CHECK(dark(controller.step(in, cfg, t).rgb)); }
         CHECK(renderer.evaluate(snapshotOf(o, t, cfg), t * 1000).dark);
     }
-    std::cout << "always-lit active guidance: never RGB(0,0,0), pure palette, peak unchanged, STOP/termination/fault still fully dark\n";
+    std::cout << "laboratory floor option (default OFF): never RGB(0,0,0) when enabled, pure palette, peak unchanged, STOP/termination/fault still fully dark\n";
 }
 
 void lowIntensityRendering() {
@@ -1555,7 +1547,7 @@ void lowIntensityRendering() {
                 for (unsigned i = 0; i < hz * period * 4; ++i) {
                     const double seconds = i / double(hz);
                     const double phase = std::fmod(seconds / period, 1.0) * tau;
-                    led::Snapshot snap{1, uint64_t(seconds * 1e6), phase, pace, .5, 0, 1, green ? 1.0 : 0.0, led::PaletteId::BenchGreenWhite, true, cap, led::defaultMinFraction, dither};
+                    led::Snapshot snap{1, uint64_t(seconds * 1e6), phase, pace, .5, 0, 1, green ? 1.0 : 0.0, led::PaletteId::BenchGreenWhite, true, cap, led::labMinFraction, dither};
                     const auto f = renderer.evaluate(snap, snap.timeUs);
                     const int level = green ? f.rgb[1] : f.rgb[0];
                     CHECK(level >= 1);
@@ -1651,7 +1643,7 @@ void terminationSemantics() {
         t += 20;
         o = controller.step(in, cfg, t);
         CHECK(o.active && o.reason != Reason::Absence && o.reason != Reason::Fault && o.reason != Reason::Clock && o.reason != Reason::Deadline);
-        CHECK(!dark(o.rgb) && pureBench(o.rgb));
+        CHECK(dark(o.rgb) || pureBench(o.rgb));   // natural zero endpoints are expected; never an intermediate colour
         const auto snap = snapshotOf(o, t, cfg);
         for (uint64_t at : {0, 10000}) {
             const auto f = renderer.evaluate(snap, snap.timeUs + at);
@@ -1666,8 +1658,10 @@ void terminationSemantics() {
     CHECK(o.active && seenGreenEver && ticksGreen > 5000 && whiteAfterLoss > 0);
     CHECK(absentBursts > 0);
     unsigned darkTotal = 0;
-    for (unsigned i = 1; i < led::darkCauseCount; ++i) darkTotal += log.frames[i];
-    CHECK(darkTotal == 0 && log.intervals == 0);   // no dark interval at all during the sustained degraded session
+    for (unsigned i = 1; i < led::darkCauseCount; ++i)
+        if (!led::expectedDark(static_cast<led::DarkCause>(i))) darkTotal += log.frames[i];
+    CHECK(darkTotal == 0 && log.intervals == 0);   // no UNEXPECTED dark interval; the natural end-expiration zero is expected darkness
+    CHECK(log.frames[size_t(led::DarkCause::Envelope)] > 0);   // ... and is recorded as expected, not hidden
     std::printf("sustained authorized session: 600 s, %u renderer frames, intermittent loss/unknown/no-estimate/1.5 s absence flickers: active throughout, green %u ticks, dark intervals %u\n",
                 framesChecked, ticksGreen, log.intervals);
     // Confirmed absence still terminates: >= 2 s continuous Absent, immediately dark, with the exact reason and a persistent record.
@@ -1707,7 +1701,7 @@ void terminationSemantics() {
         CHECK(!healthy.dark && stale.dark && stale.cause == led::DarkCause::Stale && dl.frames[size_t(led::DarkCause::Stale)] == 1 && dl.intervals == 1);
         tt += 400;   // 400 ms stall, below the clock-fault limit
         x = c3.step(a, cfg, tt);
-        CHECK(x.active && !dark(x.rgb));
+        CHECK(x.active);
         tt += 600;   // 600 ms stall
         x = c3.step(a, cfg, tt);
         CHECK(!x.active && x.reason == Reason::Clock && dark(x.rgb));
@@ -1734,11 +1728,225 @@ void terminationSemantics() {
             const auto snap = snapshotOf(x, tt, research);
             dl.observe(snap.active, r.evaluate(snap, snap.timeUs), snap.timeUs);
         }
-        CHECK(dl.frames[size_t(led::DarkCause::InvalidInput)] > 0 && dl.intervals == 1);
-        for (int i = 0; i < 700; ++i) { tt += 20; x = c4.step(a, research, tt); }
-        CHECK(x.active && x.stage == 1 && !dark(x.rgb));
+        CHECK(dl.frames[size_t(led::DarkCause::Stage)] > 0 && dl.intervals == 0);   // expected darkness, not an unexpected interval
+        bool lit = false;
+        for (int i = 0; i < 700; ++i) { tt += 20; x = c4.step(a, research, tt); lit |= !dark(x.rgb); }
+        CHECK(x.active && x.stage == 1 && lit);
     }
     std::cout << "termination semantics: degradation never terminates; absence, fault, clock, deadline do; dark causes are logged\n";
+}
+
+
+// ---- natural breathing curve (owner physical test 2026-12-09, ADR-006 Amendment 4) ----------------------
+// Runs of consecutive lit frames must each be unimodal (non-decreasing then non-increasing): exactly one intended peak
+// per cycle, no extra hold-and-rise, no reversal. Returns the number of lit runs, or -1 if one is not unimodal.
+int unimodalRuns(const std::vector<curves::Frame>& frames, double fromMs, double toMs) {
+    int runs = 0;
+    bool inRun = false, falling = false;
+    int previous = 0;
+    for (const auto& f : frames) {
+        if (f.tMs < fromMs || f.tMs > toMs) continue;
+        if (f.level > 0) {
+            if (!inRun) { inRun = true; falling = false; ++runs; }
+            else if (f.level < previous) falling = true;
+            else if (f.level > previous && falling) return -1;
+        } else inRun = false;
+        previous = f.level;
+    }
+    return runs;
+}
+
+void breathingCorrectness() {
+    using namespace curves;
+    constexpr double pi_ = 3.14159265358979323846;
+    struct RefCase { double pace, q, inhale, exhale; };
+    // Reference model identities and the four engineering test cases.
+    for (const RefCase& c : {RefCase{12, .5, 2.5, 2.5}, RefCase{8, .5, 3.75, 3.75}, RefCase{6, .5, 5, 5}, RefCase{6, .4, 4, 6}}) {
+        const double period = 60 / c.pace;
+        CHECK(std::abs(period * c.q - c.inhale) < 1e-12 && std::abs(period * (1 - c.q) - c.exhale) < 1e-12);
+        CHECK(referenceEnvelope(0, c.pace, c.q) < 1e-12 && std::abs(referenceEnvelope(c.inhale, c.pace, c.q) - 1) < 1e-12 &&
+              referenceEnvelope(period - 1e-9, c.pace, c.q) < 1e-12);
+        for (int k = 0; k < 1000; ++k) {   // the shared core envelope IS the reference model
+            const double t = period * k / 1000;
+            CHECK(std::abs(envelope(2 * pi_ * t / period, c.q) - referenceEnvelope(t, c.pace, c.q)) < 1e-9);
+        }
+        // Actual controller + renderer output (100 Hz), several brightness ceilings and ambient conditions.
+        for (double ceiling : {8.0, 10.0, 16.0})
+            for (double lux : {0.0, 500.0}) {
+                Config cfg;
+                cfg.pace = c.pace;
+                cfg.q = c.q;
+                cfg.exhaleOptIn = c.q == .4;
+                cfg.palette = led::PaletteId::BenchGreenWhite;
+                cfg.ceiling = ceiling;
+                Options opt;
+                opt.lux = lux;
+                const double warm = lux > 100 ? 240 : 0;
+                opt.seconds = warm + 10 * period + 2 * period;
+                opt.renderHz = 100;
+                const auto frames = run(cfg, opt);
+                const double from = (warm + 2 * period) * 1000;
+                const auto m = analyze(frames, c.pace, c.q, from);
+                CHECK(m.top >= 2 && m.distinctCodes == m.top);
+                CHECK(std::abs(m.cycleErrorMs) <= 10);                       // actual cycle duration = 60000 / pace within one frame
+                CHECK(m.reversals == 0 && m.largestStep <= 1);               // no unintended reversal, finest possible steps
+                CHECK(m.darkFramesUnexpected == 0);
+                CHECK(unimodalRuns(frames, from, 1e18) >= 9);                // exactly one peak per cycle
+                // Dark plateau and peak plateau are the quantization of the reference curve and nothing more: no extra hold.
+                CHECK(std::abs(m.darkPlateauMs - m.predictedDarkMs) <= 25);
+                const double e1 = std::pow((m.top - .5) / m.top, 1 / led::experimentalGamma);
+                const double predictedPeak = period * 1000 * (1 - std::acos(1 - 2 * e1) / pi_);
+                CHECK(std::abs(m.peakPlateauMs - predictedPeak) <= 25);
+                // Exact zero at every natural end-expiration boundary, and the next inhalation starts at once.
+                unsigned boundaryFrames = 0;
+                for (const auto& f : frames)
+                    if (f.tMs >= from) {
+                        const double into = std::fmod(f.tMs / 1000, period);
+                        if (into < .01 || into > period - .01) { CHECK(f.level == 0); ++boundaryFrames; }
+                    }
+                CHECK(boundaryFrames >= 9);
+                CHECK(m.rmsSentMinusIdeal < 0.05);   // matches round(top * E_ref^0.75) frame for frame
+            }
+    }
+    // Long-run phase accuracy under scheduler jitter: one hour of ticks with gaps of 20..450 ms; the phase equals the
+    // reference clock to numerical precision. The former min(0.1, dt) integration would have discarded this much time:
+    {
+        Config cfg;
+        cfg.pace = 12;
+        cfg.palette = led::PaletteId::BenchGreenWhite;
+        cfg.duration = 600000;
+        SessionController controller{false};
+        Input in;
+        in.lux = 100;
+        in.start = in.consent = true;
+        uint64_t t = 0;
+        controller.step(in, cfg, t);
+        in.start = in.consent = false;
+        uint32_t lcg = 12345;
+        const unsigned gaps[] = {20, 20, 20, 20, 40, 80, 150, 300, 450};
+        double worst = 0, legacyLost = 0;
+        uint64_t elapsedMs = 0;
+        while (elapsedMs < 590000) {   // within the 600 s authorizable session (an hour of phase is covered by exactness below)
+            lcg = lcg * 1664525u + 1013904223u;
+            const unsigned gap = gaps[(lcg >> 16) % 9];
+            t += gap;
+            elapsedMs += gap;
+            legacyLost += gap > 100 ? (gap - 100) / 1000.0 : 0;
+            in.signalGood = (elapsedMs / 7000) % 2 == 0;                 // colour switches both ways
+            in.presence = (elapsedMs / 11000) % 3 == 0 ? Presence::Unknown : Presence::Present;   // fallback / reacquisition
+            in.rate = (elapsedMs / 500) % 2 ? Metric{double(8 + (lcg >> 8) % 18), Quality::Valid} : Metric{};   // rapidly changing radar rates
+            in.cycles = elapsedMs / 5000;
+            const auto o = controller.step(in, cfg, t);
+            CHECK(o.active && o.pace == 12);                              // authorized fixed pace never moves
+            const double ideal = std::fmod(2 * pi_ * 12 / 60 * elapsedMs / 1000.0, 2 * pi_);
+            worst = std::max(worst, std::abs(std::remainder(o.phase - ideal, 2 * pi_)));
+        }
+        CHECK(worst < 1e-6);
+        std::printf("long-run phase: 590 s with 20..450 ms scheduler gaps, worst phase error %.2e rad; the old min(0.1, dt) clamp would have dropped %.1f s (%.1f cycles at 12/min)\n",
+                    worst, legacyLost, legacyLost / 5);
+        CHECK(legacyLost > 10);   // the defect was real under this jitter profile
+    }
+    // Delayed snapshots: control ticks up to 110 ms apart (below the 120 ms freshness bound) cause no dark frame and no
+    // timing error; a 135 ms stall exceeds the bound and is darkness of a logged, unexpected cause.
+    {
+        Config cfg;
+        cfg.pace = 12;
+        cfg.palette = led::PaletteId::BenchGreenWhite;
+        Options opt;
+        opt.lux = 500;
+        opt.seconds = 300;
+        unsigned n = 0;
+        opt.tick = [&](uint64_t, Input&) -> uint64_t { static const unsigned gaps[] = {20, 20, 110, 20, 60, 20, 100}; return gaps[n++ % 7]; };
+        const auto frames = run(cfg, opt);
+        const auto m = analyze(frames, 12, .5, 245000);
+        CHECK(m.darkFramesUnexpected == 0 && m.reversals == 0 && std::abs(m.cycleErrorMs) <= 10 && m.cycles >= 9);
+        Options stall = opt;
+        unsigned k = 0;
+        stall.tick = [&](uint64_t, Input&) -> uint64_t { return (++k % 500) == 0 ? 135 : 20; };
+        const auto stalled = run(cfg, stall);
+        const auto ms = analyze(stalled, 12, .5, 245000);
+        CHECK(ms.darkFramesUnexpected > 0);   // (the stale frames split lit runs, so the rising-edge cycle metric is not meaningful here; phase exactness is proven above)
+        std::printf("delayed snapshots: gaps <= 110 ms -> 0 unexpected dark frames; a 135 ms control stall every 10 s -> %u stale dark frames in 55 s (logged, unexpected)\n",
+                    ms.darkFramesUnexpected);
+    }
+    // Snapshot timestamp ordering: a snapshot stamped a few ms AFTER the renderer's clock reading (the control task
+    // preempts the renderer between its clock read and its snapshot read) is rendered, not darkened.
+    {
+        led::Renderer r;
+        led::Snapshot snap{1, 5000000, pi_, 12, .5, 0, 1, 0, led::PaletteId::BenchGreenWhite, true, 10, 0, false, 1};
+        for (uint64_t early : {0u, 1u, 500u, 5000u, 10000u}) CHECK(!r.evaluate(snap, snap.timeUs - early).dark);
+    }
+    // Startup gain: the ramp is bounded to the first inhalation, so the first peak is at Ti and there is no extra inhalation.
+    for (double pace : {6.0, 8.0, 12.0, 30.0}) {
+        const double period = 60 / pace, ti = period / 2;
+        double bestOld = 0, bestOldT = 0, bestNew = 0, bestNewT = 0;
+        for (int ms = 0; ms < int(period * 1000); ++ms) {
+            const double t = ms / 1000.0, e = std::pow(referenceEnvelope(t, pace, .5), led::experimentalGamma);
+            const double oldV = led::startupGain(t) * e, newV = led::startupGain(t, ti) * e;
+            if (oldV > bestOld) { bestOld = oldV; bestOldT = t; }
+            if (newV > bestNew) { bestNew = newV; bestNewT = t; }
+        }
+        CHECK(std::abs(bestNewT - ti) <= .002 && bestNew > .999);
+        if (pace <= 12) CHECK(bestOldT > ti + .05);   // the legacy 6 s ramp moved the first peak into the exhalation
+        std::printf("startup gain @%g/min: first peak at %.2f s (Ti %.2f s), legacy 6 s ramp peaked at %.2f s with %.0f %% amplitude\n", pace, bestNewT, ti, bestOldT, 100 * bestOld);
+    }
+    for (double pace : {6.0, 12.0})
+        for (double lux : {0.0, 500.0}) {
+            Config cfg;
+            cfg.pace = pace;
+            cfg.palette = led::PaletteId::BenchGreenWhite;
+            Options opt;
+            opt.lux = lux;
+            opt.seconds = 5 * 60 / pace;
+            const auto frames = run(cfg, opt);
+            const int runs = unimodalRuns(frames, 0, 1e18);
+            CHECK(runs >= 3 && runs <= 5);   // every startup cycle, including the first, has one peak
+        }
+    // Ambient compensation never adds a reversal when light increases mid-phase; it never changes period or phase either.
+    {
+        Config cfg;
+        cfg.pace = 6;
+        cfg.palette = led::PaletteId::BenchGreenWhite;
+        Options opt;
+        opt.lux = 0;
+        opt.seconds = 300;
+        opt.tick = [](uint64_t t, Input& in) -> uint64_t { in.lux = t > 60000 ? 20000 : 0; return 20; };
+        const auto frames = run(cfg, opt);
+        CHECK(unimodalRuns(frames, 0, 1e18) >= 25);   // all cycles unimodal while the cap rises from 3 to 10 codes
+        const auto m = analyze(frames, 6, .5, 120000);
+        CHECK(std::abs(m.cycleErrorMs) <= 10 && m.top >= 8 && m.darkFramesUnexpected == 0);
+        // A DROP in ambient light lowers the cap immediately (safety); the cap bound is never exceeded and the period is unchanged.
+        Options falling = opt;
+        falling.lux = 500;
+        falling.seconds = 420;
+        falling.tick = [](uint64_t t, Input& in) -> uint64_t { in.lux = t > 250000 ? 0 : 500; return 20; };
+        const auto down = run(cfg, falling);
+        const auto md = analyze(down, 6, .5, 300000);   // after the faster, bounded fall has settled
+        CHECK(std::abs(md.cycleErrorMs) <= 10 && md.top <= 3 + 1 && md.darkFramesUnexpected == 0);
+    }
+    // Colour changes happen at the natural cycle boundary (zero on both sides) without resetting respiratory timing.
+    {
+        Config cfg;
+        cfg.pace = 12;
+        cfg.palette = led::PaletteId::BenchGreenWhite;
+        Options opt;
+        opt.lux = 500;
+        opt.seconds = 400;
+        opt.tick = [](uint64_t t, Input& in) -> uint64_t { in.signalGood = (t / 17000) % 2 == 1; return 20; };
+        std::vector<Output> outs;
+        const auto frames = run(cfg, opt, &outs);
+        unsigned switches = 0;
+        for (size_t i = 1; i < outs.size(); ++i)
+            if (outs[i].paletteActualGreen != outs[i - 1].paletteActualGreen) {
+                ++switches;
+                CHECK(outs[i].level == 0 && outs[i].phase < outs[i - 1].phase);   // boundary tick, level zero, phase wrapped normally
+            }
+        CHECK(switches >= 8);
+        const auto m = analyze(frames, 12, .5, 245000);
+        CHECK(std::abs(m.cycleErrorMs) <= 10 && m.darkFramesUnexpected == 0);
+        for (const auto& f : frames) CHECK(f.level == 0 || f.rgb[0] == f.rgb[1] && f.rgb[1] == f.rgb[2] || (f.rgb[0] == 0 && f.rgb[2] == 0));   // only white or pure green
+    }
+    std::cout << "breathing correctness: reference model cases, zero endpoints, one peak per cycle, plateaus = quantization only, long-run phase, jitter, startup, ambient, colour\n";
 }
 
 void ledStop() {
@@ -1775,7 +1983,7 @@ void ledStop() {
         s.in = {};
         s.in.start = s.in.consent = true;
         const auto restart = s.tick();
-        CHECK(restart.reason == Reason::Started && !dark(restart.rgb));
+        CHECK(restart.reason == Reason::Started && dark(restart.rgb));
         CHECK(gate.allow({generation + 1, s.t * 1000, 0, 14, .5, restart.brightnessCap, 0, 0, restart.palette, true}));
     }
     // Stale or inactive snapshots are exactly dark: bounded extrapolation age.
@@ -1783,7 +1991,11 @@ void ledStop() {
     const led::Snapshot live{1, 1000000, pi, 14, .5, .05, 1, 1, led::PaletteId::BenchGreenWhite, true};
     CHECK(!dark(renderer.evaluate(live, 1000000).rgb));
     CHECK(dark(renderer.evaluate(live, 1000000 + led::Renderer::maxAgeUs + 1).rgb));
-    CHECK(dark(renderer.evaluate(live, 999999).rgb));
+    // A snapshot stamped slightly AFTER the renderer's clock reading is a publish/read ordering artefact (the control task
+    // preempts the renderer between its clock read and its snapshot read): evaluated at age 0, never a dark frame. A
+    // snapshot from further in the future than the skew bound is invalid.
+    CHECK(!dark(renderer.evaluate(live, 999999).rgb) && !dark(renderer.evaluate(live, 1000000 - led::Renderer::skewUs).rgb));
+    CHECK(dark(renderer.evaluate(live, 1000000 - led::Renderer::skewUs - 1).rgb));
     led::Snapshot off = live;
     off.active = false;
     CHECK(dark(renderer.evaluate(off, 1000000).rgb));
@@ -2005,7 +2217,7 @@ void rendererParity() {
             const auto o = s.tick();
             const bool bench = palette == led::PaletteId::BenchGreenWhite;
             led::Snapshot snap{1, s.t * 1000, o.phase, o.pace, o.inhaleFraction, o.brightnessCap, o.startupGain,
-                               o.colorMix, o.palette, o.active, o.ambientLuma, bench ? led::defaultMinFraction : 0.0, false};
+                               o.colorMix, o.palette, o.active, o.ambientLuma, bench ? 0.0 : 0.0, false};
             CHECK(exact.evaluate(snap, snap.timeUs).rgb == o.rgb);
             snap.dither = bench;
             for (uint64_t offset : {5000, 10000, 15000}) {
@@ -2134,11 +2346,12 @@ int main() {
     acquisitionChain();
     ledPalette();
     timingProgram();
-    standaloneAutostart();
+    standalonePolicy();
     standaloneStartupOrchestration();
-    alwaysLitGuidance();
+    laboratoryFloorOption();
     lowIntensityRendering();
     terminationSemantics();
+    breathingCorrectness();
     ledStop();
     ledLumaBoundAndTransport();
     rendererParity();

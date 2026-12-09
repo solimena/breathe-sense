@@ -33,7 +33,7 @@ flowchart TD
 - Use a single reproducible C6 target stack; verify vendor APIs, pins and licensing, pin versions. No fake hardware success; separate mock, build, physical and clinical results.
 - Adaptive feature OFF on physical device until H0/G1, stop verification and reviewed protocol; simulation may exercise it explicitly. Do not interpret a software test as clinical validation.
 - Deliver actual BLE HRS client, radar adapter, RGB/BH1750, local browser UI, reports and virtual lab in C1; no mandatory Home Assistant or Apple app.
-- No automatic session start, diagnosis, target BPM, forced breathing or HRV optimization. STOP always wins.
+- No automatic session start (sole exception, approved by the Product Owner on 2026-12-09: the bounded fixed-guidance bench profile of [ADR-007](docs/adr/ADR-007_RECURRING_STANDALONE_STARTUP.md) after a deliberate USB power-on), diagnosis, target BPM, forced breathing or HRV optimization. STOP always wins.
 - Open a PR; do not merge without owner approval. Report tests, command outputs, coverage of acceptance IDs, unresolved gates, dependencies, flash/recovery steps and resource measurements. Keep documentation synchronized. If blocked, preserve safe modes and report the blocker; never silently relax a criterion.
 
 Preserve existing physical hue, authorization, reset and fallback policies. Product proposals do not unlock them. Preserve separate session, recording, sensor and sharing consent, licensing, third-party obligations and CLA review.

@@ -8,15 +8,17 @@
 <section class="grid" id="care" hidden>
 <div class="panel"><h2>Live session</h2><div id="state" class="status"></div><small id="reason"></small><div class="stats" id="stats"></div><p id="acq" role="status"><strong>Acquisition</strong></p><small id="acq-why"></small><p id="session-info"></p>
 <p id="palette-active" role="status"></p>
-<details id="standalone"><summary>Standalone one-shot start (USB power-on)</summary>
-<p><small>Arms the NEXT eligible cold power-on only, at a fixed pace you have already accepted. The arm is consumed before any light; STOP always wins; nothing restarts after a stop, deadline, absence, fault or reset. Power restoration cannot be told apart from a deliberate reconnection, so an unexpected restoration after arming may start one bounded session.</small></p>
+<details id="standalone"><summary>Standalone USB start (recurring, owner-approved bench profile)</summary>
+<p><small>This firmware starts the bounded fixed-guidance bench profile (12 breaths/min, 1:1, conservative ceiling, 5-minute limit, no recording, no Wi-Fi) by itself after every deliberate USB power-on. Nothing here is needed for ordinary use. STOP, discomfort, confirmed absence, a fault or the time limit end a session and nothing restarts it while power stays connected; only a new power-on can. Power restoration cannot be told apart from a deliberate reconnection, so an unexpected restoration may start one bounded session. Unplugging USB is the independent physical stop.</small></p>
+<p id="sa-status" role="status"></p>
 <div class="row"><label>Pace /min <input id="sa-pace" type="number" min="6" max="30" step="0.5" inputmode="decimal"></label>
-<label><input id="sa-consent" type="checkbox"> I consent to one bounded session</label>
+<label><input id="sa-consent" type="checkbox"> I accept this bounded profile</label>
 <label><input id="sa-risk" type="checkbox"> I understand the restoration risk</label></div>
-<div class="row"><button id="sa-arm">Arm next power-on</button><button id="sa-disarm">Disarm</button></div><p id="sa-status" role="status"></p></details>
+<div class="row"><button id="sa-enable">Save pace and enable</button><button id="sa-disable">Disable standalone start</button><button id="sa-default">Restore built-in profile</button></div></details>
 <h3>Acquisition evidence</h3><div class="stats" id="acq-detail"></div>
 <h3>LED command preview</h3><div class="row"><span id="led-literal" class="swatch" title="Literal command colour" role="img" aria-label="Literal LED command colour"></span><span id="led-hue" class="swatch" title="Hue, normalised" role="img" aria-label="Normalised hue"></span></div><small id="led-text"></small>
 <h3>Session and LED diagnostics</h3><div class="stats" id="session-detail"></div><div class="stats" id="led-detail"></div>
+<h3>Software load, startup and chip temperature</h3><div class="stats" id="power-detail"></div>
 <p><small>Radar firmware: <span id="firmware">—</span></small></p>
 <details><summary>Compact diagnostics</summary><div class="stats" id="diag-list"></div></details>
 <p>Adaptive guidance is locked pending hardware gates. Fixed guidance uses the onboard LED.</p></div>
@@ -28,8 +30,8 @@
 <label>Guidance colour <select id="palette"><option value="bench" selected>White → green (default)</option><option value="production">Legacy blue/green</option></select></label>
 <small id="palette-next"></small>
 <label>Comfort ceiling (gray code 4–16, default 10) <input id="ceiling" type="number" min="4" max="16" step="1" placeholder="10"></label>
-<label>Minimum brightness (% of permitted peak, 2–50, default 10) <input id="minimum" type="number" min="2" max="50" step="1" placeholder="10"></label>
-<label><input id="dither" type="checkbox" checked> Temporal dithering between adjacent codes (default on)</label>
+<label>Laboratory only: brightness floor (% of permitted peak, 2–50; empty = natural zero endpoint) <input id="minimum" type="number" min="2" max="50" step="1" placeholder="off"></label>
+<label><input id="dither" type="checkbox"> Laboratory only: temporal dithering A/B (default off)</label>
 <label><input id="evaluation" type="checkbox"> V0 baseline, guidance and post</label></div>
 <div class="row"><button class="primary" type="submit">Start</button><button id="discomfort" type="button">Discomfort · stop</button></div></form></div>
 </section>

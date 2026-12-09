@@ -53,7 +53,7 @@ The participant chooses to start. The light provides a gentle rhythm. When valid
 
 ### Product direction: power on, breathe naturally, unplug to stop
 
-The intended preconfigured device has no user buttons, screen or mandatory phone. Deliberately connecting USB power should initiate a voluntary session, with a gentle green light and no technical setup. Measurement acquisition starts immediately; actual pacing must respect validated signal quality, supported rates and participant comfort. The participant is free to ignore the light or unplug at any time. This is a proposed product experience, **not the current C1 firmware behavior**: C1 boots dark and requires explicit session authorization. Safe power-return behavior and physical validation remain prerequisites.
+The intended preconfigured device has no user buttons, screen or mandatory phone. Deliberately connecting USB power starts a voluntary session with no technical setup (the owner-operated bench profile of [ADR-007](docs/adr/ADR-007_RECURRING_STANDALONE_STARTUP.md): fixed 12/min, five minutes, white then green light that returns to zero after every exhalation; physical validation, power restoration ambiguity and thermal behaviour pending). Measurement acquisition starts immediately; actual pacing must respect validated signal quality, supported rates and participant comfort. The participant is free to ignore the light or unplug at any time. This is a proposed product experience, **not the current C1 firmware behavior**: C1 boots dark and requires explicit session authorization. Safe power-return behavior and physical validation remain prerequisites.
 
 ```mermaid
 flowchart TD

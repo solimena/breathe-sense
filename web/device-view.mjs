@@ -253,8 +253,22 @@ export function nextPaletteText(value) {
 }
 
 // ---- persistent session and LED diagnostics (issue #20 hardware remediation) -------------------------
-export const darkCauseLabels = ['lit', 'no session', 'stale snapshot (controller silent > 120 ms)', 'invalid guide input or baseline/post stage',
-  'envelope at zero (legacy mapping)', 'ambient cap below one code', 'generation terminated (STOP or termination)'];
+// Index = led::DarkCause. Expected darkness is part of normal breathing or by design; unexpected darkness is a fault-class event.
+export const darkCauseLabels = ['lit', 'no session', 'stale snapshot (controller silent > 120 ms)', 'invalid guide input (non-finite phase or pace)',
+  'normal end-expiration zero', 'ambient cap below one code', 'after STOP or termination', 'quantization plateau (envelope above zero but below half a code)',
+  'baseline or post-session stage (no guidance by design)'];
+export const unexpectedDark = new Set([2, 3, 5]);
+const resetNames = ['power-on', 'brownout', 'watchdog', 'software reset', 'panic', 'deep sleep', 'external reset', 'unknown'];
+const bootNames = ['started: compiled-in profile', 'started: persisted policy', 'started: profile used because storage is unreadable', 'no profile in this build',
+  'disabled by the owner', 'not eligible: not a power-on reset', 'persisted policy corrupt (fail closed)', 'persisted pace invalid (fail closed)'];
+const outcomeNames = ['none', 'pending', 'started', 'cancelled by STOP or discomfort', 'cancelled by owner disable', 'cancelled by a fault', 'cancelled by confirmed absence',
+  'not issued in time', 'superseded by a manual start', 'rejected by the controller'];
+export function standaloneText(state) {
+  if (!state) return 'Standalone state unavailable.';
+  const policy = state.persisted === 'enabled' ? `persisted policy enabled at ${state.pace}/min` : state.persisted === 'disabled' ? 'disabled by the owner' :
+    state.persisted === 'none' ? `built-in profile${state.profile ? ` (${state.profilePace}/min)` : ' absent in this build'}` : `persisted policy ${state.persisted}`;
+  return `Standalone: ${policy}. This boot: ${resetNames[state.resetClass] ?? state.resetClass} → ${bootNames[state.bootReason] ?? state.bootReason}; start ${outcomeNames[state.outcome] ?? state.outcome}.`;
+}
 const presenceLabels = ['unknown (no recent presence report)', 'present', 'absent (explicit radar report)'];
 const faultLabels = ['none', 'fatal flag (task, RMT or transmit failure)', 'renderer heartbeat older than 250 ms'];
 const stageLabels = ['baseline (observe only, LED dark by design)', 'guidance', 'post-session (autonomous, LED dark by design)'];
@@ -296,13 +310,32 @@ export function ledLines(diag) {
   const l = diag?.led;
   if (!l) return [];
   const dark = l.dark ?? { frames: [], intervals: 0 };
-  const causes = dark.frames.map((n, i) => [i, n]).filter(([i, n]) => i > 1 && n > 0).map(([i, n]) => `${darkCauseLabels[i]}: ${n} frames`);
+  const frames = [...(dark.frames ?? [])].map((n, i) => [i, n]).filter(([i, n]) => i > 1 && n > 0);
+  const expected = frames.filter(([i]) => !unexpectedDark.has(i)).map(([i, n]) => `${darkCauseLabels[i]}: ${n}`);
+  const unexpected = frames.filter(([i]) => unexpectedDark.has(i)).map(([i, n]) => `${darkCauseLabels[i]}: ${n}`);
   const [r, g, b] = l.command_rgb ?? [], w = l.written_rgb ?? [];
   return [
-    ['Effective brightness levels available', `${l.level_top ?? '—'} lit codes at the current cap${l.level_top < 3 ? ' (too few for a smooth cue)' : ''}; minimum ${show((l.min_fraction ?? 0) * 100, 0)} % of the permitted peak, never below 1 code; dithering ${l.dither ? 'on' : 'off'}`],
+    ['Effective brightness levels available', `${l.level_top ?? '—'} lit codes at the current cap${l.level_top < 3 ? ' (too few for a smooth cue)' : ''}; ${l.min_fraction > 0 ? `laboratory floor ${show(l.min_fraction * 100, 0)} % of the permitted peak` : 'natural zero endpoint (no floor)'}; dithering ${l.dither ? 'on (laboratory A/B)' : 'off'}`],
     ['Requested vs controller vs transmitted', `requested ${show(l.requested_level, 2)} codes · controller RGB ${r},${g},${b} · last transmitted RGB ${w.join(',') || '—'}`],
     ['Renderer', `${l.render_hz} Hz · max jitter ${l.render_max_jitter_us} µs · overruns ${l.render_overruns} · failures ${l.render_failures} · blocked ${l.render_blocked_before_send} · late dark ${l.render_late_dark}`],
-    ['Dark intervals during sessions (count / longest)', `${dark.intervals} / ${dark.longest_ms} ms${dark.intervals ? ` · last cause: ${darkCauseLabels[dark.last_cause] ?? dark.last_cause}` : ' (none)'}`],
-    ['Dark frames by cause', causes.length ? causes.join(' · ') : 'none']
+    ['Unexpected dark intervals during sessions (count / longest)', `${dark.intervals} / ${dark.longest_ms} ms${dark.intervals ? ` · last cause: ${darkCauseLabels[dark.last_cause] ?? dark.last_cause}` : ' (none)'}`],
+    ['Expected dark frames (normal breathing, by design)', expected.length ? expected.join(' · ') : 'none'],
+    ['Unexpected dark frames by cause', unexpected.length ? unexpected.join(' · ') : 'none']
+  ];
+}
+
+// Software measurements only (scheduling and load). They are NOT electrical power, enclosure temperature or a thermal result.
+export function powerLines(diag) {
+  const p = diag?.power;
+  if (!p) return [];
+  const up = Math.max(1, (diag.session?.uptime_ms ?? 1) / 1000), rate = n => (n / up).toFixed(1) + '/s';
+  const w = p.wakes ?? {};
+  return [
+    ['CPU frequency', `${p.cpu_mhz} MHz (default 160 MHz; no light sleep or frequency scaling is enabled)`],
+    ['Loop wall time, control 50 Hz (avg / max)', `${p.control_busy_avg_us} µs / ${p.control_busy_max_us} µs (includes preemption)`],
+    ['Loop wall time, LED renderer (avg / max)', `${p.render_busy_avg_us} µs / ${p.render_busy_max_us} µs`],
+    ['Task wakeups since boot (average rate)', `control ${rate(w.control)} · renderer ${rate(w.render)} · lux ${rate(w.lux)} · USB ${rate(w.usb)} · web ${rate(w.web)} · BLE ${rate(w.ble)}`],
+    ['Free heap (now / lowest)', `${p.heap_free} B / ${p.heap_min_free} B`],
+    ['Chip die temperature', finite(p.chip_temp_c) ? `${p.chip_temp_c} °C · internal die temperature, not enclosure, radar or touch temperature` : 'unavailable on this build']
   ];
 }

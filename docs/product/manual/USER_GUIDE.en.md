@@ -29,7 +29,7 @@ For every position, keep one person in the sensing area, the device steady and t
 
 **Bought the Seeed kit yourself?** You can build BreatheSense independently using the public project. Check the exact kit (114993387), use a data-capable USB cable and computer, download the matching firmware bundle, back up the original software, install the four verified images and complete the bench STOP checks before a participant session. Follow the [step-by-step DIY setup](../../hardware/DIY_SETUP.md); the full commands and recovery procedure are in the [hardware runbook](../../C1_HARDWARE.md). No professional installer is mandatory, but if you cannot complete the checks safely, use the simulator instead.
 
-**Using C1 today:** connect a suitable 5 V/1 A supply to the kit's designated USB input; the LED starts dark. For each boot requiring access, use the USB console at 115200 baud, type `enable`, join the displayed Wi-Fi network, open [http://192.168.4.1](http://192.168.4.1) and enter the separate access code. Keep credentials private. This console step is a prototype limitation, not the planned retail experience. After verified STOP, choose a comfortable pace, authorize and press Start. Recording requires separate consent. [P1, P3, S2–S3]
+**Using C1 today:** plug the kit into a suitable 5 V/1 A USB supply. The light stays dark for a moment, then starts breathing on its own: it brightens as you breathe in, fades completely to dark as you breathe out, and begins again at once. You do not need a computer, Wi-Fi, a password or a button. The light is white while the sensor is still finding your breathing and turns green when the signal is steady. The session lasts five minutes and then the light switches off. Unplug the cable and plug it in again to start another one. After installing new software, unplug and replug once. Recording, the dashboard and heart-rate devices are optional extras that need separate consent. For the dashboard, type `enable` in the USB console at 115200 baud, join the displayed Wi-Fi and enter the separate access code. [P1, P3, S2–S3]
 
 ## 4. Follow the light only if comfortable
 
@@ -54,13 +54,21 @@ Breaths/min counts complete breathing cycles. Heart rate (bpm) counts beats per 
 | Wearable missing | Confirm compatible HRS and authorized pairing; continue without it if desired. |
 | Uncomfortable or dizzy | Stop, breathe normally; seek appropriate medical help for new or severe symptoms. |
 
-Use the dashboard Stop, USB console `stop` or disconnect USB power. Do not resume automatically after a reset. New severe breathlessness, chest pain or fainting requires urgent medical assessment; do not rely on the device. [M1–M3, S1–S3, P1–P4]
+Use the dashboard Stop, USB console `stop` or disconnect USB power. After a stop, a time-out or a lost signal the light stays off until you reconnect power; a reset or power glitch never starts a session by itself. New severe breathlessness, chest pain or fainting requires urgent medical assessment; do not rely on the device. [M1–M3, S1–S3, P1–P4]
 
 ## 7. Review or try without hardware
 
 If recording was authorized, review the report after the session, keeping sensor sources separate. Export/delete local recordings if desired; exported files need separate deletion. No real physiological records should be uploaded to GitHub or the public simulator.
 
 [Open the Virtual Lab](https://solimena.github.io/breathe-sense/) in a browser: choose Baseline to recovery and Run example. It uses synthetic data and does not connect to your body. [Simulator guide](../../simulation/VIRTUAL_LAB_GUIDE.md). [P1, P4]
+
+## Limitations of this prototype
+
+- Only an owner-operated bench profile starts by itself: 12 breaths per minute, five minutes. It is not for unattended use. A power interruption looks the same to the device as you plugging it in, so do not leave it on a switched or unattended supply. Unplugging is always the safe way to stop.
+- If the radar reports that nobody is there for about two seconds, the session ends. If that happens when you sit down after plugging in, unplug and plug in again once you are seated in view of the sensor.
+- With low room light the light is limited to a few brightness steps and can stay dark for about a fifth of each breath. This is a known limit of the LED, not a fault.
+- Green means the signal is steady. It does not mean you are calm or safe, and the pace is not adapted to you.
+- Heat, power use and the light's comfort have not been measured on real hardware yet. Nothing here is a medical device or a diagnosis.
 
 ## Why these instructions?
 

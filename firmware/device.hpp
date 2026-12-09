@@ -49,6 +49,12 @@ struct LiveDiag {
     double requestedLevel = 0, minFraction = 0;
     uint32_t levelTop = 0;
     bool dither = false;
+    // Software power / scheduling measurements (NOT electrical or thermal measurements). Wall time per loop iteration
+    // includes preemption by higher-priority tasks. Wakes are loop iterations since boot.
+    uint32_t cpuMhz = 0, controlBusyMaxUs = 0, controlBusyAvgUs = 0, renderBusyMaxUs = 0, renderBusyAvgUs = 0;
+    uint32_t wakesControl = 0, wakesRender = 0, wakesLux = 0, wakesUsb = 0, wakesWeb = 0, wakesBle = 0;
+    uint32_t heapFree = 0, heapMinFree = 0;
+    double chipTempC = missing();   // ESP32-C6 internal die temperature: NOT enclosure, radar or touch temperature
     // LED command (controller 50 Hz), renderer statistics and actual bytes last written.
     uint8_t command[3]{}, written[3]{};
     double intensity = 0, cap = 0, ceiling = 0, ambientLuma = 0, gain = 0, mix = 0;
@@ -92,11 +98,14 @@ Snapshot snapshot();
 LiveDiag diagnostics();
 extern std::atomic<unsigned> renderRequest;   // 0 none; 50/100/200 sets the renderer cadence (bench, inactive only)
 extern std::atomic<bool> benchRequest;
-// Standalone one-shot autostart (issue #23). Armed only through the authenticated local API; consumed
-// and verified at an eligible cold boot before any output.
+// Recurring standalone USB startup (owner-approved, ADR-007). A persistent policy: the compiled-in bench profile starts a
+// bounded fixed-guidance session after every deliberate power-on; the owner can disable it (persistently) or change the
+// pace through the authenticated local API or the USB console. Nothing here is required for ordinary use.
 String standaloneStatus();
-bool standaloneArm(double pace, bool consent);
-bool standaloneDisarm();
+bool standaloneConfigure(bool enabled, double pace, bool consent);
+bool standaloneClear();
+extern TaskHandle_t webTask, bleTask;
+extern std::atomic<uint32_t> wakesUsb, wakesWeb, wakesBle;
 void runWeb(void*);
 void usbService(void*);
 void runBle(void*);

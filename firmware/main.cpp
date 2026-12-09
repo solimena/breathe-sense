@@ -6,6 +6,8 @@
 #include <esp_task_wdt.h>
 #include <esp_timer.h>
 #include <esp_system.h>
+#include <esp_heap_caps.h>
+#include "soc/soc_caps.h"
 #include "standalone_nvs.hpp"
 
 namespace device {
@@ -15,6 +17,8 @@ std::atomic<bool> returnPace{false};
 std::atomic<uint32_t> recordingSession{0}, beatDrops{0};
 std::atomic<unsigned> renderRequest{0};
 std::atomic<bool> benchRequest{false};
+TaskHandle_t webTask = nullptr, bleTask = nullptr;
+std::atomic<uint32_t> wakesUsb{0}, wakesWeb{0}, wakesBle{0};
 namespace {
 portMUX_TYPE latestLock = portMUX_INITIALIZER_UNLOCKED;
 portMUX_TYPE renderLock = portMUX_INITIALIZER_UNLOCKED;
@@ -28,21 +32,20 @@ HardwareSerial uart(1);
 RadarProvider radar;
 SessionController controller(false);
 
-// ---- standalone one-shot autostart (issue #23) ------------------------------------------------------
-// Evaluated once in setup(), before any task can light the LED. The reset reason classifies the boot
-// but never proves intent: an eligible cold boot cannot be told apart from power restoration.
+// ---- recurring standalone USB startup (owner-approved, ADR-007) -------------------------------------
+// Evaluated once in setup(), before any task can light the LED. The persistent policy is NOT consumed: the owner-approved
+// bench profile compiled into this firmware (12 breaths/min, 1:1, ceiling 10, 300 s, white/green bench palette, no
+// recording, no adaptation) starts after every eligible power-on without a computer, console, Wi-Fi or dashboard. The
+// reset reason classifies the boot but never proves intent: a cold power restoration cannot be told apart from a
+// deliberate USB reconnection on this hardware (documented limitation).
 NvsStandaloneStore standaloneStore;
-// Build identity (32-bit FNV-1a of the compile date/time stamp plus an optional BS_BUILD_ID define). A
-// different build stamp never consumes an arm. Limitations, stated rather than hidden: two builds with
-// an identical stamp are treated as compatible, and an incremental build that does not recompile this
-// file keeps the old stamp; CI builds from a clean tree, and records carry a schema version for migration.
-constexpr uint32_t fnv1a(const char* text, uint32_t hash = 2166136261u) {
-    return *text ? fnv1a(text + 1, (hash ^ static_cast<uint8_t>(*text)) * 16777619u) : hash;
-}
-#ifndef BS_BUILD_ID
-#define BS_BUILD_ID ""
+#ifndef BS_STANDALONE_BENCH
+#define BS_STANDALONE_BENCH 1
 #endif
-constexpr uint32_t firmwareId() { return fnv1a(BS_BUILD_ID, fnv1a(__DATE__ " " __TIME__)); }
+#ifndef BS_STANDALONE_PACE
+#define BS_STANDALONE_PACE 12
+#endif
+constexpr bs::standalone::Profile benchProfile{BS_STANDALONE_BENCH != 0, double(BS_STANDALONE_PACE)};
 bs::standalone::ResetClass classifyReset() {
     using bs::standalone::ResetClass;
     switch (esp_reset_reason()) {
@@ -59,11 +62,13 @@ bs::standalone::ResetClass classifyReset() {
 // The pending boot authorization lives in this arbiter (core/standalone.hpp), owned by the control task
 // after setup(). Other tasks only set the flags below or read the published atomics.
 bs::standalone::StartupArbiter startup;
-std::atomic<uint8_t> standaloneReason{uint8_t(bs::standalone::BootReason::NotArmed)};
+std::atomic<uint8_t> standaloneReason{uint8_t(bs::standalone::BootReason::NotConfigured)};
 std::atomic<uint8_t> standaloneReset{uint8_t(bs::standalone::ResetClass::Unknown)};
 std::atomic<uint8_t> standaloneOutcome{uint8_t(bs::standalone::StartupOutcome::None)};
-std::atomic<bool> disarmRequest{false};
-std::atomic<uint64_t> ambientOkMs{0};   // clockMs() of the newest successful BH1750 sample, 0 = none
+std::atomic<bool> disarmRequest{false};   // owner disabled the profile during this boot: cancels a still-pending boot start
+std::atomic<uint64_t> ambientOkMs{0};   // clockMs() of the newest successful BH1750 sample, 0 = none (diagnostic only)
+std::atomic<float> chipTempC{NAN};
+std::atomic<uint32_t> wakesLux{0};
 
 // ---- LED transport ---------------------------------------------------------------------------------
 // The renderer task is the only writer of the LED. The control task publishes the latest coherent
@@ -89,6 +94,7 @@ struct RenderStats {
     uint8_t lastDarkCause = 0;
     uint64_t lastDarkAtMs = 0;
     double requested = 0;
+    uint32_t busyMaxUs = 0, busyAvgUs = 0;
 };
 RenderStats renderStats;   // only ever replaced as a whole under renderLock, so readers see one coherent set
 constexpr uint32_t transmitTimeoutMs = 4;
@@ -157,35 +163,47 @@ void ledTask(void*) {
     led::DarkLog darkLog;
     led::Snapshot snap;
     RenderStats stats;
-    uint64_t next = esp_timer_get_time(), previousWake = 0;
+    uint64_t next = esp_timer_get_time(), previousWake = 0, busySumUs = 0;
+    bool wasLive = false;
     for (;;) {
         const unsigned requested = renderRequest.exchange(0);
         if (requested == 50 || requested == 100 || requested == 200) stats.hz = requested;
-        const uint64_t period = 1000000ULL / stats.hz;
+        // Idle (no authorized session) the renderer only has to keep the LED dark and the heartbeat fresh: 10 Hz instead
+        // of the renderer rate. The control task wakes it at once when a session starts or ends.
+        const uint64_t period = 1000000ULL / (wasLive ? stats.hz : 10u);
         const uint64_t now = esp_timer_get_time();
         bool notified = false;
         if (next > now) {
             const TickType_t ticks = pdMS_TO_TICKS((next - now + 999) / 1000);
             notified = ulTaskNotifyTake(pdTRUE, ticks ? ticks : 1) > 0;
         }
+        // Read the snapshot FIRST and take the clock afterwards: a snapshot published between a clock reading and the
+        // snapshot read would otherwise be stamped after "now" and render as a stale (dark) frame. (core/led.cpp
+        // additionally tolerates a 10 ms skew.)
+        portENTER_CRITICAL(&renderLock);
+        snap = renderLatest;
+        portEXIT_CRITICAL(&renderLock);
         const uint64_t t0 = esp_timer_get_time();
         renderHeartbeatMs = t0 / 1000;
+        const bool live = snap.active;
+        if (live != wasLive) {   // session start/end: re-arm the cadence immediately
+            wasLive = live;
+            next = t0;
+            previousWake = 0;
+        }
         if (!notified) {
             if (previousWake) {
                 const int64_t interval = static_cast<int64_t>(t0 - previousWake);
                 const uint32_t jitter = static_cast<uint32_t>(interval > static_cast<int64_t>(period) ? interval - period : period - interval);
-                if (jitter > stats.maxJitterUs) stats.maxJitterUs = jitter;
+                if (live && jitter > stats.maxJitterUs) stats.maxJitterUs = jitter;
             }
             previousWake = t0;
             next += period;
             if (static_cast<int64_t>(t0 - next) > static_cast<int64_t>(period)) {
-                ++stats.overruns;
+                if (live) ++stats.overruns;
                 next = t0 + period;
             }
         }
-        portENTER_CRITICAL(&renderLock);
-        snap = renderLatest;
-        portEXIT_CRITICAL(&renderLock);
         ++stats.frames;
         const uint32_t writesBefore = transport.writes();
         uint32_t tookUs = 0;
@@ -213,6 +231,11 @@ void ledTask(void*) {
         if (transport.writes() != writesBefore) memcpy(stats.written, transport.last().data(), 3);
         // A transmit path that keeps failing cannot guarantee dark: fault the session.
         if (stats.consecutiveFailures >= 3) fatal = true;
+        // Wall time of this iteration (snapshot copy, evaluation, transport), including preemption.
+        const uint32_t busy = static_cast<uint32_t>(esp_timer_get_time() - t0);
+        busySumUs += busy;
+        if (busy > stats.busyMaxUs) stats.busyMaxUs = busy;
+        stats.busyAvgUs = static_cast<uint32_t>(busySumUs / stats.frames);
         // One coherent publication per loop iteration.
         portENTER_CRITICAL(&renderLock);
         renderStats = stats;
@@ -233,6 +256,12 @@ void luxTask(void*) {
     Wire.begin(22, 23);
     Wire.setTimeOut(25);
     for (;;) {
+        ++wakesLux;
+#if SOC_TEMP_SENSOR_SUPPORTED
+        // Internal die temperature once per second (verified API: Arduino-ESP32 temperatureRead(), guarded by
+        // SOC_TEMP_SENSOR_SUPPORTED). NOT enclosure, radar or touch temperature; the driver's configured range is 10..50 C.
+        chipTempC = temperatureRead();
+#endif
         // BH1750 one-shot high resolution. Sample even when the LED is dark.
         Wire.beginTransmission(0x23);
         Wire.write(0x20);
@@ -257,10 +286,11 @@ void controlTask(void*) {
     Command settings;
     led::AmbientEstimator ambientEstimator;
     AcquisitionTrace trace;
-    uint64_t lastLog = 0, lastDrain = 0, sessionStart = 0, previousTick = 0;
+    uint64_t lastLog = 0, lastDrain = 0, sessionStart = 0, previousTick = 0, busySumUs = 0, iterations = 0;
     uint32_t frameSequence = 0, dropped = 0, rawDropped = 0, generation = 0, luxSequence = 0;
     TickType_t wake = xTaskGetTickCount();
     for (;;) {
+        const uint64_t iterationStartUs = esp_timer_get_time();
         const auto now = clockMs();
         const uint32_t loopGapMs = previousTick && now >= previousTick ? static_cast<uint32_t>(std::min<uint64_t>(now - previousTick, 0xffffffffu)) : 0;
         previousTick = now;
@@ -301,10 +331,10 @@ void controlTask(void*) {
         in.previousPace = returnPace.exchange(false);
         in.presence = radar.presence(now);
         in.lux = ambientEstimator.value();
-        // Start arbitration (single owner of the pending boot authorization). STOP, discomfort, disarm,
+        // Start arbitration (single owner of the pending boot authorization). STOP, discomfort, owner disable,
         // fault, a manual start, a live session, confirmed absence and the 3 s deadline all cancel it and
-        // outrank it; it starts only on a fresh, finite BH1750 sample. See core/standalone.hpp.
-        const uint64_t luxOk = ambientOkMs.load();
+        // outrank it. It does NOT wait for a BH1750 sample or a radar estimate: a missing lux reading selects the
+        // conservative ambient floor and is reported diagnostically. See core/standalone.hpp.
         bs::standalone::StartupTick tick;
         tick.now = now;
         tick.stop = in.stop;
@@ -314,10 +344,11 @@ void controlTask(void*) {
         tick.manualStart = manualStart;
         tick.sessionActive = wasActive;
         tick.absent = in.presence == Presence::Absent;
-        tick.luxValid = luxOk != 0 && std::isfinite(ambient.load()) && std::isfinite(in.lux);
-        tick.luxAgeMs = luxOk && now >= luxOk ? now - luxOk : UINT64_MAX;
         const auto source = startup.decide(tick);
         if (source == bs::standalone::StartSource::Boot) {
+            // The owner-approved bench profile and nothing else: fixed pace, 1:1, ceiling 10, 300 s, bench palette,
+            // no recording / raw storage / BLE / adaptation (Command defaults are all off). Config::minimum and
+            // Config::dither keep their defaults: natural zero endpoint, no dithering.
             Command boot;
             boot.config.pace = startup.pace();
             boot.config.palette = led::PaletteId::BenchGreenWhite;
@@ -350,11 +381,11 @@ void controlTask(void*) {
                                      current.guide.pace, std::isfinite(current.guide.inhaleFraction) ? current.guide.inhaleFraction : .5,
                                      current.guide.brightnessCap, current.guide.startupGain, current.guide.colorMix,
                                      current.guide.palette, current.guide.active, current.guide.ambientLuma,
-                                     settings.config.minimum, settings.config.dither};
+                                     settings.config.minimum, settings.config.dither, current.guide.stage};
             portENTER_CRITICAL(&renderLock);
             renderLatest = snap;
             portEXIT_CRITICAL(&renderLock);
-            if (!current.guide.active && wasActive && renderTask) xTaskNotifyGive(renderTask);
+            if (current.guide.active != wasActive && renderTask) xTaskNotifyGive(renderTask);   // session start or end: re-arm the renderer cadence now
         }
         if (current.guide.reason == Reason::Started) {
             current.session = esp_random();
@@ -458,7 +489,19 @@ void controlTask(void*) {
         diag.lastDarkAtMs = renderStats.lastDarkAtMs;
         diag.requestedLevel = renderStats.requested;
         diag.levelTop = renderStats.top;
+        diag.renderBusyMaxUs = renderStats.busyMaxUs;
+        diag.renderBusyAvgUs = renderStats.busyAvgUs;
         portEXIT_CRITICAL(&renderLock);
+        diag.cpuMhz = getCpuFrequencyMhz();
+        diag.wakesControl = static_cast<uint32_t>(iterations);
+        diag.wakesRender = diag.renderFrames;
+        diag.wakesLux = wakesLux.load();
+        diag.wakesUsb = wakesUsb.load();
+        diag.wakesWeb = wakesWeb.load();
+        diag.wakesBle = wakesBle.load();
+        diag.heapFree = esp_get_free_heap_size();
+        diag.heapMinFree = esp_get_minimum_free_heap_size();
+        diag.chipTempC = chipTempC.load();
         diag.luxRaw = ambient.load();
         diag.luxEffective = ambientEstimator.value();
         diag.luxSelf = ambientEstimator.selfIllumination();
@@ -486,6 +529,11 @@ void controlTask(void*) {
         latestDiag = diag;
         portEXIT_CRITICAL(&latestLock);
         esp_task_wdt_reset();
+        const uint32_t busyUs = static_cast<uint32_t>(esp_timer_get_time() - iterationStartUs);
+        busySumUs += busyUs;
+        ++iterations;
+        if (busyUs > diag.controlBusyMaxUs) diag.controlBusyMaxUs = busyUs;
+        diag.controlBusyAvgUs = static_cast<uint32_t>(busySumUs / iterations);
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(20));
     }
 }
@@ -511,28 +559,30 @@ LiveDiag diagnostics() {
 String device::standaloneStatus() {
     bs::standalone::Record r;
     const auto result = standaloneStore.read(r);
-    String json = "{\"armed\":";
-    json += result == bs::standalone::ReadResult::Ok ? "true" : "false";
-    if (result == bs::standalone::ReadResult::Ok) json += ",\"pace\":" + String(r.paceTenths / 10.0, 1);
+    using bs::standalone::ReadResult;
+    String json = "{\"profile\":" + String(benchProfile.enabled ? "true" : "false") + ",\"profilePace\":" + String(benchProfile.pace, 1);
+    json += ",\"persisted\":\"" + String(result == ReadResult::Ok ? (r.enabled ? "enabled" : "disabled") : result == ReadResult::Absent ? "none" :
+                                         result == ReadResult::Corrupt ? "corrupt" : "unreadable") + "\"";
+    if (result == ReadResult::Ok) json += ",\"pace\":" + String(r.paceTenths / 10.0, 1);
     json += ",\"bootReason\":" + String(standaloneReason.load()) + ",\"resetClass\":" + String(standaloneReset.load());
     json += ",\"outcome\":" + String(standaloneOutcome.load()) + "}";
     return json;
 }
-bool device::standaloneArm(double pace, bool consent) { return bs::standalone::arm(standaloneStore, pace, firmwareId(), consent); }
-bool device::standaloneDisarm() {
-    disarmRequest = true;   // cancels a consumed, still pending boot authorization as well as the persisted arm
-    return bs::standalone::disarm(standaloneStore);
+bool device::standaloneConfigure(bool enabled, double pace, bool consent) {
+    if (!enabled) disarmRequest = true;   // also cancels a still-pending boot start of this boot
+    return bs::standalone::configure(standaloneStore, enabled, pace, consent);
 }
+bool device::standaloneClear() { return bs::standalone::clearPolicy(standaloneStore); }
 
 void setup() {
     using namespace device;
     // No blocking LED write here: the renderer task initialises the RMT channel and sends a dark frame
     // through the bounded (4 ms timeout) transmit path before anything else can light the LED.
-    // Consume-before-light: the persisted arm is decided, erased and verified gone before any task runs.
+    // The standalone policy is decided before any task can light the LED (it is read, never consumed).
     {
         const auto reset = classifyReset();
         standaloneReset = uint8_t(reset);
-        const auto decision = bs::standalone::decide(standaloneStore, reset, firmwareId());
+        const auto decision = bs::standalone::decide(standaloneStore, reset, benchProfile);
         standaloneReason = uint8_t(decision.reason);
         if (decision.authorized()) startup.authorize(decision.pace, clockMs());
     }
@@ -555,11 +605,11 @@ void setup() {
         return;
     }
     xTaskCreate(luxTask, "lux", 3072, nullptr, 2, nullptr);
-    xTaskCreate(runBle, "hrs", 6144, nullptr, 2, nullptr);
+    xTaskCreate(runBle, "hrs", 6144, nullptr, 2, &bleTask);
     if (xTaskCreate(usbService, "usb", 3072, nullptr, 3, nullptr) != pdPASS) {
         fatal = true;
         return;
     }
-    xTaskCreate(runWeb, "web", 12288, nullptr, 1, nullptr);
+    xTaskCreate(runWeb, "web", 12288, nullptr, 1, &webTask);
 }
 void loop() { delay(1000); }

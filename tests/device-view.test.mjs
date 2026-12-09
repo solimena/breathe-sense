@@ -133,7 +133,7 @@ test('acquisition evidence separates raw quality from the debounced state and na
 });
 
 // ---- persistent session and LED diagnostics -------------------------------------------------------------
-import { darkCauseLabels, ledLines, sessionLines, terminationText } from '../web/device-view.mjs';
+import { darkCauseLabels, ledLines, powerLines, sessionLines, standaloneText, terminationText } from '../web/device-view.mjs';
 
 const liveDiag = (over = {}) => ({
   now_ms: 61000,
@@ -148,8 +148,10 @@ const liveDiag = (over = {}) => ({
   led: {
     command_rgb: [1, 1, 1], written_rgb: [1, 1, 1], requested_level: 1.31, level_top: 3, min_fraction: 0.1, dither: true,
     render_hz: 100, render_max_jitter_us: 120, render_overruns: 0, render_failures: 0, render_blocked_before_send: 0, render_late_dark: 0,
-    dark: { intervals: 2, longest_ms: 130, last_cause: 2, last_at_ms: 59000, frames: [0, 0, 13, 0, 0, 0, 0] }, ...over.led
-  }
+    dark: { intervals: 2, longest_ms: 130, last_cause: 2, last_at_ms: 59000, frames: [0, 0, 13, 0, 3100, 0, 0, 5200, 40] }, ...over.led
+  },
+  power: { cpu_mhz: 160, chip_temp_c: 41.5, control_busy_avg_us: 310, control_busy_max_us: 2200, render_busy_avg_us: 45, render_busy_max_us: 900,
+    heap_free: 150000, heap_min_free: 140000, wakes: { control: 3050, render: 6100, lux: 61, usb: 244, web: 122, ble: 1 }, ...over.power }
 });
 
 test('termination text names the exact reason and keeps its context after the LED stopped', () => {
@@ -177,14 +179,41 @@ test('session lines show state, remaining time and persist after termination', (
 test('LED lines expose levels, requested vs transmitted, renderer and every dark interval cause', () => {
   const lines = Object.fromEntries(ledLines(liveDiag()));
   assert.match(lines['Effective brightness levels available'], /^3 lit codes/);
-  assert.match(lines['Effective brightness levels available'], /minimum 10 % of the permitted peak, never below 1 code; dithering on/);
+  assert.match(lines['Effective brightness levels available'], /laboratory floor 10 % of the permitted peak; dithering on \(laboratory A\/B\)/);
+  assert.match(Object.fromEntries(ledLines(liveDiag({ led: { min_fraction: 0, dither: false } })))['Effective brightness levels available'], /natural zero endpoint \(no floor\); dithering off/);
   assert.match(lines['Requested vs controller vs transmitted'], /requested 1\.31 codes · controller RGB 1,1,1 · last transmitted RGB 1,1,1/);
   assert.match(lines.Renderer, /100 Hz · max jitter 120 µs · overruns 0 · failures 0/);
-  assert.match(lines['Dark intervals during sessions (count / longest)'], /2 \/ 130 ms · last cause: stale snapshot/);
-  assert.match(lines['Dark frames by cause'], /stale snapshot \(controller silent > 120 ms\): 13 frames/);
-  assert.equal(Object.fromEntries(ledLines(liveDiag({ led: { dark: { intervals: 0, longest_ms: 0, frames: [0, 0, 0, 0, 0, 0, 0], last_cause: 0 } } })))['Dark frames by cause'], 'none');
-  assert.equal(darkCauseLabels.length, 7);
+  assert.match(lines['Unexpected dark intervals during sessions (count / longest)'], /2 \/ 130 ms · last cause: stale snapshot/);
+  assert.match(lines['Unexpected dark frames by cause'], /stale snapshot \(controller silent > 120 ms\): 13/);
+  // Normal breathing darkness is listed as expected, never as an unexpected fault.
+  assert.match(lines['Expected dark frames (normal breathing, by design)'], /normal end-expiration zero: 3100/);
+  assert.match(lines['Expected dark frames (normal breathing, by design)'], /quantization plateau.*: 5200/);
+  assert.match(lines['Expected dark frames (normal breathing, by design)'], /baseline or post-session stage.*: 40/);
+  assert.doesNotMatch(lines['Unexpected dark frames by cause'], /end-expiration|quantization|baseline/);
+  const quiet = Object.fromEntries(ledLines(liveDiag({ led: { dark: { intervals: 0, longest_ms: 0, frames: [0, 0, 0, 0, 900, 0, 0, 0, 0], last_cause: 0 } } })));
+  assert.equal(quiet['Unexpected dark frames by cause'], 'none');
+  assert.match(quiet['Expected dark frames (normal breathing, by design)'], /normal end-expiration zero: 900/);
+  assert.equal(darkCauseLabels.length, 9);
   // Older firmware without the new fields must not break the dashboard.
   assert.doesNotThrow(() => ledLines({ led: { command_rgb: [0, 0, 0] } }));
   assert.doesNotThrow(() => sessionLines({ session: { active: false }, now_ms: 1 }, 1));
+});
+
+test('power lines are software measurements and never claim a thermal result', () => {
+  const lines = Object.fromEntries(powerLines(liveDiag()));
+  assert.match(lines['CPU frequency'], /160 MHz/);
+  assert.match(lines['Loop wall time, control 50 Hz (avg / max)'], /310 µs \/ 2200 µs/);
+  assert.match(lines['Task wakeups since boot (average rate)'], /control 50\.0\/s · renderer 100\.0\/s · lux 1\.0\/s · USB 4\.0\/s · web 2\.0\/s · BLE 0\.0\/s/);
+  assert.match(lines['Chip die temperature'], /41\.5 °C · internal die temperature, not enclosure, radar or touch temperature/);
+  assert.match(Object.fromEntries(powerLines(liveDiag({ power: { chip_temp_c: null } })))['Chip die temperature'], /unavailable/);
+  assert.deepEqual(powerLines({}), []);
+});
+
+test('standalone text states the recurring policy, reset class and outcome of this boot', () => {
+  assert.match(standaloneText({ profile: true, profilePace: 12, persisted: 'none', bootReason: 0, resetClass: 0, outcome: 2 }),
+    /built-in profile \(12\/min\)\. This boot: power-on → started: compiled-in profile; start started\./);
+  assert.match(standaloneText({ profile: true, profilePace: 12, persisted: 'disabled', bootReason: 4, resetClass: 0, outcome: 0 }), /disabled by the owner/);
+  assert.match(standaloneText({ profile: true, profilePace: 12, persisted: 'enabled', pace: 9, bootReason: 1, resetClass: 0, outcome: 2 }), /persisted policy enabled at 9\/min/);
+  assert.match(standaloneText({ profile: true, profilePace: 12, persisted: 'none', bootReason: 5, resetClass: 2, outcome: 0 }), /watchdog → not eligible: not a power-on reset/);
+  assert.match(standaloneText({ profile: true, profilePace: 12, persisted: 'corrupt', bootReason: 6, resetClass: 0, outcome: 0 }), /corrupt.*fail closed/);
 });

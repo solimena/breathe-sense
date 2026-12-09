@@ -1,4 +1,4 @@
-import { acquisitionLines, activePaletteText, compactDiagnostics, nextPaletteText, duration, firmwareText, ledLines, ledText, renderCharts, sessionElapsed, sessionLines, signalLabels, swatches } from './device-view.mjs';
+import { acquisitionLines, activePaletteText, compactDiagnostics, nextPaletteText, duration, firmwareText, ledLines, ledText, powerLines, renderCharts, sessionElapsed, sessionLines, signalLabels, standaloneText, swatches } from './device-view.mjs';
 import { csv, modes, qualities, readSession, reasons, samples, show, summarize, validate } from './report.mjs';
 let diagRows = [];
 export const $ = id => document.getElementById(id);
@@ -243,6 +243,7 @@ if (document.body.dataset.mode === 'device') {
           } } catch { /* older firmware or fixture: keep last */ }
       }
       renderDiag(row[0]);
+      if (updates % 30 === 0) api('standalone').then(standaloneShow).catch(() => {});   // policy state, refreshed every ~30 reads
       if (updates++ % 3 === 0) await discover();
     } catch (error) { showError(error); }
     finally { reading = false; }
@@ -257,7 +258,7 @@ if (document.body.dataset.mode === 'device') {
     $('session-info').textContent = `${diag.session.active ? 'Session active' : 'No active session'} · session elapsed ${duration(elapsed)} · device uptime ${duration(diag.session.uptime_ms)}` +
       (!diag.session.active && diag.session.terminated_at_ms ? ` · last ended: ${reasons[diag.session.termination_reason] ?? 'unknown'}` : '');
     $('led-text').textContent = ledText(diag.led);
-    for (const [id, lines] of [['session-detail', sessionLines(diag, rowNow)], ['led-detail', ledLines(diag)]]) {
+    for (const [id, lines] of [['session-detail', sessionLines(diag, rowNow)], ['led-detail', ledLines(diag)], ['power-detail', powerLines(diag)]]) {
       $(id).replaceChildren(...lines.map(([label, value]) => {
         const div = node('div');
         div.append(node('span', label), node('strong', value));
@@ -319,7 +320,7 @@ if (document.body.dataset.mode === 'device') {
     data.palette = $('palette').value;
     if ($('ceiling').value) data.ceiling = $('ceiling').value;
     if ($('minimum').value) data.minimum = $('minimum').value;
-    data.dither = $('dither').checked ? '1' : '0';
+    data.dither = $('dither').checked ? '1' : '0';   // laboratory A/B only, default off
     api('start', data).then(() => {
       $('consent').checked = $('record').checked = $('raw').checked = false;
       $('message').textContent = 'Start accepted.';
@@ -328,11 +329,11 @@ if (document.body.dataset.mode === 'device') {
   $('palette').onchange = () => { $('palette-next').textContent = nextPaletteText($('palette').value); };
   $('palette-next').textContent = nextPaletteText($('palette').value);
   $('stop').onclick = () => api('stop', {}).catch(showError);
-  const standaloneText = state => state.armed ? `Armed for the next eligible cold power-on at ${state.pace}/min.` : 'Not armed.';
   const standaloneShow = async response => { $('sa-status').textContent = standaloneText(await response.json()); };
-  $('sa-arm').onclick = () => api('standalone', { pace: $('sa-pace').value, consent: $('sa-consent').checked ? '1' : '0', risk: $('sa-risk').checked ? '1' : '0' })
+  $('sa-enable').onclick = () => api('standalone', { pace: $('sa-pace').value, consent: $('sa-consent').checked ? '1' : '0', risk: $('sa-risk').checked ? '1' : '0' })
     .then(standaloneShow).catch(showError);
-  $('sa-disarm').onclick = () => api('standalone/disarm', {}).then(standaloneShow).catch(showError);
+  $('sa-disable').onclick = () => api('standalone/disable', {}).then(standaloneShow).catch(showError);
+  $('sa-default').onclick = () => api('standalone/default', {}).then(standaloneShow).catch(showError);
   $('discomfort').onclick = () => api('stop', { discomfort: 1 }).catch(showError);
   $('scan').onclick = () => api('ble', { command: 'scan' }).then(discover).catch(showError);
   $('forget').onclick = () => api('ble', { command: 'forget' }).then(discover).catch(showError);

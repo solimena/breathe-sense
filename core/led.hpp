@@ -43,7 +43,7 @@ constexpr double maxCeiling = 16;     // hard bound; the previous physical build
 constexpr double ambientFloorFraction = .3;   // dark-room, missing-lux and stale-lux fraction of the ceiling
 constexpr double ambientFullLux = 300;        // lux at which the ceiling is fully available
 constexpr double previousFloorFraction = .5, previousFullLux = 100;   // previous candidate, kept for the comparison test
-constexpr double startupSeconds = 6;          // smooth amplitude ramp after authorization
+constexpr double startupSeconds = 6;          // upper bound of the smooth amplitude ramp after authorization (see startupGain)
 constexpr double ambientTauUp = 8, ambientTauDown = 2;   // seconds, first-order filters (slow up, faster bounded down)
 constexpr double ambientSlewUp = .02, ambientSlewDown = .25;   // max fraction change per second
 constexpr double ambientTau = ambientTauUp, ambientSlew = ambientSlewUp;   // legacy names
@@ -61,7 +61,10 @@ constexpr uint8_t minLegibleLevels = 3;
 // the permitted peak (the ambient-limited cap), default 10 %, configurable for physical calibration, and is
 // raised to at least one transmitted code so that it stays non-zero after quantization. It never raises the
 // peak. Darkness remains for STOP, every termination, inactive/stale snapshots and genuine faults.
-constexpr double defaultMinFraction = .10, minFractionLow = .02, minFractionHigh = .5;       // fewer lit codes than this cannot show a smooth rise/fall: reported, never compensated
+// WITHDRAWN as a default (owner physical test, 2026-12-09, ADR-006 Amendment 4): the always-lit floor made the LED
+// look lit most of the time and hid the breathing cycle. Default minimum is 0 = the natural zero endpoint. A
+// non-zero floor remains only as a laboratory option (Config::minimum); labMinFraction is its calibration start.
+constexpr double defaultMinFraction = 0, labMinFraction = .10, minFractionLow = .02, minFractionHigh = .5;       // fewer lit codes than this cannot show a smooth rise/fall: reported, never compensated
 
 constexpr Rgb white{245, 245, 245};           // appearance reference #F5F5F5, not a calibrated drive
 constexpr Rgb softGreen{143, 217, 170};       // appearance reference #8FD9AA, not a calibrated drive
@@ -137,8 +140,12 @@ Rgb palette(PaletteId id, double mix);
 double ambientFraction(double lux);
 // Fraction 0..1 of the 8-bit palette corresponding to a gray-equivalent luminance code.
 double scaleFor(const Rgb& color, double lumaCode);
-// Smooth 0..1 amplitude ramp after authorization.
+// Smooth 0..1 amplitude ramp after authorization over startupSeconds (legacy, kept for the comparison tests).
 double startupGain(double elapsedSeconds);
+// Startup ramp bounded to the FIRST INHALATION: the gain reaches 1 exactly at the first peak, so the first peak is the
+// intended peak and no amplitude growth is ever added to an exhalation (the old 6 s ramp shifted the first peak into
+// the exhalation and made cycle 2 look like an extra inhalation). Monotone, so E*gain has a single maximum.
+double startupGain(double elapsedSeconds, double inhaleSeconds);
 // Perceptual mapping of the envelope: gamma power law, exactly 0 at env 0.
 double perceptual(double envelope);
 
@@ -176,7 +183,8 @@ struct Snapshot {
     bool active = false;
     double lumaLimit = maxCeiling;   // ambient-limited ceiling in gray-equivalent code; hard post-quantization bound
     double minFraction = 0;          // always-lit minimum as a fraction of the permitted peak (0 = legacy exact dark)
-    bool dither = false;             // renderer-level first-order temporal accumulation between adjacent codes
+    bool dither = false;             // laboratory A/B only: renderer-level first-order accumulation between adjacent codes
+    uint8_t stage = 1;               // controller stage: 0 baseline, 1 guidance, 2 post-session (dark by design)
 };
 
 // WS2812 wire encoding, explicit GRB. One symbol is level 1 for `high` then level 0 for `low`, in
@@ -194,15 +202,24 @@ inline std::array<Symbol, 24> encodeGrb(const Bytes& rgb) {
 
 // Why a frame is dark. Everything except None is a deliberate or fault-class darkness; none occurs
 // during healthy active guidance with a minimum fraction configured.
-enum class DarkCause : uint8_t { None, Inactive, Stale, InvalidInput, Envelope, ZeroCap, Terminated };
-constexpr size_t darkCauseCount = 7;
+// Expected darkness (not a fault): Envelope = the natural end-expiration zero, Quantization = the envelope is above
+// zero but below half a code (the dark plateau of a low ceiling), Stage = baseline/post stage without guidance,
+// Terminated = the dark frame that follows STOP/termination. Unexpected: Stale, InvalidInput, ZeroCap.
+enum class DarkCause : uint8_t { None, Inactive, Stale, InvalidInput, Envelope, ZeroCap, Terminated, Quantization, Stage };
+constexpr size_t darkCauseCount = 9;
+inline bool expectedDark(DarkCause cause) {
+    return cause == DarkCause::Envelope || cause == DarkCause::Quantization || cause == DarkCause::Stage ||
+           cause == DarkCause::Terminated || cause == DarkCause::None;
+}
 inline const char* darkCauseName(DarkCause cause) {
     switch (cause) {
     case DarkCause::None: return "lit";
     case DarkCause::Inactive: return "no session";
     case DarkCause::Stale: return "stale snapshot (controller not updating within 120 ms)";
-    case DarkCause::InvalidInput: return "invalid guide input or baseline/post stage";
-    case DarkCause::Envelope: return "envelope reached zero (legacy mapping)";
+    case DarkCause::InvalidInput: return "invalid guide input (non-finite phase or pace)";
+    case DarkCause::Envelope: return "normal end-expiration zero";
+    case DarkCause::Quantization: return "quantization plateau (envelope above zero but below half a code)";
+    case DarkCause::Stage: return "baseline or post-session stage (no guidance by design)";
     case DarkCause::ZeroCap: return "ambient cap below one code";
     case DarkCause::Terminated: return "generation terminated (STOP or termination)";
     }
@@ -217,9 +234,11 @@ struct Frame {
     DarkCause cause = DarkCause::Inactive;
 };
 
-// Records every dark frame while a session is authorized, by cause, and dark intervals (consecutive dark
-// frames). Shared by the firmware renderer task and the host tests. A healthy always-lit session produces
-// no entry; entries are the evidence for "the LED went dark and why".
+// Records dark frames while a session is authorized, by cause. Expected darkness (the natural end-expiration
+// zero, quantization plateaus, baseline/post stages, the frame after STOP) is counted per cause in `frames` but
+// never opens an "unexpected dark interval"; only Stale, InvalidInput and ZeroCap do. `intervals`,
+// `longestMs`, `lastCause` and `lastAtUs` therefore describe unexpected darkness only. Shared by the firmware
+// renderer task and the host tests.
 struct DarkLog {
     uint32_t frames[darkCauseCount]{};
     uint32_t intervals = 0, longestMs = 0;
@@ -229,6 +248,7 @@ struct DarkLog {
         if (!sessionActive || !frame.dark) { open_ = false; return; }
         const size_t cause = static_cast<size_t>(frame.cause);
         if (cause < darkCauseCount) ++frames[cause];
+        if (expectedDark(frame.cause)) { open_ = false; return; }
         lastCause = static_cast<uint8_t>(cause);
         lastAtUs = nowUs;
         if (!open_) { open_ = true; startUs_ = nowUs; ++intervals; }
@@ -253,10 +273,12 @@ private:
 };
 
 // Renderer evaluation. Extrapolates phase within a bounded age only; stale or inactive snapshots
-// are exactly dark. `maxAgeUs` bounds extrapolation.
+// are exactly dark. `maxAgeUs` bounds extrapolation. A snapshot stamped up to `skewUs` AFTER the renderer's own
+// clock reading is a publish/read ordering artefact (the control task preempts the renderer between its clock read
+// and its snapshot read), not staleness: it is evaluated at age 0 instead of producing a dark frame.
 class Renderer {
 public:
-    static constexpr uint64_t maxAgeUs = 120000;
+    static constexpr uint64_t maxAgeUs = 120000, skewUs = 10000;
     Frame evaluate(const Snapshot& snapshot, uint64_t nowUs);
     void reset() { quantizer_.reset(); accumulator_ = .5; }
 private:

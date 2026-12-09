@@ -25,8 +25,9 @@ Globs are navigation, not edit authorization. Shared core or schema changes impa
 | Sensor extensions | [ADR-003](../adr/ADR-003_PHYSIOLOGICAL_PLATFORM.md), [integration](../architecture/PHYSIOLOGICAL_INTEGRATION.md) | Future extension |
 | Variable I:E | [ADR-004](../adr/ADR-004_ADAPTIVE_EXHALATION_RESEARCH.md), [research algorithm](../algorithms/ADAPTIVE_EXHALATION_RESEARCH.md) | Synthetic experiment only; physical gate closed |
 | Constant hue | [ADR-005](../adr/ADR-005_PARTICIPANT_LIGHT_PREVIEW.md) | Virtual Lab presentation; physical policy unchanged |
-| Buttonless direction | [Power-on proposal](../product/POWER_ON_GREEN_GUIDANCE.md) | Rearm unresolved; no physical auto-start authorization |
-| Optical comfort | [LED rendering design](../product/LED_RENDERING_DESIGN.md), [issue #20](https://github.com/solimena/breathe-sense/issues/20) | Proposed implementation and bench validation |
+| Standalone USB start | [ADR-007](../adr/ADR-007_RECURRING_STANDALONE_STARTUP.md), [power-on guidance](../product/POWER_ON_GREEN_GUIDANCE.md) | Owner-approved bench profile only; power-restoration ambiguity open; no unattended operation or physical adaptive mode |
+| Power and thermal | [Power/thermal audit and runbook](../hardware/POWER_THERMAL_AUDIT.md) | Software audit only; electrical and thermal acceptance pending |
+| Optical comfort and breathing curve | [LED rendering design](../product/LED_RENDERING_DESIGN.md), [ADR-006 Amendment 4](../adr/ADR-006_BENCH_LED_PALETTE_AND_COMFORT_CEILING.md), [issue #20](https://github.com/solimena/breathe-sense/issues/20) | Zero endpoint restored; always-lit withdrawn; bench validation pending |
 | Scientific context | [Research references](../science/RESEARCH_REFERENCES.md), [clinical null results](../science/CLINICAL_OUTCOMES_AND_NULL_RESULTS.md), [cardiac evidence](../science/CARDIAC_EVIDENCE.md), [I:E evidence](../science/ADAPTIVE_EXHALATION_EVIDENCE.md) | Not clinical approval |
 
 Read ADR itself before relying on status. For licensing/distribution read [license](../../LICENSE.md), [licensing](../../LICENSING.md), [CLA](../../CLA.md), [third-party notices](../../THIRD_PARTY_NOTICES.md) and [contributing](../../CONTRIBUTING.md) as applicable.

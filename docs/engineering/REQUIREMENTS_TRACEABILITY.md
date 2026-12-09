@@ -63,11 +63,16 @@ All planned assertions/physical checks NOT RUN. No code or schema changes in the
 
 All physical and clinical checks NOT RUN.
 
-## Always-lit guidance, termination audit and diagnostics (owner test 2026-12-09; software verification only)
+## Product-behaviour remediation (owner test failure 2026-12-09; ADR-006 Amendment 4, ADR-007; software verification only)
 
 | Requirement | Implementation | Verification (host/CI) | Not run |
 |---|---|---|---|
-| Never RGB(0,0,0) during active guidance; minimum 10 % of permitted peak, configurable, ≥ 1 code; peak unchanged; no black at palette switch | `led::scalarTarget`, `Renderer::evaluate`, `Config::minimum`, `Snapshot::minFraction` | `contract`: alwaysLitGuidance, ledShape, ledPalette | Owner optical acceptance, calibration of the minimum |
-| Smooth luminance, temporal dithering, low-intensity evaluation | `Renderer` accumulator, `Config::dither` | `contract`: lowIntensityRendering | Flicker perception, LED PWM interaction, jitter on target |
-| Degradation does not terminate; absence/STOP/fault/clock/deadline do | `SessionController::step` (unchanged semantics, now tested) | `contract`: terminationSemantics (600 s sustained) | Cause of the observed stop on hardware |
-| Persistent diagnostics and dark-interval causes | `led::DarkLog`, `DarkCause`, `LiveDiag`, `/api/v1/diag`, `web/device-view.mjs` | `contract`, `device-view.test.mjs`, `firmware-policy.test.mjs`, browser smoke | Real-device diagnostics after a termination |
+| Always-lit withdrawn; zero endpoint restored; laboratory floor and dithering default off | `Config::minimum`/`dither` defaults, `led::Renderer`, `scalarTarget` | `contract`: breathingCorrectness, laboratoryFloorOption, ledShape, rendererParity; AC-LED01, AC-LED04 | Optical smoothness, flicker, A/B on the LED |
+| Reference breathing model, one authoritative phase, no discarded time, wrap not clamp, snapshot ordering | `envelope()`, `SessionController::step` (full dt), `Renderer::evaluate` (skew, wrap), `ledTask` (snapshot before clock) | `contract`: breathingCorrectness (model cases, long-run phase, jitter, delayed/future snapshots) | Scheduler behaviour on the target |
+| Startup ramp bounded to the first inhalation; ambient cap raised at boundaries only | `led::startupGain(t, Ti)`, controller cap latch | `contract`: breathingCorrectness, ledAmbientAdaptive, ledCeilingAndAmbient | BH1750 self-illumination |
+| Colour fidelity, fallback, degradation never terminates; absence audit | controller (unchanged), `terminationSemantics` | `contract`: terminationSemantics, ledColorFidelity, ledPalette; AC-LED02 | Radar absence behaviour for a still person |
+| Recurring standalone USB startup, reset semantics, persistent policy, no restart | `core/standalone.hpp` v3, `StartupArbiter`, `firmware/main.cpp`, `firmware/standalone_nvs.hpp`, `/api/v1/standalone*`, USB `standalone*`; ADR-007 | `contract`: standalonePolicy, standaloneStartupOrchestration; `firmware-policy.test.mjs`; AC-SA01, AC-SA02 | Cold start, replug, reset classes, STOP, power restoration |
+| Persistent diagnostics, expected vs unexpected dark | `led::DarkLog`, `DarkCause`, `LiveDiag`, `web/device-view.mjs`; AC-LED03 | `device-view.test.mjs`, contract | Real cause of the earlier stop |
+| Power: idle polling removed, load/wake/heap/die-temperature telemetry, runbook | `firmware/main.cpp`, `web.cpp`, `ble.cpp`, `web/device-view.mjs`; [power audit](../hardware/POWER_THERMAL_AUDIT.md); AC-PWR01 | source guards, dashboard tests | Electrical power, enclosure temperature (AC-PWR02) |
+
+All physical, optical, thermal and clinical checks NOT RUN.

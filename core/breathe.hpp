@@ -74,10 +74,11 @@ struct Config {
     // gray-equivalent luminance code bounded independently of ambient compensation.
     led::PaletteId palette = led::PaletteId::Production;
     double ceiling = led::defaultCeiling;
-    // Mandatory always-lit guidance (bench palette): minimum as a fraction of the permitted peak, and the renderer's
-    // temporal accumulation between adjacent codes. See led::defaultMinFraction.
+    // LABORATORY options (bench palette), both off by default after the owner rejected always-lit guidance
+    // (ADR-006 Amendment 4): `minimum` is an optional floor as a fraction of the permitted peak (0 = natural zero
+    // endpoint, otherwise labMinFraction-style 0.02..0.5), `dither` the renderer's temporal accumulation A/B.
     double minimum = led::defaultMinFraction;
-    bool dither = true;
+    bool dither = false;
     // Research-only open-loop timing program (issue #24, ADR-004 research): a preauthorized,
     // deterministic 1:1 -> 2:3 -> 1:1 schedule at a CONSTANT frequency. Complete-cycle counts, not
     // a response to any measurement. Needs exhaleOptIn and a controller built with research
@@ -150,6 +151,8 @@ private:
     bool dwelling_ = false, active_ = false, comfort_ = false, recovering_ = false;
     double phase_ = 0, pace_ = 0, goal_ = 0, accepted_ = 0, previousAccepted_ = 0;
     double color_ = 0, ambient_ = led::ambientFloorFraction, mix_ = 0;
+    double capApplied_ = 0;   // ambient-limited cap in effect: raised only at cycle boundaries, lowered at once
+    bool capValid_ = false;
     uint64_t candidateSince_ = 0;
     uint32_t dwellResets_ = 0;
     bool paletteGreen_ = false, programActive_ = false, programReturn_ = false;

@@ -103,7 +103,15 @@ String diagJson(const LiveDiag& d, const Snapshot& s) {
         ",\"dark\":{\"intervals\":" + String(d.darkIntervals) + ",\"longest_ms\":" + String(d.darkLongestMs) +
         ",\"last_cause\":" + String(d.lastDarkCause) + ",\"last_at_ms\":" + ms(d.lastDarkAtMs) + ",\"frames\":[" +
         String(d.darkFrames[0]) + "," + String(d.darkFrames[1]) + "," + String(d.darkFrames[2]) + "," + String(d.darkFrames[3]) + "," +
-        String(d.darkFrames[4]) + "," + String(d.darkFrames[5]) + "," + String(d.darkFrames[6]) + "]}}" +
+        String(d.darkFrames[4]) + "," + String(d.darkFrames[5]) + "," + String(d.darkFrames[6]) + "," + String(d.darkFrames[7]) + "," +
+        String(d.darkFrames[8]) + "]}}" +
+        ",\"power\":{\"cpu_mhz\":" + String(d.cpuMhz) + ",\"chip_temp_c\":" + num(d.chipTempC, 1) +
+        ",\"chip_temp_note\":\"internal die temperature, not enclosure, radar or touch temperature\"" +
+        ",\"control_busy_avg_us\":" + String(d.controlBusyAvgUs) + ",\"control_busy_max_us\":" + String(d.controlBusyMaxUs) +
+        ",\"render_busy_avg_us\":" + String(d.renderBusyAvgUs) + ",\"render_busy_max_us\":" + String(d.renderBusyMaxUs) +
+        ",\"wakes\":{\"control\":" + String(d.wakesControl) + ",\"render\":" + String(d.wakesRender) + ",\"lux\":" + String(d.wakesLux) +
+        ",\"usb\":" + String(d.wakesUsb) + ",\"web\":" + String(d.wakesWeb) + ",\"ble\":" + String(d.wakesBle) + "}" +
+        ",\"heap_free\":" + String(d.heapFree) + ",\"heap_min_free\":" + String(d.heapMinFree) + "}" +
         ",\"ambient\":{\"lux_raw\":" + num(d.luxRaw, 1) + ",\"lux_effective\":" + num(d.luxEffective, 1) +
         ",\"self_illumination_estimate\":" + num(d.luxSelf, 1) + "}" +
         ",\"acquisition\":{\"raw_good\":" + jsonBool(d.rawGood) + ",\"debounced_good\":" + jsonBool(d.signalGood) +
@@ -311,8 +319,8 @@ void routes() {
         if (palette == "production") command.config.palette = led::PaletteId::Production;
         else if (palette.length() && palette != "bench") { reply(400); return; }
         if (server.arg("ceiling").length()) command.config.ceiling = number("ceiling");
-        // Always-lit guidance: minimum as a percentage of the permitted peak (2-50, default 10) and the
-        // renderer's temporal accumulation (default on). Both are calibration settings, not safety limits.
+        // Laboratory options, both OFF by default after the owner rejected always-lit guidance: an optional floor as a
+        // percentage of the permitted peak (0 = natural zero endpoint, else 2-50) and renderer dithering (A/B).
         if (server.arg("minimum").length()) command.config.minimum = number("minimum") / 100.0;
         if (server.arg("dither").length()) command.config.dither = boolean("dither");
         if (boolean("longExhale")) {
@@ -326,19 +334,22 @@ void routes() {
         if (!command.config.valid()) { reply(400); return; }
         reply(xQueueSend(starts, &command, 0) == pdTRUE ? 202 : 409);
     });
-    // Standalone one-shot preauthorization (issue #23). Arms the NEXT eligible cold power-on only. The
-    // owner must consent to a bounded fixed-pace session and to the disclosed residual risk: a
-    // restoration of power cannot be told apart from a deliberate reconnection.
+    // Recurring standalone USB startup (ADR-007): a persistent owner policy, not a one-shot arm. The compiled-in bench
+    // profile needs none of this; these endpoints only disable it, change its pace or restore the compiled-in default.
     server.on("/api/v1/standalone", HTTP_GET, [] { if (authenticate()) reply(200, standaloneStatus()); });
     server.on("/api/v1/standalone", HTTP_POST, [] {
         if (!authenticate(true)) return;
         if (snapshot().guide.active) { reply(409); return; }
         if (!boolean("consent") || !boolean("risk") || !server.arg("pace").length()) { reply(400); return; }
-        reply(standaloneArm(number("pace"), true) ? 200 : 400, standaloneStatus());
+        reply(standaloneConfigure(true, number("pace"), true) ? 200 : 400, standaloneStatus());
     });
-    server.on("/api/v1/standalone/disarm", HTTP_POST, [] {
+    server.on("/api/v1/standalone/disable", HTTP_POST, [] {
         if (!authenticate(true)) return;
-        reply(standaloneDisarm() ? 200 : 500, standaloneStatus());
+        reply(standaloneConfigure(false, 12, false) ? 200 : 500, standaloneStatus());
+    });
+    server.on("/api/v1/standalone/default", HTTP_POST, [] {
+        if (!authenticate(true)) return;
+        reply(standaloneClear() ? 200 : 500, standaloneStatus());
     });
     server.on("/api/v1/stop", HTTP_POST, [] {
         if (!authenticate(true, true)) return;
@@ -403,12 +414,30 @@ void usbService(void*) {
             if (c == '\n' || c == '\r') {
                 if (used < sizeof(line)) {
                     line[used] = 0;
-                    if (!strcmp(line, "enable")) enableRequested = true;
+                    if (!strcmp(line, "enable")) { enableRequested = true; if (webTask) xTaskNotifyGive(webTask); }
                     if (!strcmp(line, "stop")) stopRequest = 1;
-                    // USB-only cancellation of the standalone arm, so it needs no Wi-Fi. Wi-Fi itself stays
-                    // off until "enable" is typed; nothing in standalone start enables it.
-                    if (!strcmp(line, "disarm")) { const bool ok = standaloneDisarm(); Serial.println(ok ? "disarmed" : "disarm failed"); }
+                    // USB-only standalone policy control, so it needs no Wi-Fi. Wi-Fi itself stays off until "enable" is
+                    // typed; nothing in standalone start enables it. "standalone off" persists the disable and cancels a
+                    // pending boot start of this boot; "standalone on [pace]" persists an enabled policy (owner consent is
+                    // implied by typing it); "standalone default" restores the compiled-in profile.
                     if (!strcmp(line, "standalone")) Serial.println(standaloneStatus());
+                    else if (!strcmp(line, "standalone off")) Serial.println(standaloneConfigure(false, 12, false) ? "standalone disabled (persistent)" : "standalone disable failed");
+                    else if (!strncmp(line, "standalone on", 13)) {
+                        const double pace = line[13] == ' ' ? atof(line + 14) : 12.0;
+                        Serial.println(standaloneConfigure(true, pace, true) ? "standalone enabled (persistent)" : "standalone enable failed (pace 6..30)");
+                    }
+                    else if (!strcmp(line, "standalone default")) Serial.println(standaloneClear() ? "standalone policy cleared: compiled-in profile applies" : "clear failed");
+                    if (!strcmp(line, "power")) {
+                        const auto d = diagnostics();
+                        Serial.printf("power cpu_mhz=%lu chip_temp_c=%.1f control_busy_avg_us=%lu control_busy_max_us=%lu render_busy_avg_us=%lu render_busy_max_us=%lu wakes control=%lu render=%lu lux=%lu usb=%lu web=%lu ble=%lu heap_free=%lu uptime_ms=%llu\n",
+                                      static_cast<unsigned long>(d.cpuMhz), double(d.chipTempC), static_cast<unsigned long>(d.controlBusyAvgUs),
+                                      static_cast<unsigned long>(d.controlBusyMaxUs), static_cast<unsigned long>(d.renderBusyAvgUs),
+                                      static_cast<unsigned long>(d.renderBusyMaxUs), static_cast<unsigned long>(d.wakesControl),
+                                      static_cast<unsigned long>(d.wakesRender), static_cast<unsigned long>(d.wakesLux),
+                                      static_cast<unsigned long>(d.wakesUsb), static_cast<unsigned long>(d.wakesWeb),
+                                      static_cast<unsigned long>(d.wakesBle), static_cast<unsigned long>(d.heapFree),
+                                      static_cast<unsigned long long>(d.now));
+                    }
                     // Bench only: dark-frame LED transport benchmark and renderer cadence. Both refuse
                     // to act while a session is live.
                     if (!strcmp(line, "ledbench")) benchRequest = true;
@@ -416,6 +445,10 @@ void usbService(void*) {
                         if (!strcmp(line, "led50")) renderRequest = 50;
                         if (!strcmp(line, "led100")) renderRequest = 100;
                         if (!strcmp(line, "led200")) renderRequest = 200;
+                        // Laboratory CPU frequency comparison (not persisted, inactive only). 160 MHz is the default and
+                        // is NOT changed by this firmware; 80 MHz is the supported lower step for measuring B vs C.
+                        if (!strcmp(line, "cpu80")) { setCpuFrequencyMhz(80); Serial.println("cpu 80 MHz (lab, not persisted)"); }
+                        if (!strcmp(line, "cpu160")) { setCpuFrequencyMhz(160); Serial.println("cpu 160 MHz"); }
                     }
                 }
                 used = 0;
@@ -423,7 +456,9 @@ void usbService(void*) {
                 line[used++] = c;
             }
         }
-        vTaskDelay(pdMS_TO_TICKS(20));
+        // USB console polling: 50 ms while a session is live (so a USB `stop` stays prompt), 250 ms otherwise.
+        ++wakesUsb;
+        vTaskDelay(pdMS_TO_TICKS(snapshot().guide.active ? 50 : 250));
     }
 }
 
@@ -446,7 +481,13 @@ void runWeb(void*) {
         }
         if (mounted) drain();
         if (enabled) server.handleClient();
-        vTaskDelay(pdMS_TO_TICKS(5));
+        // Event-driven idle: with the access point off and nothing being recorded the task sleeps on a notification
+        // (sent by the USB `enable` command) with a 500 ms backstop instead of waking every 5 ms. It keeps the 5 ms
+        // cadence only while the dashboard is served or a recording is being written.
+        ++wakesWeb;
+        const bool busy = enabled || recordingSession.load() != 0 || uxQueueMessagesWaiting(observations) != 0 ||
+                          uxQueueMessagesWaiting(rawFrames) != 0 || uxQueueMessagesWaiting(beats) != 0;
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(busy ? 5 : 500));
     }
 }
 }

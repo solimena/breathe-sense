@@ -73,7 +73,7 @@ bool Config::valid() const {
            min <= target && target <= max && step > 0 && step <= .5 &&
            rateTolerance > 0 && rateTolerance <= 1 && phaseTolerance > 0 && phaseTolerance <= pi / 4 &&
            std::isfinite(ceiling) && ceiling >= led::minCeiling && ceiling <= led::maxCeiling &&
-           std::isfinite(minimum) && minimum >= led::minFractionLow && minimum <= led::minFractionHigh &&
+           std::isfinite(minimum) && (minimum == 0 || (minimum >= led::minFractionLow && minimum <= led::minFractionHigh)) &&
            (q == .5 || (q == .4 && exhaleOptIn)) && duration > 0 && duration <= 600000 &&
            uint64_t(baseline) + post < duration && dwell >= 30000 && recovery >= 10000 &&
            loss > 0 && loss <= 2000 &&
@@ -93,7 +93,11 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
     out.previousMode = mode_;
     out.previousTarget = active_ ? goal_ : missing();
     const bool clockFault = ticked_ && (now < last_ || (active_ && now - last_ > 500));
-    const double dt = ticked_ && !clockFault ? std::min(0.1, (now - last_) / 1000.0) : 0;
+    // Phase integrates the FULL monotonic elapsed time between ticks. The former min(0.1, dt) discarded every
+    // millisecond of a late tick beyond 100 ms and so silently slowed a valid fixed cycle under scheduling jitter
+    // (confirmed defect, ADR-006 Amendment 4). Gaps beyond 500 ms while active are a clock fault (above), so the
+    // bound below only guards non-active ticks and cannot hide lost time in an active session.
+    const double dt = ticked_ && !clockFault ? std::min(0.5, (now - last_) / 1000.0) : 0;
     last_ = now;
     ticked_ = true;
 
@@ -141,6 +145,7 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
         start_ = now;
         phase_ = color_ = mix_ = 0;
         ambient_ = led::ambientFloorFraction;
+        capValid_ = false;
         candidate_ = good_ = false;
         candidateSince_ = now;
         dwellResets_ = 0;
@@ -319,8 +324,16 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
     if (target > ambient_) ambient_ += std::min((target - ambient_) * -std::expm1(-dt / led::ambientTauUp), led::ambientSlewUp * dt);
     else ambient_ -= std::min((ambient_ - target) * -std::expm1(-dt / led::ambientTauDown), led::ambientSlewDown * dt);
     const double ceiling = led::clampCeiling(config_.ceiling);
-    const double lumaCode = std::min(ceiling * ambient_, ceiling);
-    const double gain = led::startupGain(double(elapsed - config_.baseline) / 1000);
+    // Ambient compensation never changes period or phase and never adds a rise inside a phase: a lower cap is
+    // applied at once (safety), a higher one only at the next cycle boundary (exact dark / zero envelope).
+    const double lumaWanted = std::min(ceiling * ambient_, ceiling);
+    if (!capValid_ || lumaWanted < capApplied_ || boundary) {
+        capApplied_ = lumaWanted;
+        capValid_ = true;
+    }
+    const double lumaCode = capApplied_;
+    // Startup ramp: bounded to the first inhalation so the first peak is the intended peak (see led::startupGain).
+    const double gain = led::startupGain(double(elapsed - config_.baseline) / 1000, 60.0 / pace_ * timing_);
     out.ceilingLuma = ceiling;
     out.ambientLuma = lumaCode;
     out.startupGain = gain;
