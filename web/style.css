@@ -17,3 +17,4 @@ label{min-width:0;max-width:100%;overflow-wrap:anywhere}
 input[type=file]{display:block;width:100%;max-width:100%;padding:.35rem}
 
 .swatch{display:inline-block;width:3rem;height:2rem;border:1px solid #263537;border-radius:6px;background:#000}.legend{font-size:.8rem;margin:.1rem 0 .8rem}details summary{cursor:pointer;min-height:2.75rem}
+select{max-width:100%}
