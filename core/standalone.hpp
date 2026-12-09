@@ -62,7 +62,7 @@ struct Store {
 // The build's owner-approved bench profile. `enabled` is false for a build that must not start by itself.
 struct Profile {
     bool enabled = false;
-    double pace = 12;   // engineering reference configuration: 12 breaths/min, 1:1 (not a therapeutic target)
+    double pace = 6;    // experimental default: 6 breaths/min (adult resonance-frequency range is typically 4.5-6.5/min; not a validated prescription)
 };
 
 struct Decision {
@@ -79,7 +79,7 @@ struct Decision {
 inline bool configure(Store& store, bool enabled, double pace, bool consent) {
     if (enabled && (!consent || !paceSupported(pace))) return false;
     Record r;
-    r.paceTenths = static_cast<uint16_t>(std::lround((paceSupported(pace) ? pace : 12) * 10));
+    r.paceTenths = static_cast<uint16_t>(std::lround((paceSupported(pace) ? pace : 6) * 10));
     r.enabled = enabled ? 1 : 0;
     r.consent = consent ? 1 : 0;
     r.crc = checksum(r);

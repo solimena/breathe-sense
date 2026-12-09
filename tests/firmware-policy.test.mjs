@@ -24,7 +24,7 @@ test('standalone boot path starts only the bounded fixed bench profile: no recor
   assert.match(bootBranch, /boot\.config\.pace = startup\.pace\(\);/);
   assert.doesNotMatch(bootBranch, /boot\.(record|raw)\s*=|adaptive\s*=|WiFi|bleScan|selectBle/);
   assert.match(device, /bool record = false, raw = false;/);   // Command defaults: nothing is recorded without separate consent
-  assert.match(ini, /-DBS_STANDALONE_BENCH=1 -DBS_STANDALONE_PACE=12/);
+  assert.match(ini, /-DBS_STANDALONE_BENCH=1 -DBS_STANDALONE_PACE=6/);
   assert.match(main, /constexpr bs::standalone::Profile benchProfile\{BS_STANDALONE_BENCH != 0, double\(BS_STANDALONE_PACE\)\}/);
 });
 

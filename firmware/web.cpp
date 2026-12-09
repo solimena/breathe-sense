@@ -434,7 +434,7 @@ void usbService(void*) {
                     if (!strcmp(line, "standalone")) Serial.println(standaloneStatus());
                     else if (!strcmp(line, "standalone off")) Serial.println(standaloneConfigure(false, 12, false) ? "standalone disabled (persistent)" : "standalone disable failed");
                     else if (!strncmp(line, "standalone on", 13)) {
-                        const double pace = line[13] == ' ' ? atof(line + 14) : 12.0;
+                        const double pace = line[13] == ' ' ? atof(line + 14) : 6.0;
                         Serial.println(standaloneConfigure(true, pace, true) ? "standalone enabled (persistent)" : "standalone enable failed (pace 6..30)");
                     }
                     else if (!strcmp(line, "standalone default")) Serial.println(standaloneClear() ? "standalone policy cleared: compiled-in profile applies" : "clear failed");

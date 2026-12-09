@@ -1220,13 +1220,13 @@ bool pureBench(const std::array<uint8_t, 3>& rgb);
 
 void standalonePolicy() {
     using namespace standalone;
-    const Profile bench{true, 12};
+    const Profile bench{true, 6};
     // Compiled-in owner profile, no persisted record: every eligible power-on is authorized and nothing is consumed.
     {
         MemoryStore m;
         for (int boot = 0; boot < 25; ++boot) {   // repeated unplug / reconnect cycles
             const auto d = decide(m, ResetClass::PowerOn, bench);
-            CHECK(d.authorized() && d.reason == BootReason::Authorized && d.pace == 12);
+            CHECK(d.authorized() && d.reason == BootReason::Authorized && d.pace == 6);
         }
         CHECK(m.erases == 0 && !m.present);   // not consumed, not rewritten, no "arm" needed after unplugging
     }
@@ -1285,7 +1285,7 @@ void standalonePolicy() {
         MemoryStore m;
         m.failRead = true;
         const auto d = decide(m, ResetClass::PowerOn, bench);
-        CHECK(d.authorized() && d.reason == BootReason::AuthorizedStorageUnavailable && d.pace == 12);
+        CHECK(d.authorized() && d.reason == BootReason::AuthorizedStorageUnavailable && d.pace == 6);
         CHECK(!decide(m, ResetClass::PowerOn, Profile{false, 12}).authorized());
     }
     // A build without a compiled-in profile never starts by itself.
@@ -1311,7 +1311,7 @@ struct BootHarness {
     uint64_t t = 0;
     uint32_t starts = 0;   // controller-accepted starts
     bool everActive = false;
-    BootHarness(double pace = 12, standalone::ResetClass reset = standalone::ResetClass::PowerOn, bool profileEnabled = true) {
+    BootHarness(double pace = 6, standalone::ResetClass reset = standalone::ResetClass::PowerOn, bool profileEnabled = true) {
         boot.pace = pace;
         boot.continuous = boot.exhaleOptIn = boot.program.enabled = boot.program.repeat = true;   // firmware boot profile (owner directive 2026-12-09 23:12)
         manual = boot;
@@ -1381,7 +1381,7 @@ void continuousStandaloneAndMonotone() {
     {
         SessionController c{false};
         Config cfg;
-        cfg.pace = 12;
+        cfg.pace = 6;
         cfg.continuous = cfg.exhaleOptIn = cfg.program.enabled = cfg.program.repeat = true;
         CHECK(cfg.valid());
         Input in;
@@ -1394,11 +1394,11 @@ void continuousStandaloneAndMonotone() {
             in.signalGood = (t >= 30000 && t < 300000) || t >= 420000;
             in.presence = t >= 100000 && t < 160000 ? Presence::Absent : Presence::Unknown;
             const auto o = c.step(in, cfg, t);
-            CHECK(o.active && o.reason != Reason::Deadline && o.reason != Reason::Absence && o.pace == 12);
+            CHECK(o.active && o.reason != Reason::Deadline && o.reason != Reason::Absence && o.pace == 6);
             if (i > 1) {
                 double d = o.phase - prevPhase;
                 if (d < 0) d += tau;
-                CHECK(std::abs(d - tau * 12 / 60 * .02) < 1e-6);   // exactly the fixed frequency: no reset, hold or jump
+                CHECK(std::abs(d - tau * 6 / 60 * .02) < 1e-6);   // exactly the fixed frequency: no reset, hold or jump
             }
             prevPhase = o.phase;
             const bool green = o.colorMix >= .5;
@@ -1414,6 +1414,8 @@ void continuousStandaloneAndMonotone() {
         }
         CHECK(greenSeen && whiteAfterGreen && greenAgain);
         CHECK(std::abs(minQ - .4) < 1e-9 && std::abs(maxQ - .5) < 1e-9 && stage3 && loopedBack);
+        CHECK(std::abs(60.0 / 6 * maxQ - 5) < 1e-9 && std::abs(60.0 / 6 * (1 - maxQ) - 5) < 1e-9);   // 1:1 at 6/min = 5 s + 5 s
+        CHECK(std::abs(60.0 / 6 * minQ - 4) < 1e-9 && std::abs(60.0 / 6 * (1 - minQ) - 6) < 1e-9);   // 2:3 at 6/min = 4 s + 6 s
         // Explicit STOP still wins at once.
         in.stop = true;
         const auto off = c.step(in, cfg, 45000ULL * 20);
@@ -1452,13 +1454,13 @@ void standaloneStartupOrchestration() {
         BootHarness h;
         CHECK(h.arbiter.pending());
         auto o = h.tick();
-        CHECK(o.active && o.pace == 12 && h.arbiter.outcome() == StartupOutcome::Started && h.starts == 1);
+        CHECK(o.active && o.pace == 6 && h.arbiter.outcome() == StartupOutcome::Started && h.starts == 1);
         uint64_t firstLit = 0;
         for (int i = 0; i < 400 && !firstLit; ++i) { o = h.tick(); if (!dark(o.rgb)) firstLit = h.t; }
         CHECK(firstLit > 0 && firstLit <= 3000);
         std::printf("first lit frame %llu ms after the first control tick (software, no lux, unknown presence; hardware boot time NOT RUN)\n",
                     static_cast<unsigned long long>(firstLit));
-        CHECK(o.active && o.pace == 12 && pureBench(o.rgb));   // white acquiring guide, pure palette
+        CHECK(o.active && o.pace == 6 && pureBench(o.rgb));   // white acquiring guide, pure palette
     }
     // STOP and discomfort cancel a pending start for good.
     for (int variant = 0; variant < 2; ++variant) {

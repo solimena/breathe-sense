@@ -44,7 +44,7 @@ NvsStandaloneStore standaloneStore;
 #define BS_STANDALONE_BENCH 1
 #endif
 #ifndef BS_STANDALONE_PACE
-#define BS_STANDALONE_PACE 12
+#define BS_STANDALONE_PACE 6
 #endif
 constexpr bs::standalone::Profile benchProfile{BS_STANDALONE_BENCH != 0, double(BS_STANDALONE_PACE)};
 bs::standalone::ResetClass classifyReset() {
