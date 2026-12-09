@@ -20,14 +20,14 @@ input[type=file]{display:block;width:100%;max-width:100%;padding:.35rem}
 select{max-width:100%}
 
 /* WP-02 responsive dashboard: single column on phones, two columns from tablet, no horizontal overflow */
-body[data-mode=device] main{grid-template-columns:minmax(0,1fr)}#care{display:grid;gap:1rem;min-width:0}#care[hidden]{display:none}
-.grid2{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem}@media(min-width:900px){.grid2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
-.stats.cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5rem),1fr))}.stats.wide{grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))}
-.stats div{min-width:0;overflow-wrap:anywhere}.stats strong{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.stats.wide strong{font-size:1rem;font-weight:600}
-.cards strong{font-variant-numeric:tabular-nums}.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:1rem}.charts>div{min-width:0}
-.chart{max-width:100%}.panel p,.panel small,#reason,#acq-why,#session-info,#message,#sa-status,.legend{overflow-wrap:anywhere;word-break:break-word}
-#message,#login-status,#acq,#session-info{width:100%}
-details.tech{border:1px solid var(--edge);border-radius:.7rem;margin:.6rem 0;background:#142024}details.tech>summary{padding:.5rem .8rem;font-weight:600;overflow-wrap:anywhere}details.tech>.body{padding:0 .8rem .8rem;min-width:0}
-header .stop,.overview .stop{min-width:5.5rem}.between{justify-content:space-between}.checks{display:grid;gap:.5rem;margin:.6rem 0}
-.fields label,.checks label{display:block}.fields input{width:100%}
-@media(max-width:480px){.charts{grid-template-columns:minmax(0,1fr)}.stats.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.stats strong{font-size:1.2rem}}
+body[data-mode=device] main{grid-template-columns:minmax(0,1fr)}body[data-mode=device] #care{display:grid;gap:1rem;min-width:0}body[data-mode=device] #care[hidden]{display:none}
+body[data-mode=device] .grid2{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem}@media(min-width:900px){body[data-mode=device] .grid2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+body[data-mode=device] .stats.cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5rem),1fr))}body[data-mode=device] .stats.wide{grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))}
+body[data-mode=device] .stats div{min-width:0;overflow-wrap:anywhere}body[data-mode=device] .stats strong{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}body[data-mode=device] .stats.wide strong{font-size:1rem;font-weight:600}
+body[data-mode=device] .cards strong{font-variant-numeric:tabular-nums}body[data-mode=device] .charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:1rem}body[data-mode=device] .charts>div{min-width:0}
+body[data-mode=device] .chart{max-width:100%}body[data-mode=device] .panel p,body[data-mode=device] .panel small,body[data-mode=device] #reason,body[data-mode=device] #acq-why,body[data-mode=device] #session-info,body[data-mode=device] #message,body[data-mode=device] #sa-status,body[data-mode=device] .legend{overflow-wrap:anywhere;word-break:break-word}
+body[data-mode=device] #message,body[data-mode=device] #login-status,body[data-mode=device] #acq,body[data-mode=device] #session-info{width:100%}
+body[data-mode=device] details.tech{border:1px solid var(--edge);border-radius:.7rem;margin:.6rem 0;background:#142024}body[data-mode=device] details.tech>summary{padding:.5rem .8rem;font-weight:600;overflow-wrap:anywhere}body[data-mode=device] details.tech>.body{padding:0 .8rem .8rem;min-width:0}
+body[data-mode=device] header .stop,body[data-mode=device] .overview .stop{min-width:5.5rem}body[data-mode=device] .between{justify-content:space-between}body[data-mode=device] .checks{display:grid;gap:.5rem;margin:.6rem 0}
+body[data-mode=device] .fields label,body[data-mode=device] .checks label{display:block}body[data-mode=device] .fields input{width:100%}
+@media(max-width:480px){body[data-mode=device] .charts{grid-template-columns:minmax(0,1fr)}body[data-mode=device] .stats.cards{grid-template-columns:repeat(2,minmax(0,1fr))}body[data-mode=device] .stats strong{font-size:1.2rem}}
