@@ -10,3 +10,7 @@ Consequences: new measurement and protocol validation, explicit ratio transition
 
 ## Visual design
 [State flow, physiological change detector and numerical timing chart](../algorithms/ADAPTIVE_EXHALATION_RESEARCH.md). [Published protocol diagrams and sources](../science/ADAPTIVE_EXHALATION_EVIDENCE.md).
+
+## Addendum — fixed-guidance fallback and open-loop timing program (issue #24; synthetic only)
+
+Missing, invalid or ambiguous radar input never changes guidance: the fixed accepted pace and timing continue and only the palette state reflects acquisition. The optional research timing program (`Config::program`, shared core and Virtual Lab only) runs 1:1 → 2:3 → 1:1 as a preauthorized, deterministic schedule in complete cycles, requires `exhaleOptIn`, never reads a measurement, keeps the respiratory frequency constant, and changes the inhale fraction only at a cycle boundary (exact dark) by at most 0.02 per cycle, with return/cancel ramping back to 1:1 and STOP/deadline dominating. The physical firmware controller refuses it. Fixed versus alternating protocols are compared in the Lab; no benefit, safety or acceptability claim follows. Physical adaptive guidance and automatic ratio switching stay disabled until their gates are satisfied.

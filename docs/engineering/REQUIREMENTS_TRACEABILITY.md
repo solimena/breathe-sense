@@ -51,3 +51,14 @@ Research planning only; not implementation coverage. Coordinate with [PR #26](ht
 
 All planned assertions/physical checks NOT RUN. No code or schema changes in the documentation PR. Reconcile concurrent traceability edits at merge and avoid duplicate issues.
 
+
+## Issues #20, #23, #24 increment (software verification only)
+
+| Requirement | Implementation | Verification (host/CI) | Not run |
+|---|---|---|---|
+| #20 pure green/white, scalar γ 0.75, boundary palette commit | `core/led.hpp`, `core/led.cpp`, `core/breathe.cpp` | `contract`: ledLegibility, ledPalette, ledColorFidelity, ledStop, rendererParity | Optical measurement, human legibility |
+| #20 ambient-adaptive map, no startup flash | `led::ambientFraction`, controller slews | `contract`: ledAmbientAdaptive | BH1750 self-illumination, flicker |
+| #23 one-shot standalone autostart | `core/standalone.hpp`, `firmware/standalone_nvs.hpp`, `firmware/main.cpp`, `/api/v1/standalone` | `contract`: standaloneAutostart | Reset classification and STOP timing on hardware; recurring policy |
+| #24 fallback + 1:1 → 2:3 → 1:1 program | `Config::program`, controller | `contract`: timingProgram | Lab UI protocol comparison table, parity ABI inputs (not yet added) |
+
+All physical and clinical checks NOT RUN.
