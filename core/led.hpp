@@ -15,10 +15,15 @@ enum class PaletteId : uint8_t {
     BenchGreenWhite   // owner-requested, isolated bench mode pending approval
 };
 
-// Perceptual mapping exponent applied to the cosine envelope. Candidate,
+// Perceptual mapping exponent applied to the cosine envelope. Candidate 1.6 (previous build: 2.2).
+// Chosen from quantization arithmetic: higher exponents lengthen the dark plateau at a low ceiling
+// (about 32% of a cycle at 2.2, 12-14% at 1.0) without reducing the largest code step. Candidate,
 // evaluated in tests/contract.cpp (monotonicity, steps, dark plateaus); not
 // validated against real optical output.
-constexpr double gamma = 2.2;
+#ifndef BS_LED_GAMMA
+#define BS_LED_GAMMA 1.6
+#endif
+constexpr double gamma = BS_LED_GAMMA;
 // Nominal Rec.709 luminance weights. The true WS2812 channel efficacies are
 // unknown until H0 optical measurement.
 constexpr Rgb lumaWeights{.2126, .7152, .0722};
@@ -90,6 +95,18 @@ struct Frame {
     Bytes rgb{};
     double envelope = 0, drive = 0, phase = 0;
     bool dark = true;
+};
+
+// Invalidates in-flight or delayed snapshots of terminated sessions. The controller calls
+// terminate(generation) before any other termination work; a snapshot of that generation or an
+// older one can then never produce light, however late it arrives.
+class Gate {
+public:
+    bool allow(const Snapshot& snapshot) const { return snapshot.active && snapshot.generation > terminated_; }
+    void terminate(uint32_t generation) { if (generation > terminated_) terminated_ = generation; }
+    uint32_t terminated() const { return terminated_; }
+private:
+    uint32_t terminated_ = 0;
 };
 
 // Renderer evaluation. Extrapolates phase within a bounded age only; stale or inactive snapshots
