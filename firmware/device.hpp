@@ -74,6 +74,11 @@ Snapshot snapshot();
 LiveDiag diagnostics();
 extern std::atomic<unsigned> renderRequest;   // 0 none; 50/100/200 sets the renderer cadence (bench, inactive only)
 extern std::atomic<bool> benchRequest;
+// Standalone one-shot autostart (issue #23). Armed only through the authenticated local API; consumed
+// and verified at an eligible cold boot before any output.
+String standaloneStatus();
+bool standaloneArm(double pace, bool consent);
+bool standaloneDisarm();
 void runWeb(void*);
 void usbService(void*);
 void runBle(void*);

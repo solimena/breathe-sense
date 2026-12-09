@@ -8,6 +8,12 @@
 <section class="grid" id="care" hidden>
 <div class="panel"><h2>Live session</h2><div id="state" class="status"></div><small id="reason"></small><div class="stats" id="stats"></div><p id="acq" role="status"><strong>Acquisition</strong></p><small id="acq-why"></small><p id="session-info"></p>
 <p id="palette-active" role="status"></p>
+<details id="standalone"><summary>Standalone one-shot start (USB power-on)</summary>
+<p><small>Arms the NEXT eligible cold power-on only, at a fixed pace you have already accepted. The arm is consumed before any light; STOP always wins; nothing restarts after a stop, deadline, absence, fault or reset. Power restoration cannot be told apart from a deliberate reconnection, so an unexpected restoration after arming may start one bounded session.</small></p>
+<div class="row"><label>Pace /min <input id="sa-pace" type="number" min="6" max="30" step="0.5" inputmode="decimal"></label>
+<label><input id="sa-consent" type="checkbox"> I consent to one bounded session</label>
+<label><input id="sa-risk" type="checkbox"> I understand the restoration risk</label></div>
+<div class="row"><button id="sa-arm">Arm next power-on</button><button id="sa-disarm">Disarm</button></div><p id="sa-status" role="status"></p></details>
 <h3>Acquisition evidence</h3><div class="stats" id="acq-detail"></div>
 <h3>LED command preview</h3><div class="row"><span id="led-literal" class="swatch" title="Literal command colour" role="img" aria-label="Literal LED command colour"></span><span id="led-hue" class="swatch" title="Hue, normalised" role="img" aria-label="Normalised hue"></span></div><small id="led-text"></small>
 <p><small>Radar firmware: <span id="firmware">—</span></small></p>

@@ -319,6 +319,11 @@ if (document.body.dataset.mode === 'device') {
   $('palette').onchange = () => { $('palette-next').textContent = nextPaletteText($('palette').value); };
   $('palette-next').textContent = nextPaletteText($('palette').value);
   $('stop').onclick = () => api('stop', {}).catch(showError);
+  const standaloneText = state => state.armed ? `Armed for the next eligible cold power-on at ${state.pace}/min.` : 'Not armed.';
+  const standaloneShow = async response => { $('sa-status').textContent = standaloneText(await response.json()); };
+  $('sa-arm').onclick = () => api('standalone', { pace: $('sa-pace').value, consent: $('sa-consent').checked ? '1' : '0', risk: $('sa-risk').checked ? '1' : '0' })
+    .then(standaloneShow).catch(showError);
+  $('sa-disarm').onclick = () => api('standalone/disarm', {}).then(standaloneShow).catch(showError);
   $('discomfort').onclick = () => api('stop', { discomfort: 1 }).catch(showError);
   $('scan').onclick = () => api('ble', { command: 'scan' }).then(discover).catch(showError);
   $('forget').onclick = () => api('ble', { command: 'forget' }).then(discover).catch(showError);

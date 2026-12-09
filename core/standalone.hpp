@@ -5,6 +5,7 @@
 // only after the arm was consumed AND the consumption was read back. Reset reasons classify the boot;
 // they never prove intent, so an eligible cold boot cannot be told apart from power restoration.
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 
 namespace bs::standalone {

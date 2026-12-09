@@ -308,6 +308,20 @@ void routes() {
         if (!command.config.valid()) { reply(400); return; }
         reply(xQueueSend(starts, &command, 0) == pdTRUE ? 202 : 409);
     });
+    // Standalone one-shot preauthorization (issue #23). Arms the NEXT eligible cold power-on only. The
+    // owner must consent to a bounded fixed-pace session and to the disclosed residual risk: a
+    // restoration of power cannot be told apart from a deliberate reconnection.
+    server.on("/api/v1/standalone", HTTP_GET, [] { if (authenticate()) reply(200, standaloneStatus()); });
+    server.on("/api/v1/standalone", HTTP_POST, [] {
+        if (!authenticate(true)) return;
+        if (snapshot().guide.active) { reply(409); return; }
+        if (!boolean("consent") || !boolean("risk") || !server.arg("pace").length()) { reply(400); return; }
+        reply(standaloneArm(number("pace"), true) ? 200 : 400, standaloneStatus());
+    });
+    server.on("/api/v1/standalone/disarm", HTTP_POST, [] {
+        if (!authenticate(true)) return;
+        reply(standaloneDisarm() ? 200 : 500, standaloneStatus());
+    });
     server.on("/api/v1/stop", HTTP_POST, [] {
         if (!authenticate(true, true)) return;
         stopRequest = boolean("discomfort") ? 2 : 1;

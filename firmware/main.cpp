@@ -5,6 +5,8 @@
 #include <esp32-hal-rmt.h>
 #include <esp_task_wdt.h>
 #include <esp_timer.h>
+#include <esp_system.h>
+#include "standalone_nvs.hpp"
 
 namespace device {
 QueueHandle_t starts, observations, rawFrames, beats;
@@ -25,6 +27,34 @@ constexpr int ledPin = 1;
 HardwareSerial uart(1);
 RadarProvider radar;
 SessionController controller(false);
+
+// ---- standalone one-shot autostart (issue #23) ------------------------------------------------------
+// Evaluated once in setup(), before any task can light the LED. The reset reason classifies the boot
+// but never proves intent: an eligible cold boot cannot be told apart from power restoration.
+NvsStandaloneStore standaloneStore;
+// Build identity: any rebuild invalidates an existing arm (conservative incompatibility rule).
+constexpr uint16_t firmwareId() {
+    const char stamp[] = __DATE__ __TIME__;
+    return static_cast<uint16_t>(bs::standalone::crc32(reinterpret_cast<const uint8_t*>(stamp), sizeof stamp - 1));
+}
+bs::standalone::ResetClass classifyReset() {
+    using bs::standalone::ResetClass;
+    switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return ResetClass::PowerOn;
+    case ESP_RST_BROWNOUT: return ResetClass::Brownout;
+    case ESP_RST_TASK_WDT: case ESP_RST_INT_WDT: case ESP_RST_WDT: return ResetClass::Watchdog;
+    case ESP_RST_SW: return ResetClass::Software;
+    case ESP_RST_PANIC: return ResetClass::Panic;
+    case ESP_RST_DEEPSLEEP: return ResetClass::DeepSleep;
+    case ESP_RST_EXT: return ResetClass::External;
+    default: return ResetClass::Unknown;
+    }
+}
+std::atomic<bool> standalonePending{false};
+double standalonePace = 0;
+std::atomic<uint8_t> standaloneReason{uint8_t(bs::standalone::BootReason::NotArmed)};
+std::atomic<uint8_t> standaloneReset{uint8_t(bs::standalone::ResetClass::Unknown)};
+std::atomic<bool> standaloneStarted{false};
 
 // ---- LED transport ---------------------------------------------------------------------------------
 // The renderer task is the only writer of the LED. The control task publishes the latest coherent
@@ -236,6 +266,23 @@ void controlTask(void*) {
             settings = requested;
             in.start = in.consent = true;
         }
+        // Standalone one-shot start: the arm was consumed in setup(). Light starts only after a credible
+        // BH1750 reading (no bright first frame, no start without a comfortable ceiling); otherwise the
+        // device stays dark, the arm stays consumed and the reason is reported.
+        if (standalonePending.load() && !wasActive) {
+            if (std::isfinite(ambientEstimator.value())) {
+                Command boot;
+                boot.config.pace = standalonePace;
+                boot.config.palette = led::PaletteId::BenchGreenWhite;
+                settings = boot;
+                in.start = in.consent = true;
+                standalonePending = false;
+                standaloneStarted = true;
+            } else if (now > 3000) {
+                standalonePending = false;
+                standaloneReason = uint8_t(bs::standalone::BootReason::LuxUnavailable);
+            }
+        }
         const auto stop = stopRequest.exchange(0);
         in.stop = stop == 1;
         in.discomfort = stop == 2;
@@ -401,9 +448,34 @@ LiveDiag diagnostics() {
 }
 }
 
+String device::standaloneStatus() {
+    bs::standalone::Record r;
+    const auto result = standaloneStore.read(r);
+    String json = "{\"armed\":";
+    json += result == bs::standalone::ReadResult::Ok ? "true" : "false";
+    if (result == bs::standalone::ReadResult::Ok) json += ",\"pace\":" + String(r.paceTenths / 10.0, 1);
+    json += ",\"bootReason\":" + String(standaloneReason.load()) + ",\"resetClass\":" + String(standaloneReset.load());
+    json += ",\"started\":" + String(standaloneStarted.load() ? "true" : "false");
+    json += ",\"pending\":" + String(standalonePending.load() ? "true" : "false") + "}";
+    return json;
+}
+bool device::standaloneArm(double pace, bool consent) { return bs::standalone::arm(standaloneStore, pace, firmwareId(), consent); }
+bool device::standaloneDisarm() { return bs::standalone::disarm(standaloneStore); }
+
 void setup() {
     using namespace device;
     rgbLedWriteOrdered(1, LED_COLOR_ORDER_GRB, 0, 0, 0);
+    // Consume-before-light: the persisted arm is decided, erased and verified gone before any task runs.
+    {
+        const auto reset = classifyReset();
+        standaloneReset = uint8_t(reset);
+        const auto decision = bs::standalone::decide(standaloneStore, reset, firmwareId());
+        standaloneReason = uint8_t(decision.reason);
+        if (decision.authorized()) {
+            standalonePace = decision.pace;
+            standalonePending = true;
+        }
+    }
     Serial.begin(115200);
     uart.setRxBufferSize(4096);
     uart.begin(115200, SERIAL_8N1, 17, 16);
