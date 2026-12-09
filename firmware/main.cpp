@@ -613,7 +613,7 @@ LiveDiag diagnostics() {
 }
 
 namespace {
-String intervalJson(const led::IntervalStats& st) {
+String intervalJson(const bs::led::IntervalStats& st) {
     char b[320];
     snprintf(b, sizeof(b), "{\"n\":%lu,\"hz\":%.1f,\"mean_us\":%.0f,\"p50_ms\":%lu,\"p95_ms\":%lu,\"p99_ms\":%lu,\"max_us\":%lu,\"max_at_ms\":%llu,\"max_flags\":%u,\"missed\":%lu}",
              static_cast<unsigned long>(st.count), st.meanUs() > 0 ? 1e6 / st.meanUs() : 0.0, st.meanUs(), static_cast<unsigned long>(st.percentileMs(.50)),
@@ -621,10 +621,10 @@ String intervalJson(const led::IntervalStats& st) {
              static_cast<unsigned long long>(st.worstAtMs), static_cast<unsigned>(st.worstFlags), static_cast<unsigned long>(st.missed));
     return String(b);
 }
-String bookJson(const led::TimingBook& book) {
-    static const char* const names[led::timingContextCount] = {"startup", "steady", "wifi_activation", "dashboard"};
+String bookJson(const bs::led::TimingBook& book) {
+    static const char* const names[bs::led::timingContextCount] = {"startup", "steady", "wifi_activation", "dashboard"};
     String out = "{";
-    for (size_t i = 0; i < led::timingContextCount; ++i) out += String(i ? "," : "") + "\"" + names[i] + "\":" + intervalJson(book.context[i]);
+    for (size_t i = 0; i < bs::led::timingContextCount; ++i) out += String(i ? "," : "") + "\"" + names[i] + "\":" + intervalJson(book.context[i]);
     return out + "}";
 }
 }
