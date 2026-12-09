@@ -7,6 +7,7 @@
 #include "led.hpp"
 #include "radar.hpp"
 #include "storage_policy.hpp"
+#include "standalone.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1062,6 +1063,182 @@ void ledPalette() {
     std::cout << "LED white/green hysteresis, smooth hue transition and continuous guidance\n";
 }
 
+void timingProgram() {
+    const auto make = [](bool repeat = false) {
+        Config cfg;
+        cfg.pace = 12;
+        cfg.exhaleOptIn = true;
+        cfg.palette = led::PaletteId::BenchGreenWhite;
+        cfg.program = {true, repeat, 3, 3};
+        return cfg;
+    };
+    // Physical firmware controller (research not allowed) refuses the program; no start, no light.
+    {
+        SessionController physical{false};
+        Input in;
+        in.start = in.consent = true;
+        const auto o = physical.step(in, make(), 0);
+        CHECK(!o.active && dark(o.rgb));
+    }
+    // Program without the explicit exhale opt-in is invalid.
+    { Config c = make(); c.exhaleOptIn = false; CHECK(!c.valid()); }
+    // Research controller: 1:1 (3 cycles) -> ramp to 2:3 (5 steps of .02 per cycle) -> 2:3 (3) -> ramp back -> 1:1.
+    SessionController lab{true, true};
+    Input in;
+    in.lux = 100;
+    in.start = in.consent = true;
+    const Config cfg = make();
+    auto o = lab.step(in, cfg, 0);
+    in.start = in.consent = false;
+    CHECK(o.active && o.programStage == 1);
+    const double period = 5.0;   // s at 12/min
+    double previousQ = o.inhaleFraction, previousPhase = o.phase, worstQStep = 0, maxQ = .5, minQ = .5;
+    std::vector<double> qAtBoundary;
+    uint64_t t = 0, boundaries = 0;
+    bool reachedRamp = false, reachedHold = false, back = false;
+    for (int i = 0; i < 50 * 5 * 30; ++i) {
+        t += 20;
+        o = lab.step(in, cfg, t);
+        const bool wrapped = o.phase < previousPhase;
+        // Constant respiratory frequency: phase advance equals tau * pace / 60 * dt on every tick except the wrap.
+        if (!wrapped) CHECK(std::abs((o.phase - previousPhase) - tau * 12 / 60 * .02) < 1e-9);
+        // Timing changes only at cycle boundaries (exact dark), never mid-cycle.
+        if (o.inhaleFraction != previousQ) {
+            CHECK(wrapped && dark(o.rgb));
+            worstQStep = std::max(worstQStep, std::abs(o.inhaleFraction - previousQ));
+            ++boundaries;
+        }
+        CHECK(o.pace == 12 && o.inhaleFraction >= .4 - 1e-12 && o.inhaleFraction <= .5 + 1e-12);
+        maxQ = std::max(maxQ, o.inhaleFraction);
+        minQ = std::min(minQ, o.inhaleFraction);
+        reachedRamp |= o.programStage == 2;
+        reachedHold |= o.programStage == 3 && std::abs(o.inhaleFraction - .4) < 1e-12;
+        back |= o.programStage == 5 && std::abs(o.inhaleFraction - .5) < 1e-12;
+        previousQ = o.inhaleFraction;
+        previousPhase = o.phase;
+    }
+    CHECK(reachedRamp && reachedHold && back && o.programStage == 5);
+    CHECK(worstQStep <= .02 + 1e-12 && boundaries >= 10 && minQ >= .4 - 1e-12 && maxQ <= .5 + 1e-12);
+    // STOP is immediate and wins over the program; cancel/return only ever ramps toward 1:1.
+    {
+        SessionController l2{true, true};
+        Input a;
+        a.lux = 100;
+        a.start = a.consent = true;
+        auto x = l2.step(a, cfg, 0);
+        a.start = a.consent = false;
+        uint64_t tt = 0;
+        while (!(x.programStage == 3)) { tt += 20; x = l2.step(a, cfg, tt); CHECK(tt < 400000); }
+        a.returnTiming = true;
+        double q0 = x.inhaleFraction;
+        for (int i = 0; i < 50 * 5 * 8; ++i) { tt += 20; x = l2.step(a, cfg, tt); CHECK(x.inhaleFraction >= q0 - 1e-12 || x.inhaleFraction <= .5 + 1e-12); }
+        CHECK(std::abs(x.inhaleFraction - .5) < 1e-12);
+        a.stop = true;
+        tt += 20;
+        x = l2.step(a, cfg, tt);
+        CHECK(!x.active && dark(x.rgb) && x.reason == Reason::Stop);
+    }
+    // Missing/ambiguous radar does not change the program or the fixed guidance: no input is read.
+    {
+        SessionController l3{true, true};
+        Input a;
+        a.start = a.consent = true;
+        a.lux = 100;
+        auto x = l3.step(a, cfg, 0);
+        a.start = a.consent = false;
+        for (int i = 0; i < 2000; ++i) { x = l3.step(a, cfg, 20 * (i + 1)); CHECK(x.active && x.pace == 12); }
+    }
+    std::cout << "research timing program: constant frequency, <= .02 per boundary, return/cancel, STOP, physical refusal\n";
+}
+
+// ---- standalone one-shot autostart (issue #23) -------------------------------------------------------
+struct MemoryStore : standalone::Store {
+    bool present = false, failRead = false, failWrite = false, failErase = false, corrupt = false, eraseLies = false;
+    standalone::Record rec;
+    unsigned erases = 0;
+    standalone::ReadResult read(standalone::Record& out) override {
+        if (failRead) return standalone::ReadResult::Failed;
+        if (!present) return standalone::ReadResult::Absent;
+        out = rec;
+        return corrupt ? standalone::ReadResult::Corrupt : standalone::ReadResult::Ok;
+    }
+    bool write(const standalone::Record& in) override { if (failWrite) return false; rec = in; present = true; return true; }
+    bool erase() override { ++erases; if (failErase) return false; if (!eraseLies) present = false; return true; }
+};
+
+void standaloneAutostart() {
+    using namespace standalone;
+    constexpr uint16_t fw = 7;
+    // Arming needs explicit consent, a supported fixed pace (no default) and a verified write.
+    { MemoryStore m; CHECK(!arm(m, 12, fw, false) && !m.present); CHECK(!arm(m, 5.9, fw, true) && !arm(m, 30.1, fw, true) && !arm(m, NAN, fw, true) && !m.present);
+      m.failWrite = true; CHECK(!arm(m, 12, fw, true)); }
+    // Unarmed and absent configuration stay dark.
+    { MemoryStore m; CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::NotArmed); }
+    // Armed eligible cold boot: consumed and verified BEFORE the decision is returned; the pace is the stored one.
+    {
+        MemoryStore m;
+        CHECK(arm(m, 14.5, fw, true) && m.present);
+        const auto d = decide(m, ResetClass::PowerOn, fw);
+        CHECK(d.authorized() && std::abs(d.pace - 14.5) < 1e-9 && !m.present && m.erases == 1);
+        // One-shot: after STOP, deadline, absence, fault or an unexpected restoration there is no second start.
+        for (auto reset : {ResetClass::PowerOn, ResetClass::Watchdog, ResetClass::Brownout, ResetClass::Software, ResetClass::Panic, ResetClass::External})
+            CHECK(!decide(m, reset, fw).authorized());
+    }
+    // Ineligible reset classes never start and do not consume (the arm waits for a later eligible cold boot).
+    for (auto reset : {ResetClass::Brownout, ResetClass::Watchdog, ResetClass::Software, ResetClass::Panic, ResetClass::DeepSleep, ResetClass::External, ResetClass::Unknown}) {
+        MemoryStore m;
+        CHECK(arm(m, 12, fw, true));
+        CHECK(decide(m, reset, fw).reason == BootReason::IneligibleReset && m.present);
+    }
+    // Corrupt, wrong-version/consent/CRC records, incompatible firmware and out-of-range pace: dark, and the bad record is removed.
+    { MemoryStore m; arm(m, 12, fw, true); m.corrupt = true; CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::InvalidRecord && !m.present); }
+    { MemoryStore m; arm(m, 12, fw, true); m.rec.crc ^= 1; CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::InvalidRecord && !m.present); }
+    { MemoryStore m; arm(m, 12, fw, true); m.rec.version = 2; m.rec.crc = checksum(m.rec); CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::InvalidRecord); }
+    { MemoryStore m; arm(m, 12, fw, true); m.rec.consent = 0; m.rec.crc = checksum(m.rec); CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::InvalidRecord); }
+    { MemoryStore m; arm(m, 12, fw, true); CHECK(decide(m, ResetClass::PowerOn, fw + 1).reason == BootReason::IncompatibleFirmware && !m.present); }
+    { MemoryStore m; arm(m, 12, fw, true); m.rec.paceTenths = 590; m.rec.crc = checksum(m.rec); CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::InvalidPace && !m.present); }
+    // Persistence failure (read, erase) and a store that claims to erase but does not: never authorized.
+    { MemoryStore m; arm(m, 12, fw, true); m.failRead = true; CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::PersistenceFailure); }
+    { MemoryStore m; arm(m, 12, fw, true); m.failErase = true; CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::PersistenceFailure && m.present); }
+    { MemoryStore m; arm(m, 12, fw, true); m.eraseLies = true; CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::ConsumeNotVerified); }
+    // Interrupted consume: power lost after the erase but before any output -> next boot is simply unarmed (dark).
+    { MemoryStore m; arm(m, 12, fw, true); m.erase(); CHECK(decide(m, ResetClass::PowerOn, fw).reason == BootReason::NotArmed); }
+    // Explicit disarm.
+    { MemoryStore m; arm(m, 12, fw, true); CHECK(disarm(m) && decide(m, ResetClass::PowerOn, fw).reason == BootReason::NotArmed); }
+
+    // Authorized start uses the same controller and consent path as a manual start: white acquiring guide at the
+    // accepted pace, no physical adaptation, bounded duration; STOP in the same tick dominates the start.
+    {
+        MemoryStore m;
+        arm(m, 12, fw, true);
+        const auto d = decide(m, ResetClass::PowerOn, fw);
+        CHECK(d.authorized());
+        Config cfg;
+        cfg.pace = d.pace;
+        cfg.palette = led::PaletteId::BenchGreenWhite;
+        SessionController physical{false};   // firmware controller: adaptive refused
+        Input in;
+        in.lux = 5;
+        in.start = in.consent = true;
+        auto o = physical.step(in, cfg, 0);
+        in.start = in.consent = false;
+        CHECK(o.active && o.mode == Mode::Manual && !o.closedLoop && o.pace == 12 && dark(o.rgb));
+        bool lit = false;
+        for (int i = 0; i < 500; ++i) { o = physical.step(in, cfg, 20 * (i + 1)); lit |= !dark(o.rgb); CHECK(!o.paletteActualGreen); }
+        CHECK(lit);
+        // STOP at peak is immediate; nothing in the store can restart it.
+        in.stop = true;
+        o = physical.step(in, cfg, 20 * 600);
+        CHECK(!o.active && dark(o.rgb) && o.reason == Reason::Stop && !m.present);
+        // STOP coincident with the boot start wins.
+        SessionController again{false};
+        Input boot;
+        boot.start = boot.consent = boot.stop = true;
+        CHECK(!again.step(boot, cfg, 0).active);
+    }
+    std::cout << "standalone one-shot autostart: arm/consume-before-light, reset classes, corrupt/failed persistence, one-shot, STOP, manual path unchanged\n";
+}
+
 void ledStop() {
     // STOP at peak brightness and in the middle of a hue transition: immediately dark, nothing relights.
     for (int variant = 0; variant < 2; ++variant) {
@@ -1452,6 +1629,8 @@ int main() {
     ledColorFidelity();
     acquisitionChain();
     ledPalette();
+    timingProgram();
+    standaloneAutostart();
     ledStop();
     ledLumaBoundAndTransport();
     rendererParity();
