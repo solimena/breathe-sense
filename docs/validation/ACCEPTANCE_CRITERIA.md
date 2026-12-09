@@ -18,3 +18,18 @@
 | AC15 | benefit study distinct, no medical claim | G3 |
 
 HRS hex vectors: 00 4B ->75 no RR; 01 2C 01 ->300 protocol value; 10 4B 00 04 00 03 ->75, RR 1000/750ms; 18 4B 01 00 00 04 ->energy 1 and RR 1000; 10 4B 00 ->reject. Add contact flags, odd RR lengths, truncated HR16, empty RR, invalid intervals, unsupported service, duplicate names, rotating identity. For every criterion mark PASS/FAIL/NOT RUN with command/artifact and environment. No synthetic evidence labeled physical.
+
+## Proposed signal-processing acceptance extensions (review before implementation)
+
+These are subordinate evidence requirements mapped to existing IDs, not a relaxation or replacement of AC01–AC15. See [benchmark plan](VALIDATION_PLAN.md#comparative-signal-processing-benchmark-proposed).
+
+| Existing IDs | Candidate evidence |
+|---|---|
+| AC09, AC13 | Raw/derived/source/time provenance; explicit null/quality; no fabricated sample timing or fresh held estimates; identical replay references; report error, bias, coverage and agreement. |
+| AC09, AC12 | Deterministic synthetic outlier, zero-MAD, gap, duplicate, warm-up, low-rate, harmonic, sustained-step and recovery fixtures; no masking of genuine changes. |
+| AC03–06, AC13 | Quality and phase independent; no inference of comfort; invalid data never authorize adaptation; actual independent G1 reference, physical adaptive lock remains. |
+| AC01, AC12, AC14 | Native/WASM parity, target build, bounded memory and measured processing cost; concurrent load and STOP regression separate from accuracy. |
+| AC07, AC11, AC15 | No change to authorization, stop/reset, privacy or physical/clinical claims; optical verification separate. |
+
+Acceptance is NOT RUN for new candidates. Freeze quantitative benchmark limits before evaluation; retain existing G1 targets and review any future policy or measurement-domain amendment.
+

@@ -38,3 +38,8 @@ The diagram is informative; this specification governs the controller.
 
 ## Proposed future timing research (informative only)
 [Adaptive exhalation research controller](ADAPTIVE_EXHALATION_RESEARCH.md) describes quality-gated changes from individual reference and consent-based smooth timing transitions, with explicit return/autonomy. Existing C1 static q, HR observational-only policy and safety gates remain binding. No automatic anxiety inference or new behavior authorized.
+
+## Proposed robust measurement interface (informative)
+
+The [robust estimation research contract](SIGNAL_PROCESSING.md#robust-estimation-research-contract) separates measurement conditioning from guide control. A conditioned vendor value, independent waveform frequency, estimated phase, and guide rate are different quantities. No candidate median, Hampel, autocorrelation or spectral result automatically becomes a validated controller input. Agreement, stable measurements or low RR are not evidence of calm or comfort. A persistent physiological change is not permission to start/restart a session. Until independent G1 evidence and reviewed changes, keep all current controller gates, physical adaptation lock, authorized guide bounds, STOP priority, unknown-versus-absence semantics and existing fallback behavior. This companion does not change the binding state machine, palette or numerical defaults.
+
