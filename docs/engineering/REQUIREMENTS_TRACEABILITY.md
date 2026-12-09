@@ -35,3 +35,17 @@ Use PASS / FAIL / NOT RUN / N/A with reason; link CI run/commit and test or arti
 ## Planned consistency checks
 
 Candidates: links/anchors, requirement ID existence, named test references, configuration/schema compatibility and safety-invariant tests. Not implemented here; CI and classifier unchanged. Automation cannot certify semantic consistency or scientific validity. Manual conformity review mandatory; add useful checks in a separately reviewed task.
+
+## Proposed robust estimation trace (2026-12-09)
+
+Research planning only; not implementation coverage. Coordinate with [PR #26](https://github.com/solimena/breathe-sense/pull/26) before assigning residual work. Use existing requirement IDs and exact sections; candidate numeric settings not yet approved physical defaults.
+
+| Evidence / requirement source | Candidate implementation area | Acceptance IDs | Planned assertion / evidence |
+|---|---|---|---|
+| [E13](../science/RESEARCH_REFERENCES.md#e13--mr60bha2-measurement-limitations-and-robust-estimation), SP01–02, [scalar candidates](../algorithms/SIGNAL_PROCESSING.md#robust-estimation-research-contract) | core/radar.*, bounded scalar history, telemetry/report consumers | AC09, AC12, AC13 | Spike/step, zero MAD, no stale-as-fresh, raw retained, bias/coverage comparison |
+| SP03, same research contract | core/breathe.*, shared candidate estimators, simulator/replay | AC01, AC09, AC12, AC13–14 | Low-rate, drift/harmonic, gap and timing fixtures; independent frequency and phase reference; target resources |
+| SP02–03, S02–04, [controller measurement interface](../algorithms/ALGORITHM_SPEC.md#proposed-robust-measurement-interface-informative) | Quality assessment, core/controller boundary, diagnostic UI | AC02–06, AC09–13 | Uncertainty/ambiguity, disagreement and sustained-change recovery; no physical unlock, no restart |
+| [Comparative benchmark](../validation/VALIDATION_PLAN.md#comparative-signal-processing-benchmark-proposed), [acceptance extensions](../validation/ACCEPTANCE_CRITERIA.md#proposed-signal-processing-acceptance-extensions-review-before-implementation) | Existing tests, replay, G1/G2 evidence records | AC01, AC07, AC09, AC11–15 | Frozen comparison, held-out metrics, target budgets, private physical references, STOP separate |
+
+All planned assertions/physical checks NOT RUN. No code or schema changes in the documentation PR. Reconcile concurrent traceability edits at merge and avoid duplicate issues.
+
