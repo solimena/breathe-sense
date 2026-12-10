@@ -1,5 +1,7 @@
 # BreatheSense
 
+> **Unreleased development line (1.1.0).** For the stable baseline use [v1.0.0](https://github.com/solimena/breathe-sense/tree/v1.0.0). The [1.1.0 connectivity and physiological research architecture](docs/architecture/CONNECTIVITY_AND_RESEARCH_1_1.md) is a proposal and backlog, not a list of implemented features. The public Virtual Lab remains the stable deployment.
+
 **A small device. A gentle light. A question we can test.**
 
 BreatheSense is an experimental, contactless cardiorespiratory biofeedback project intended to explore accessible, voluntary breathing guidance for adults at rest. The goal is a low-cost, local-first platform that engineers and researchers can inspect, simulate and eventually help improve.
