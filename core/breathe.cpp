@@ -36,21 +36,47 @@ Estimate RespiratoryEstimator::step(uint64_t now, double raw, bool usable, bool 
             const double seconds = (crossing - crossing_) / 1000.0;
             if (seconds >= 60.0 / observedRateMax && seconds <= 60.0 / observedRateMin) {
                 periods_[cursor_] = seconds;
+                ends_[cursor_] = crossing;
                 cursor_ = (cursor_ + 1) % periods_.size();
                 count_ = std::min(count_ + 1, periods_.size());
                 ++cycles_;
+                acceptedEnd_ = crossing;
                 out.cycleSeconds = seconds;
             } else {
+                // A rejected period (a false or a missed crossing) says nothing about the periods already accepted: they stay
+                // held. Freshness is enforced below from the newest accepted period, so nothing stale is published.
                 if (seconds < 60.0 / observedRateMax) ++rejectedShort_; else ++rejectedLong_;
-                count_ = cursor_ = 0;
             }
         }
         crossing_ = crossing;
     }
     out.cycles = cycles_;
-    if (count_ < 3 || now - crossing_ > 22000) return out;
-    auto sorted = periods_;
-    for (size_t i = count_; i < sorted.size(); ++i) sorted[i] = std::numeric_limits<double>::infinity();
+    // Evidence older than maxEvidenceAgeMs is discarded (oldest first) so held periods never outlive their relevance.
+    while (count_ > 0) {
+        const size_t oldest = (cursor_ + periods_.size() - count_) % periods_.size();
+        if (now - ends_[oldest] <= maxEvidenceAgeMs) break;
+        --count_;
+    }
+    out.periods = static_cast<uint8_t>(count_);
+    out.acceptedEndMs = count_ ? acceptedEnd_ : 0;
+    if (count_ >= 1) out.lastPeriodSeconds = periods_[(cursor_ + periods_.size() - 1) % periods_.size()];
+    if (count_ >= 2) {
+        const double a = periods_[(cursor_ + periods_.size() - 1) % periods_.size()], b = periods_[(cursor_ + periods_.size() - 2) % periods_.size()];
+        out.pairSpread = std::abs(a - b) / ((a + b) / 2);
+    }
+    if (count_ >= 3) {
+        const double a = periods_[(cursor_ + periods_.size() - 1) % periods_.size()], b = periods_[(cursor_ + periods_.size() - 2) % periods_.size()],
+                     c = periods_[(cursor_ + periods_.size() - 3) % periods_.size()];
+        const double hi = std::max({a, b, c}), lo = std::min({a, b, c}), mid = a + b + c - hi - lo;
+        const double d0 = std::abs(a - mid), d1 = std::abs(b - mid), d2 = std::abs(c - mid);
+        const double dh = std::max({d0, d1, d2}), dl = std::min({d0, d1, d2}), dm = d0 + d1 + d2 - dh - dl;
+        out.tripleSpread = dm / mid;
+    }
+    if (count_ < 3 || !acceptedEnd_ || now - acceptedEnd_ > 22000) return out;
+    std::array<double, 5> held{};
+    for (size_t i = 0; i < count_; ++i) held[i] = periods_[(cursor_ + periods_.size() - count_ + i) % periods_.size()];
+    for (size_t i = count_; i < held.size(); ++i) held[i] = std::numeric_limits<double>::infinity();
+    auto sorted = held;
     std::sort(sorted.begin(), sorted.end());
     const double period = (sorted[(count_ - 1) / 2] + sorted[count_ / 2]) / 2;
     {
@@ -60,7 +86,7 @@ Estimate RespiratoryEstimator::step(uint64_t now, double raw, bool usable, bool 
         std::sort(deviation.begin(), deviation.end());
         out.periodSpread = (deviation[(count_ - 1) / 2] + deviation[count_ / 2]) / 2 / period;
     }
-    if ((now - crossing_) / 1000.0 > 1.35 * period) return out;
+    if ((now - acceptedEnd_) / 1000.0 > 1.35 * period) return out;
     out.rate = {60 / period, calibrated ? Quality::Valid : Quality::Unverified};
     // Positive-going crossing is the synthetic calibration reference.
     out.phase = {wrap(tau * (now - crossing_) / (1000 * period)),

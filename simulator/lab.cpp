@@ -51,7 +51,12 @@ const double* Lab::tick(const LabInput& ctl, const Config& config, uint32_t delt
     in.rate = estimate.rate;
     in.phase = estimate.phase;
     in.cycles = estimate.cycles;
-    in.signalGood = ctl.presence == Presence::Present && signalAcquired(estimate);
+    {   // persistent acquisition (ACQ-01), same tracker as the firmware; `drop` models a waveform outage
+        acquisition::Input a;
+        a.now = now_; a.presence = ctl.presence; a.waveformFresh = !ctl.drop; a.cycles = estimate.cycles; a.periods = estimate.periods;
+        a.pairSpread = estimate.pairSpread; a.tripleSpread = estimate.tripleSpread;
+        in.signalGood = tracker_.update(a).established;
+    }
     in.lux = ctl.lux;
     in.presence = ctl.presence;
     output_ = controller_.step(in, config, now_);
@@ -80,6 +85,7 @@ const double* Lab::tick(const LabInput& ctl, const Config& config, uint32_t delt
         scalarHr_ = present ? ctl.heart + 1.0 * robustNoise() + (artifact ? 30 : 0) : 0;
         scalarTime_ = now_;
     }
+    scalars_.tick(now_);
     scalars_.feed(scalarSeq_, scalarTime_, scalarRr_, scalarRr_ > 0, scalarSeq_, scalarTime_, scalarHr_, scalarHr_ > 0, false);
     robust::pack(scalars_.rr, now_, robustValues_.data());
     robust::pack(scalars_.hr, now_, robustValues_.data() + robust::packedFields);
@@ -89,6 +95,7 @@ const double* Lab::tick(const LabInput& ctl, const Config& config, uint32_t delt
     robustValues_[2 * robust::packedFields + 3] = scalars_.rr.baselineMedian();
     robustValues_[2 * robust::packedFields + 4] = scalars_.hr.baselineMedian();
     robustValues_[2 * robust::packedFields + 5] = scalars_.rr.params().threshold;
+    robustValues_[2 * robust::packedFields + 6] = scalars_.rr.params().binMs;
     return values_.data();
 }
 }

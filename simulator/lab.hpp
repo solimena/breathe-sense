@@ -1,5 +1,6 @@
 #pragma once
 #include "robust.hpp"
+#include "acquisition.hpp"
 #include "breathe.hpp"
 
 namespace bs {
@@ -28,6 +29,7 @@ private:
     bool wasBle_ = false, first_ = true;
     HeartRateProvider hrs_;
     RespiratoryEstimator estimator_;
+    acquisition::Tracker tracker_;
     SessionController controller_{true, true};
     Output output_;
     std::array<double, labFields> values_{};
@@ -35,7 +37,7 @@ private:
     uint32_t robustSeed_ = 0x9e3779b9u, robustNext_ = 1000, robustSeq_ = 0, scalarSeq_ = 0;
     uint64_t scalarTime_ = 0;
     double scalarRr_ = 0, scalarHr_ = 0;
-    std::array<double, 2 * robust::packedFields + 6> robustValues_{};
+    std::array<double, 2 * robust::packedFields + 7> robustValues_{};
     double robustNoise();
 };
 }

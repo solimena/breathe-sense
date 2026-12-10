@@ -76,6 +76,8 @@ String metric(const Metric& m) {
 // Named live diagnostics. Receive times are control-tick times; sample times are unknown and carried
 // with an explicit uncertainty. Nothing here is a validation of any measurement.
 
+const char* const acquisitionStateNames[] = {"searching", "establishing", "established", "interrupted", "reacquiring"};
+const char* const acquisitionAnomalyNames[] = {"none", "absent", "presence_unresolved", "waveform_stale", "waveform_invalid"};
 const char* const robustStatusNames[] = {"bypassed", "warming_up", "ok", "stale", "insufficient_coverage"};
 const char* const robustAlgorithmNames[] = {"rolling_mean", "rolling_median", "hampel"};
 String robustMetricJson(const bs::robust::Result& r, const bs::robust::Record* rec, uint8_t n, bool bypass, const bs::robust::Params& p, float baseMedian, float baseMad) {
@@ -83,6 +85,8 @@ String robustMetricJson(const bs::robust::Result& r, const bs::robust::Record* r
         "\",\"algorithm\":\"" + robustAlgorithmNames[uint8_t(p.selected)] + "\",\"window_ms\":" + String(p.windowMs) +
         ",\"epsilon\":" + num(p.epsilon, 2) + ",\"threshold\":" + num(p.threshold, 2) + ",\"min_count\":" + String(p.minCount) + ",\"min_coverage\":" + num(p.minCoverage, 2) +
         ",\"observations\":" + String(r.observations) + ",\"count\":" + String(r.count) + ",\"coverage\":" + num(r.coverage, 3) +
+        ",\"bin_ms\":" + String(r.binMs) + ",\"persist_ms\":" + String(p.persistMs) + ",\"span_ms\":" + String(r.spanMs) + ",\"partial\":" + jsonBool(r.partial) +
+        ",\"observation_hz\":" + num(r.observationHz, 2) + ",\"repeat_fraction\":" + num(r.repeatFraction, 3) +
         ",\"suspicious_total\":" + String(r.suspiciousTotal) + ",\"out_of_domain_total\":" + String(r.outOfDomainTotal) +
         ",\"out_of_order_total\":" + String(r.outOfOrderTotal) + ",\"level_changes\":" + String(r.levelChanges) +
         ",\"age_ms\":" + ms(r.ageMs) + ",\"original\":" + num(r.original, 3) + ",\"selected\":" + num(r.selected, 3) +
@@ -94,21 +98,21 @@ String robustMetricJson(const bs::robust::Result& r, const bs::robust::Record* r
         const auto& k = rec[i];
         if (i) o += ",";
         o += "[" + String(k.seq) + "," + ms(k.timeMs) + "," + num(k.original, 3) + "," + num(k.mean, 3) + "," + num(k.median, 3) + "," + num(k.hampel, 3) +
-             "," + num(k.reference, 3) + "," + num(k.mad, 3) + "," + String(k.flags) + "," + String(k.count) + "," + num(k.coverage, 3) + "]";
+             "," + num(k.reference, 3) + "," + num(k.mad, 3) + "," + String(k.flags) + "," + String(k.count) + "," + num(k.coverage, 3) + "," + String(k.observations) + "]";
     }
     return o + "]}";
 }
 String robustJson(const RobustLive& r) {
     return "{\"observational_only\":true,\"bypassed\":" + jsonBool(r.bypass) + ",\"cost_us\":{\"last\":" + String(r.usLast) +
            ",\"max\":" + String(r.usMax) + "},\"missed_observations\":{\"rr\":" + String(r.missed[0]) + ",\"hr\":" + String(r.missed[1]) + "}" +
-           ",\"record_fields\":[\"seq\",\"t_ms\",\"original\",\"mean\",\"median\",\"hampel\",\"reference\",\"mad\",\"flags\",\"count\",\"coverage\"]" +
+           ",\"record_fields\":[\"seq\",\"t_ms\",\"original\",\"mean\",\"median\",\"hampel\",\"reference\",\"mad\",\"flags\",\"count\",\"coverage\",\"observations\"]" +
            ",\"flag_bits\":{\"suspicious\":1,\"level_change\":4,\"rapid_change\":8,\"out_of_domain\":16,\"out_of_order\":32}" +
            ",\"rr\":" + robustMetricJson(r.rr, r.recent[0], r.recentN[0], r.bypass, bs::robust::respiratoryParams(), r.baseline[0], r.baseline[1]) +
            ",\"hr\":" + robustMetricJson(r.hr, r.recent[1], r.recentN[1], r.bypass, bs::robust::cardiacParams(), r.baseline[2], r.baseline[3]) + "}";
 }
 String diagJson(const LiveDiag& d, const RobustLive& rb, const Snapshot& s) {
     String o;
-    o.reserve(9600);   // includes the robust block (about 3 kB with 16 records per metric)
+    o.reserve(11000);   // includes the robust block (about 3.5 kB with 16 records per metric) and the persistent acquisition block
     const auto& r = d.radar;
     char rev[16] = "null";
     if (d.revision) snprintf(rev, sizeof(rev), "\"%u.%u.%u\"", unsigned(d.revision >> 16 & 255), unsigned(d.revision >> 8 & 255), unsigned(d.revision & 255));
@@ -161,7 +165,13 @@ String diagJson(const LiveDiag& d, const RobustLive& rb, const Snapshot& s) {
         ",\"dwell_down_required_ms\":" + String(led::signalDownDwellMs) + ",\"dwell_resets\":" + String(d.dwellResets) +
         ",\"interruptions\":" + String(d.interruptions) + ",\"last_interruption_blocker\":\"" +
         blockerNames[static_cast<int>(d.lastInterruption)] + "\",\"cycles\":" + String(d.radar.cycles) +
-        ",\"period_spread\":" + num(d.radar.periodSpread, 3) + ",\"spread_limit\":0.25,\"presence_expiry_ms\":5000}" +
+        ",\"period_spread\":" + num(d.radar.periodSpread, 3) + ",\"spread_limit\":0.25,\"presence_expiry_ms\":5000" +
+        ",\"persistent\":{\"state\":\"" + acquisitionStateNames[static_cast<int>(d.acq.state)] + "\",\"established\":" + jsonBool(d.acq.established) +
+        ",\"anomaly\":\"" + acquisitionAnomalyNames[static_cast<int>(d.acq.anomaly)] + "\",\"anomaly_ms\":" + String(d.acq.anomalyMs) +
+        ",\"episode\":" + String(d.acq.episode) + ",\"initial_cycles\":" + String(d.acq.cyclesCounted) + ",\"initial_required\":" + String(d.acq.cyclesRequired) +
+        ",\"established_count\":" + String(d.acq.establishedCount) + ",\"loss_count\":" + String(d.acq.lossCount) + ",\"departure_count\":" + String(d.acq.departureCount) +
+        ",\"absent_confirm_ms\":" + String(bs::acquisition::absentConfirmMs) + ",\"loss_confirm_ms\":" + String(bs::acquisition::lossConfirmMs) +
+        ",\"validated_synchronization\":false}}" +
         ",\"radar\":{\"signal\":\"" + signalNames[static_cast<int>(r.signal)] + "\",\"acquisition_good\":" + jsonBool(r.acquisitionGood) +
         ",\"waveform_age_ms\":" + ms(r.waveformAgeMs) + ",\"waveform_hz\":" + num(r.waveformHz, 2) + ",\"gap_ms\":" + String(r.gapMs) +
         ",\"presence_seen\":" + jsonBool(r.presenceSeen) + ",\"presence_fresh\":" + jsonBool(r.presenceFresh) +

@@ -3,7 +3,7 @@ import { $, download, node, reportPanel } from './app.mjs';
 import { qualities, reasons, show } from './report.mjs';
 import { LabObservation } from './lab-observation.mjs';
 import { scenarios, scenarioFrame, scenarioHelp, scriptedState } from './scenarios.mjs';
-import { RobustHistory, defaultVisibility, labInfo, labRecord, renderRobustChart } from './robust-view.mjs';
+import { RobustHistory, defaultVisibility, labInfo, labRecord, packedFields, renderRobustChart } from './robust-view.mjs';
 import { advanceClock, cycleTiming, drawSignal, lightFrame, stepMs } from './lab-view.mjs';
 
 const states = ['Idle', 'Baseline', 'Fixed pace', 'Finding rhythm', 'Adjusting pace', 'Holding pace',
@@ -173,7 +173,7 @@ function tick() {
     const at = engine._lab_robust() / 8;
     robustValues = Array.from(engine.HEAPF64.subarray(at, at + engine._lab_robust_size()));
     labRobust.add('rr', [labRecord(robustValues, 0)]);
-    labRobust.add('hr', [labRecord(robustValues, 16)]);
+    labRobust.add('hr', [labRecord(robustValues, packedFields)]);
   }
 
   if (current[2] === 1) {

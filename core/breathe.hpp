@@ -31,12 +31,21 @@ struct Metric {
     bool valid() const { return quality == Quality::Valid && std::isfinite(value); }
 };
 
+// Held accepted respiratory periods older than this (measured to the crossing that closed them) are discarded.
+constexpr uint64_t maxEvidenceAgeMs = 60000;
+
 struct Estimate {
     Metric rate, phase;
     double filtered = missing();
     double cycleSeconds = missing();
     double periodSpread = missing();   // median absolute deviation / median of recent cycle lengths
     uint32_t cycles = 0;
+    // Acquisition evidence (ACQ-01). Observational: it never authorizes control or adaptation. `periods` is the number of
+    // accepted respiratory periods currently held (max 5); pairSpread is |p1-p2| / mean of the two most recent held periods and
+    // tripleSpread the median absolute deviation / median of the three most recent (missing when fewer are held).
+    uint8_t periods = 0;
+    double pairSpread = missing(), tripleSpread = missing(), lastPeriodSeconds = missing();
+    uint64_t acceptedEndMs = 0;   // time of the crossing that closed the newest accepted period (0 = none)
 };
 // Instantaneous estimator acquisition test used only to choose the bench colour. It never
 // authorizes control, adaptation or any claim of validated phase.
@@ -50,7 +59,9 @@ inline bool signalAcquired(const Estimate& e, double spreadMax = .25) {
 class RespiratoryEstimator {
 public:
     Estimate step(uint64_t now, double displacement, bool usable, bool calibrated);
-    // Counters survive reset(): they are diagnostics of WHY cycles were not accepted (periods outside 60/35..60/5 s clear the history).
+    // Counters survive reset(): they are diagnostics of WHY cycles were not accepted. A rejected period no longer clears the held
+    // accepted periods (ACQ-01): they are kept while younger than maxEvidenceAgeMs and only published while the newest accepted
+    // period is fresh (see step()).
     void reset() { const auto gap = gap_, shortCount = rejectedShort_, longCount = rejectedLong_; *this = {}; gap_ = gap; rejectedShort_ = shortCount; rejectedLong_ = longCount; }
     uint32_t rejectedShort() const { return rejectedShort_; }   // period shorter than the fastest supported rate (false crossings)
     uint32_t rejectedLong() const { return rejectedLong_; }     // period longer than the slowest supported rate (missed crossing)
@@ -63,6 +74,8 @@ private:
     double drift_ = 0, filtered_ = 0;
     bool initialized_ = false, armed_ = false;
     std::array<double, 5> periods_{};
+    std::array<uint64_t, 5> ends_{};   // crossing time that closed each held period
+    uint64_t acceptedEnd_ = 0;
     uint32_t cycles_ = 0;
     size_t count_ = 0, cursor_ = 0;
 };
