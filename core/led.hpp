@@ -54,11 +54,14 @@ constexpr double ambientTau = ambientTauUp, ambientSlew = ambientSlewUp;   // le
 constexpr uint32_t signalUpDwellMs = 8000;    // raw acquisition must hold this long before green
 constexpr uint32_t signalDownDwellMs = 4000;  // raw loss must hold this long before white
 
-// Experimental scalar path (white and pure green only). Cosine-power envelope exponent 0.75 is the
-// initial engineering candidate (issue #20): zero slope at the dark endpoint (E ~ x^2 gives
-// E^0.75 ~ x^1.5), short dark plateau. 1.0 is the reference, 1.6 the earlier baseline. No evidence
-// establishes an optimal exponent; physical comparison is pending.
-constexpr double experimentalGamma = 1.0;   // 2026-12-10: the envelope itself is the (near-linear) brightness curve; no extra power law
+// Experimental scalar path (white and pure green only). The ladder code is proportional to emitted light, while
+// perceived brightness grows compressively with luminance (Stevens exponent roughly 0.33-0.5), so a linear-in-light ramp is
+// expected to look flat near the top and to leave the dark end quickly. LED-02 (2026-12-10) applies code = top * E^1.5, a
+// moderate power law that shortens the perceived top plateau under that model. This is an engineering hypothesis: no study
+// validates a luminance curve for breathing pacers, and 1.5 is not shown to be optimal. The exact-zero endpoint makes every
+// exponent above 1 lengthen the contiguous dark gap at the exhale-to-inhale wrap (8/min, ceiling 96: 167 ms at 1.0, 401 ms
+// at 1.5, 701 ms at 2.0), a possible pause cue, so a stronger exponent was not chosen.
+constexpr double experimentalGamma = 1.5;
 constexpr uint8_t minLegibleLevels = 3;
 // Mandatory owner-approved requirement (supersedes the exact-dark-at-end-expiration rule of issue #20 for
 // ACTIVE guidance): RGB(0,0,0) is never transmitted while a session is active. The minimum is a fraction of
