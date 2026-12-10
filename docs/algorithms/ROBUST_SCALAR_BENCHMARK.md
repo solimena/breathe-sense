@@ -131,3 +131,8 @@ Synthetic data only; the artifact model is mine, not the vendor's. The real arti
 The USB `power` command also copied the 2488 B `LiveDiag` onto the 3072-byte USB stack, which would have overflowed it.
 
 New diagnostics: `power.memory` in `/api/v1/diag` and the dashboard technical details list the free stack at the deepest point so far for every task (control, led, lux, hrs, usb, web; bytes, flagged LOW under 512 B), plus free heap, **minimum free heap** and the largest free block; the USB command `memory` prints the same JSON. Stack protection, watchdogs and panic resets are unchanged.
+
+## ACQ-01: temporal aggregation
+
+The benchmark stream above is 1 Hz and reproduces unchanged after the pipeline moved from a 32-observation window to 1 s time bins. The assumption "about 1 Hz" is no longer needed: windows, coverage and recovery persistence are expressed in time (see `ACQUISITION_AND_TEMPORAL_WINDOWS.md`). `Scalars` is 6760 B static after the change (6296 B before).
+

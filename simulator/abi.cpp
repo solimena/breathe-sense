@@ -10,7 +10,7 @@ void lab_reset(unsigned seed) { lab.~Lab(); new (&lab) bs::Lab(seed ? seed : 1);
 double* lab_input() { return input; }
 // Additive robust-scalar export (RR block, HR block, then bypass, window ms, algorithm, RR/HR baseline medians, threshold).
 const double* lab_robust() { return lab.robust(); }
-unsigned lab_robust_size() { return 2 * 16 + 6; }
+unsigned lab_robust_size() { return 2 * bs::robust::packedFields + 7; }
 void lab_robust_bypass(unsigned on) { lab.setRobustBypass(on != 0); }
 const double* lab_step(unsigned delta) {
     bs::LabInput in;

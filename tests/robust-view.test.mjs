@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { RobustHistory, chartModel, conditionedText, defaultVisibility, flags, labInfo, labRecord, legendText, record, summaryText } from '../web/robust-view.mjs';
+import { RobustHistory, chartModel, conditionedText, defaultVisibility, flags, inspectAt, labInfo, labRecord, latestText, legendText, record, robustSpecs, summaryText } from '../web/robust-view.mjs';
 
 const rec = (seq, t, original, extra = {}) => ({ seq, t, original, mean: original, median: original, hampel: original, reference: original, mad: 0, flags: 0, count: 5, coverage: 1, ...extra });
 
@@ -51,16 +51,16 @@ test('visible summary names the algorithm, window, count, coverage and status', 
 });
 
 test('lab blocks decode to the same record shape as the device', () => {
-  const v = new Array(38).fill(NaN);
+  const v = new Array(47).fill(NaN);
   Object.assign(v, [7, 7000, 12.4, 12.5, 12.3, 12.2, 12.2, 12.1, .4, 9, .8, 2, 1, 7, 1, 0]);
   const r = labRecord(v, 0);
   assert.deepEqual(r, record([7, 7000, 12.4, 12.5, 12.3, 12.2, 12.1, .4, 1, 9, .8]));
-  v[32] = 0; v[33] = 20000; v[34] = 2; v[35] = NaN; v[36] = NaN; v[37] = 4.5;
+  v[40] = 0; v[41] = 20000; v[42] = 2; v[43] = NaN; v[44] = NaN; v[45] = 4.5; v[46] = 1000;
   const info = labInfo(v, 'rr');
   assert.equal(info.status, 'ok');
   assert.equal(info.algorithm, 'hampel');
   assert.equal(info.baseline, null);
-  assert.equal(labInfo({ ...v, 32: 1 }, 'rr').status, 'bypassed');
+  assert.equal(labInfo({ ...v, 40: 1 }, 'rr').status, 'bypassed');
 });
 
 test('backward compatibility guards: control, LED and the 40-column row do not depend on the robust pipeline', () => {
@@ -104,4 +104,40 @@ test('stack regression guards (P0 at 9180cc0): large robust data stays off small
   assert.deepEqual(stackLines({ stacks: [{ task: 'control', size: 6144, min_free: 300 }, { task: 'web', size: 12288, min_free: 4000 }] }),
     [['Stack free at deepest point · control', '300 B of 6144 B — LOW'], ['Stack free at deepest point · web', '4000 B of 12288 B']]);
   assert.deepEqual(stackLines(undefined), []);
+});
+
+// ACQ-01 chart behaviour: numeric read-out, exact inspection, labelled reference, shared axis, effective window, per-chart controls.
+test('latest values, exact inspection and the labelled reference', () => {
+  const rows = [10, 11, 12, 13].map((i, k) => ({ seq: k + 1, t: 1000 * i, original: 12 + k * .1, mean: 12, median: 12, hampel: 12 + k * .05, reference: 12.1, mad: .2, flags: 0, count: 8, coverage: 1 }));
+  const vis = { ...defaultVisibility, mean: false };
+  const m = chartModel(rows, { algorithm: 'hampel', reference: 12.1, threshold: 4.5, epsilon: .5 }, vis, { windowMs: 120000 });
+  assert.equal(m.reference, 12.1);
+  assert.deepEqual(m.latest.original, [13000, 12.3]);
+  assert.ok(Math.abs(m.latest.selected[1] - 12.15) < 1e-9);
+  const text = latestText(m, ' /min');
+  assert.match(text, /Vendor original: 12\.3 \/min/);
+  assert.match(text, /Conditioned \(selected\): 12\.2 \/min/);
+  assert.match(text, /Rolling observed reference: 12\.1 \/min/);
+  const at = inspectAt(m, 11100);
+  assert.equal(at.t, 11000);   // nearest recorded point, exact, never interpolated
+  assert.equal(at.rows.find(r => r.name === 'original').v, 12.1);
+  assert.equal(at.ageS, 2);
+});
+
+test('RR and HR share one temporal axis; the cardiac chart has no respiratory guide control', () => {
+  const h = new RobustHistory();
+  h.add('rr', [{ seq: 1, t: 100000, original: 12, flags: 0 }]);
+  h.add('hr', [{ seq: 1, t: 130000, original: 70, flags: 0 }]);
+  assert.equal(h.newest(), 130000);
+  const a = chartModel(h.rr, {}, defaultVisibility, { end: h.newest(), windowMs: 120000 }), b = chartModel(h.hr, {}, defaultVisibility, { end: h.newest(), windowMs: 120000 });
+  assert.deepEqual(a.axis, b.axis);
+  assert.ok(robustSpecs.rr.controls.includes('guide') && !robustSpecs.hr.controls.includes('guide'));
+});
+
+test('summary states nominal and effective window and marks a partial window', () => {
+  const part = summaryText({ algorithm: 'hampel', window_ms: 20000, span_ms: 8000, partial: true, bin_ms: 1000, observation_hz: 16, count: 8, observations: 130, coverage: .4, status: 'ok' });
+  for (const s of ['window 20 s nominal', '8 s effective (partial window)', '8 accepted (1 s bins) / 130 observed', 'vendor 16 Hz']) assert.ok(part.includes(s), s);
+  const full = summaryText({ algorithm: 'hampel', window_ms: 20000, span_ms: 19000, partial: false, bin_ms: 1000, count: 20, observations: 20, coverage: .95, status: 'ok' });
+  assert.ok(full.includes('19 s effective') && !full.includes('partial'));
+  assert.match(legendText({ algorithm: 'hampel', reference: 12, mad: .3 }, 'RR'), /not a physiological minimum or maximum/);
 });

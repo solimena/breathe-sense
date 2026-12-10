@@ -78,7 +78,9 @@ int main() {
     assert.equal(r.window_ms, 20000);
     assert.equal(r.baseline.established, false);
     assert.ok(Number.isFinite(r.selected));
-    assert.equal(r.records[0].length, 11);
+    assert.equal(r.records[0].length, 12);   // seq, t, original, mean, median, hampel, reference, mad, flags, count, coverage, observations
+    for (const key of ['bin_ms', 'persist_ms', 'span_ms', 'partial', 'observation_hz', 'repeat_fraction']) assert.ok(key in r, `${m}.${key}`);
+    assert.equal(r.bin_ms, 1000);
   }
   assert.equal(robust.rr.records.at(-1)[2], 0);   // the original "no estimate" value is kept, not dropped
   assert.ok(robust.rr.records.some(rec => rec[8] & 1) && robust.hr.records.some(rec => rec[8] & 1), 'suspicious flag serialized');

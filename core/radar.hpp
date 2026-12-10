@@ -1,4 +1,5 @@
 #pragma once
+#include "acquisition.hpp"
 #include "breathe.hpp"
 
 namespace bs {
@@ -91,6 +92,10 @@ public:
     Presence presence(uint64_t now) const;
     Estimate estimate(uint64_t now) const;
     Diagnostics diagnostics(uint64_t now) const;
+    // Persistent acquisition (ACQ-01): call exactly once per control tick. Advances the tracker with the provider's presence,
+    // waveform freshness and the estimator's evidence and returns its status. `established` is the colour request.
+    const acquisition::Status& acquisition(uint64_t now);
+    const acquisition::Status& acquisitionStatus() const { return tracker_.status(); }
     const RawSample& raw() const { return raw_; }
     double total = missing(), breath = missing(), cardiac = missing();
     uint32_t revision = 0, malformed = 0, duplicates = 0, gaps = 0;
@@ -124,5 +129,6 @@ private:
     uint32_t gapMs() const { return estimator_.gap(); }
     RespiratoryEstimator estimator_;
     Estimate estimate_;
+    acquisition::Tracker tracker_;
 };
 }

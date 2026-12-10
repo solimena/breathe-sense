@@ -1,7 +1,7 @@
 // Focused comparative benchmark of the robust scalar candidates (docs/algorithms/SIGNAL_PROCESSING.md section A,
 // docs/validation/VALIDATION_PLAN.md "Comparative signal-processing benchmark"). Synthetic, seeded, ground truth known.
-// Development seeds 1-5 were used to choose thresholds; held-out seeds 101-105 are reported. Vendor cadence is ASSUMED 1 Hz
-// (actual cadence unverified). Nothing here is physical accuracy evidence.
+// Development seeds 1-5 were used to choose thresholds; held-out seeds 101-105 are reported. The benchmark stream is 1 Hz (one observation per time bin);
+// since ACQ-01 the pipeline aggregates by time, so higher packet rates reduce to this case (tests/contract.cpp, robust temporal coverage). Nothing here is physical accuracy evidence.
 #include "../core/robust.hpp"
 #include <chrono>
 #include <cstdio>
@@ -55,6 +55,7 @@ void run(const Metric& m, const char* label, Params p, std::function<double(cons
             double stepStart = 0;
             for (const auto& o : data) {
                 pipe.observe(o.t, o.v, true);
+                pipe.tick(o.t + p.binMs);   // the benchmark stream is 1 Hz: one observation per 1 s time bin, closed at once
                 Record r;
                 pipe.records(seenSeq, &r, 1);
                 // records() returns oldest first with seq > since; fetch the newest one

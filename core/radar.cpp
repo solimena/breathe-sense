@@ -228,4 +228,17 @@ Diagnostics RadarProvider::diagnostics(uint64_t now) const {
     d.acquisitionGood = d.blocker == Blocker::None && signalAcquired(e);
     return d;
 }
+
+const acquisition::Status& RadarProvider::acquisition(uint64_t now) {
+    acquisition::Input in;
+    in.now = now;
+    in.presence = presence(now);
+    in.waveformFresh = raw_.any && now - raw_.rxMs <= gapMs();
+    in.waveformFinite = lastWaveFinite_;
+    in.cycles = estimate_.cycles;
+    in.periods = estimate_.periods;
+    in.pairSpread = estimate_.pairSpread;
+    in.tripleSpread = estimate_.tripleSpread;
+    return tracker_.update(in);
+}
 }

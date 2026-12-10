@@ -405,6 +405,7 @@ void controlTask(void*) {
             robustScalars.setBypass(device::robustBypassRequest.load());
             bool worked = false, due = false;
             if (!robustScalars.bypass) {
+                robustScalars.tick(now);   // closes bins that reached their duration; the vendor cadence is not assumed to be 1 Hz
                 const auto rr = radar.rawRate(), hr = radar.rawHeart();
                 worked = robustScalars.feed(rr.sequence, rr.time, rr.value, std::isfinite(rr.value) && rr.value != 0, hr.sequence, hr.time, hr.value,
                                             std::isfinite(hr.value) && hr.value != 0, diag.sessionActive && !diag.continuous && diag.stage == 0);
@@ -469,7 +470,8 @@ void controlTask(void*) {
             in.start = in.consent = true;
         }
         const auto radarDiag = radar.diagnostics(now);
-        in.signalGood = radarDiag.acquisitionGood;
+        const auto& acq = radar.acquisition(now);   // once per control tick: persistent acquisition (initial vs maintained)
+        in.signalGood = acq.established;
         auto filtered = radar.estimate(now);
         in.rate = filtered.rate;
         in.phase = filtered.phase;
@@ -574,6 +576,7 @@ void controlTask(void*) {
         diag.mix = current.guide.colorMix;
         diag.signalGood = current.guide.signalGood;
         diag.rawGood = radarDiag.acquisitionGood;
+        diag.acq = radar.acquisitionStatus();
         diag.candidate = current.guide.signalCandidate;
         diag.blocker = radarDiag.blocker;
         diag.dwellMs = current.guide.signalDwellMs;

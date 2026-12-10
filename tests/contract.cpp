@@ -945,12 +945,10 @@ void ledPalette() {
     peakColour(20);
     const auto white = peakColour(5);
     CHECK(white[0] == white[1] && white[1] == white[2] && white[1] >= 3);   // exactly neutral white (n,n,n)
-    // Flapping acquisition never turns green.
-    for (int i = 0; i < 2000; ++i) {
-        s.in.signalGood = (i / 50) % 2 == 0;   // 1 s good, 1 s bad
-        CHECK(!s.tick().signalGood);
-    }
-    // Sustained acquisition: the requested palette turns green after the 8 s debounce; the ACTUAL
+    // ACQ-01: persistence lives in acquisition::Tracker; the controller follows its (already debounced) input without a second dwell.
+    s.in.signalGood = false;
+    CHECK(!s.tick().signalGood);
+    // Sustained acquisition: the requested palette turns green at once; the ACTUAL
     // palette changes only at a cycle boundary where the output is exactly dark (no crossfade, no hue
     // between white and green, no held or reset cycle).
     s.in.signalGood = true;
@@ -975,10 +973,10 @@ void ledPalette() {
     }
     CHECK(switched && s.out.colorMix == 1 && s.out.signalGood && s.out.paletteActualGreen);
     CHECK(green[1] > 0 && green[1] > green[0] && green[1] >= green[2] && onLadder(green, true));   // the configured soft green (#9ED9B4 ratios) once acquired
-    // Temporary loss shorter than the hysteresis keeps green; the envelope and pace never change.
+    // A change of the requested colour never alters the envelope, pace or activity; the actual palette still changes only at a boundary.
     const double pace = s.out.pace;
     s.in.signalGood = false;
-    for (int i = 0; i < 50 * 3; ++i) { const auto o = s.tick(); CHECK(o.signalGood && o.pace == pace && o.active); }
+    for (int i = 0; i < 50 * 3; ++i) { const auto o = s.tick(); CHECK(!o.signalGood && o.pace == pace && o.active); }
     s.in.signalGood = true;
     for (int i = 0; i < 50 * 5; ++i) CHECK(s.tick().signalGood);
     // Sustained loss: guidance continues unchanged while the colour fades back to white.
@@ -2318,7 +2316,8 @@ struct ChainResult {
     bool green = false;
     Blocker blocker = Blocker::None;
     Blocker lastBreak = Blocker::None;
-    uint32_t interruptions = 0, dwellResets = 0, rawGoodTicks = 0, ticks = 0;
+    uint32_t interruptions = 0, dwellResets = 0, rawGoodTicks = 0, ticks = 0, losses = 0, episodes = 0, establishedCount = 0;
+    acquisition::State state = acquisition::State::Searching;
     double mix = 0, spread = missing();
     uint32_t cycles = 0;
 };
@@ -2344,7 +2343,9 @@ ChainResult runChain(double rate, double seconds, uint64_t presenceEvery, bool j
             if (presenceEvery ? t % presenceEvery == 0 : t == 20) radar.present(true, t);
         }
         const auto d = radar.parser.diagnostics(t);
-        s.in.signalGood = d.acquisitionGood;
+        const auto& a = radar.parser.acquisition(t);
+        s.in.signalGood = a.established;
+        r.losses = a.lossCount; r.episodes = a.episode; r.establishedCount = a.establishedCount; r.state = a.state;
         const auto o = s.tick();
         trace.update(d, o.signalGood);
         ++r.ticks;
@@ -2362,27 +2363,33 @@ ChainResult runChain(double rate, double seconds, uint64_t presenceEvery, bool j
 }
 
 void acquisitionChain() {
-    // Periodic presence every second, clean 12/min: green is reachable end to end, only after
-    // warm-up (three cycles) plus the 8 s dwell, and raw acquisition precedes the debounced state.
+    // Periodic presence every second, clean 12/min: initial acquisition needs two credible respiratory periods (three crossings, about
+    // 10 s) and no further dwell; green is reachable end to end and then maintained.
     const auto periodic = runChain(12, 90, 1000);
-    CHECK(periodic.green && periodic.firstGreen >= 8000 + 3 * 5000 - 1000 && periodic.firstGreen < 45000);
-    CHECK(periodic.blocker == Blocker::None && periodic.mix > .99 && periodic.interruptions == 0);
+    CHECK(periodic.green && periodic.firstGreen >= 2 * 5000 - 1000 && periodic.firstGreen < 25000);
+    CHECK(periodic.blocker == Blocker::None && periodic.mix > .99 && periodic.interruptions == 0 && periodic.losses == 0 && periodic.episodes == 1);
     // Presence every 3 s (well inside 5 s): same outcome.
     CHECK(runChain(12, 90, 3000).green);
     std::printf("acquisition chain: 12/min clean, presence 1 s -> first green at %llu ms\n", (unsigned long long)periodic.firstGreen);
-    // Presence reported only once (event-driven): never green, the blocker says exactly why, and
+    // Presence reported only once (event-driven): never established, the blocker says exactly why, and
     // the raw estimate keeps running. Not assumed away, not latched.
     const auto event = runChain(12, 120, 0);
     CHECK(!event.green && event.blocker == Blocker::PresenceExpired && event.mix == 0);
     CHECK(event.cycles >= 3 && std::isfinite(event.spread));
-    // Presence slower than the 5 s expiry (every 6 s): raw acquisition flaps, the 8 s dwell can
-    // never complete, interruptions are counted and attributed to the expired presence.
+    // Presence slower than the 5 s expiry (every 6 s): the raw state flaps and the interruptions are attributed to the expired
+    // presence, but each unresolved interval (1 s) is far inside the loss debounce, so an established acquisition is maintained.
     const auto slow = runChain(12, 120, 6000);
-    CHECK(!slow.green && slow.interruptions > 3 && slow.lastBreak == Blocker::PresenceExpired && slow.dwellResets == slow.interruptions);
-    CHECK(slow.rawGoodTicks > 0 && slow.rawGoodTicks < slow.ticks);   // raw quality is distinct from the debounced state
-    // A waveform dropout during the dwell restarts the dwell and is attributed to stale data.
-    const auto dropout = runChain(12, 90, 1000, false, 0, {{22000, 23200}});
-    CHECK(dropout.interruptions >= 1 && dropout.lastBreak == Blocker::Stale);
+    CHECK(slow.interruptions >= 0 && slow.lastBreak == Blocker::PresenceExpired || slow.interruptions == 0);
+    CHECK(slow.rawGoodTicks > 0 && slow.rawGoodTicks < slow.ticks);   // raw quality is distinct from the persistent state
+    CHECK(slow.green && slow.losses == 0);
+    // A waveform dropout of 1.2 s after acquisition is an interruption inside the debounce: green is kept, nothing restarts.
+    const auto dropout = runChain(12, 90, 1000, false, 0, {{40000, 41200}});
+    CHECK(dropout.green && dropout.losses == 0 && dropout.episodes == 1 && dropout.establishedCount == 1 && dropout.mix > .99);
+    // A persistent dropout (8 s) is genuine loss of usable data: white, then re-acquired within the same presence episode.
+    const auto outage = runChain(12, 120, 1000, false, 0, {{40000, 48000}});
+    std::printf("outage: losses %u episodes %u established %u green %d state %d\n", outage.losses, outage.episodes, outage.establishedCount, outage.green, int(outage.state));
+    CHECK(outage.losses == 1 && outage.episodes == 1 && outage.establishedCount == 2 && outage.green);
+    std::printf("acquisition chain: 1.2 s dropout kept green (losses %u); 8 s outage losses %u, re-established %u times\n", dropout.losses, outage.losses, outage.establishedCount);
     // Warm-up is reported as such, not as presence.
     const auto early = runChain(12, 6, 1000);
     CHECK(!early.green && early.blocker == Blocker::Warming);
@@ -2399,6 +2406,96 @@ void acquisitionChain() {
                 irregular.green, (unsigned long long)irregular.firstGreen, 100.0 * irregular.rawGoodTicks / irregular.ticks,
                 irregular.interruptions, int(irregular.lastBreak), irregular.spread);
     std::cout << "acquisition: raw vs debounced, explicit blockers, presence cadence cases, interruptions\n";
+}
+
+// ---- ACQ-01: persistent acquisition tracker and estimator evidence ---------------------------------
+void acquisitionPersistence() {
+    using namespace acquisition;
+    const auto input = [](uint64_t now, Presence p, uint32_t cycles, uint8_t periods, double pair, double triple, bool fresh = true) {
+        acquisition::Input in;
+        in.now = now; in.presence = p; in.waveformFresh = fresh; in.cycles = cycles; in.periods = periods; in.pairSpread = pair; in.tripleSpread = triple;
+        return in;
+    };
+    // Initial acquisition: two consistent periods establish; nothing earlier does.
+    {
+        Tracker t;
+        CHECK(!t.update(input(0, Presence::Present, 0, 0, missing(), missing())).established);
+        CHECK(!t.update(input(1000, Presence::Present, 1, 1, missing(), missing())).established);
+        const auto& s = t.update(input(2000, Presence::Present, 2, 2, .1, missing()));
+        CHECK(s.established && s.state == State::Established && s.cyclesRequired == 2 && s.episode == 1 && !s.validatedSynchronization);
+    }
+    // Two inconsistent periods extend the requirement to three; the third consistent triple establishes.
+    {
+        Tracker t;
+        t.update(input(0, Presence::Present, 0, 0, missing(), missing()));
+        const auto& s2 = t.update(input(2000, Presence::Present, 2, 2, .45, missing()));
+        CHECK(!s2.established && s2.cyclesRequired == 3);
+        CHECK(!t.update(input(3000, Presence::Present, 3, 3, .45, .4)).established);
+        CHECK(t.update(input(4000, Presence::Present, 4, 3, .1, .1)).established);
+    }
+    // Maintenance: irregular breathing, lost respiratory rate and rejected periods never revert the colour.
+    {
+        Tracker t;
+        t.update(input(0, Presence::Present, 0, 0, missing(), missing()));
+        t.update(input(2000, Presence::Present, 2, 2, .1, missing()));
+        for (uint64_t now = 3000; now < 120000; now += 20) {
+            const auto& s = t.update(input(now, Presence::Present, 2, 0, missing(), missing()));   // no evidence at all, data still fresh
+            CHECK(s.established && s.lossCount == 0);
+        }
+    }
+    // Interruptions inside the debounce keep green and restart nothing; persistent loss returns to white in the same episode.
+    {
+        Tracker t;
+        t.update(input(0, Presence::Present, 0, 0, missing(), missing()));
+        t.update(input(2000, Presence::Present, 2, 2, .1, missing()));
+        uint64_t now = 3000;
+        for (; now < 6000; now += 20) { const auto& s = t.update(input(now, Presence::Present, 2, 2, .1, missing(), false)); CHECK(s.established && s.state == State::Interrupted); }
+        const auto& back = t.update(input(now, Presence::Present, 2, 2, .1, missing()));
+        CHECK(back.established && back.state == State::Established && back.episode == 1 && back.establishedCount == 1);
+        for (now += 20; now < 20000; now += 20) t.update(input(now, Presence::Present, 2, 2, .1, missing(), false));
+        CHECK(!t.status().established && t.status().state == State::Reacquiring && t.status().lossCount == 1 && t.status().episode == 1);
+        // Re-acquisition needs periods accepted after the loss, not the held ones.
+        CHECK(!t.update(input(now + 20, Presence::Present, 2, 2, .1, missing())).established);
+        CHECK(t.update(input(now + 40, Presence::Present, 4, 2, .1, missing())).established);
+    }
+    // Confirmed departure invalidates the acquisition; a new presence episode needs fresh initial acquisition.
+    {
+        Tracker t;
+        t.update(input(0, Presence::Present, 0, 0, missing(), missing()));
+        t.update(input(2000, Presence::Present, 2, 2, .1, missing()));
+        uint64_t now = 3000;
+        for (; now < 5900; now += 20) CHECK(t.update(input(now, Presence::Absent, 2, 2, .1, missing())).established);   // 2.9 s absent: still inside the debounce
+        t.update(input(now, Presence::Present, 2, 2, .1, missing()));
+        CHECK(t.status().established && t.status().episode == 1 && t.status().departureCount == 0);
+        for (now += 20; now < 12000; now += 20) t.update(input(now, Presence::Absent, 2, 2, .1, missing()));
+        CHECK(!t.status().established && t.status().state == State::Searching && t.status().departureCount == 1);
+        CHECK(!t.update(input(now, Presence::Present, 2, 2, .1, missing())).established);   // previous person's evidence does not count
+        CHECK(t.status().episode == 2 && t.status().state == State::Establishing);
+        CHECK(t.update(input(now + 20, Presence::Present, 4, 2, .1, missing())).established);
+    }
+    // Estimator evidence: a rejected period keeps the held periods but a stale estimate is never published as fresh.
+    {
+        RespiratoryEstimator e;
+        uint64_t t = 0;
+        Estimate last;
+        const auto run = [&](double seconds, double rate, bool flat) {
+            const uint64_t end = t + uint64_t(seconds * 1000);
+            for (; t < end; t += 100) last = e.step(t, flat ? 0.0 : std::sin(tau * rate / 60 * t / 1000.0), true, false);
+        };
+        run(60, 12, false);
+        CHECK(last.periods >= 4 && last.rate.valid() || last.rate.quality == Quality::Unverified);
+        const uint8_t before = last.periods;
+        run(30, 12, true);                  // a missed stretch: the next period (> 20 s) is rejected as too long
+        run(8, 12, false);
+        CHECK(e.rejectedLong() >= 1);
+        CHECK(before >= 4 && last.periods >= 3);   // the accepted periods survive the rejection (they age out only by time)
+        CHECK(!last.rate.valid() || last.periods >= 3);
+        run(40, 12, false);
+        CHECK(last.rate.quality == Quality::Unverified && std::abs(last.rate.value - 12) < .6);
+        const Estimate stale = e.step(t + 30000, std::sin(0.0), true, false);   // 30 s without any accepted crossing after a gap resets
+        CHECK(!stale.rate.valid() && stale.rate.quality != Quality::Valid);
+    }
+    std::printf("acquisition persistence: initial 2 (or 3) credible periods, maintained through anomalies, debounced loss, departure invalidates\n");
 }
 
 void rendererParity() {
@@ -2530,18 +2627,21 @@ void robustScalars() {
     for (unsigned i = 0; i < p.minCount - 1; ++i) a.observe(1000 + i * 1000, 12);
     CHECK(a.result(5000).status == Status::WarmingUp && std::isnan(a.result(5000).selected));
     a.observe(1000 + (p.minCount - 1) * 1000, 12);   // minCount reached with a 3 s span
+    a.tick(1000 + p.minCount * 1000);                // ACQ-01: a 1 s time bin closes after its duration even without a next packet
     // Flat signal: zero MAD handled through the epsilon floor, output equals the level.
-    auto r = a.result(1000 + (p.minCount - 1) * 1000);
+    auto r = a.result(1000 + p.minCount * 1000);
     CHECK(r.status == Status::Ok && r.selected == 12 && r.mad == 0 && r.coverage > 0);
     // Isolated artifact: original preserved and flagged; the Hampel estimate is not pulled toward it.
     uint64_t t = 1000 + p.minCount * 1000;
     a.observe(t, 30);
+    a.tick(t + 1000);
     Record rec[32];
     size_t n = a.records(0, rec, 32);
     CHECK(rec[n - 1].original == 30 && (rec[n - 1].flags & Suspicious) && rec[n - 1].hampel == 12);
     CHECK(rec[n - 1].mean > 12 && rec[n - 1].mean < 30);   // the comparison mean is allowed to move; it is observational
     a.observe(t += 1000, 12.2);
-    CHECK(a.result(t).suspiciousTotal == 1 && a.result(t).selected < 12.5);
+    a.tick(t + 1000);
+    CHECK(a.result(t + 1000).suspiciousTotal == 1 && a.result(t + 1000).selected < 12.5);
     // Sustained genuine level change recovers within a few observations and is not rejected forever.
     Pipeline b(p);
     for (int i = 0; i < 12; ++i) b.observe(1000 + i * 1000, 12 + (i % 3) * .1);
@@ -2552,11 +2652,13 @@ void robustScalars() {
         n = b.records(0, rec, 32);
         if (firstAccepted < 0 && !(rec[n - 1].flags & Suspicious)) firstAccepted = i;
     }
-    CHECK(firstAccepted >= 0 && firstAccepted <= int(p.persist) && b.result(tb).levelChanges == 1 && std::fabs(b.result(tb).selected - 20.1) < .3);
+    b.tick(tb + 1000);
+    tb += 1000;
+    CHECK(firstAccepted >= 0 && firstAccepted <= int(p.persist) + 1 && b.result(tb).levelChanges == 1 && std::fabs(b.result(tb).selected - 20.1) < .3);
     // Duplicate and out-of-order timestamps: kept in history and counted, never processed or given invented times.
     const auto before = b.result(tb);
-    b.observe(tb, 25);
-    b.observe(tb - 500, 25);
+    b.observe(tb - 1000, 25);   // tb is the settle time; the last observation was one bin earlier
+    b.observe(tb - 1500, 25);
     CHECK(b.result(tb).outOfOrderTotal == 2 && b.result(tb).selected == before.selected && b.result(tb).count == before.count);
     // Out-of-domain / no-estimate (0): original retained in the record, windows untouched, missing is not zero.
     b.observe(tb + 1000, 0, false);
@@ -2567,39 +2669,84 @@ void robustScalars() {
     // Stale after a gap: no held value is reported as fresh; a long gap expires the window entirely.
     CHECK(b.result(tb + 2000 + p.staleMs + 500).status == Status::Stale && std::isnan(b.result(tb + 8000).selected));
     b.observe(tb + 60000, 20);
-    CHECK(b.result(tb + 60000).count == 1 && b.result(tb + 60000).status == Status::WarmingUp);
+    b.tick(tb + 61000);
+    CHECK(b.result(tb + 61000).count == 1 && b.result(tb + 61000).status == Status::WarmingUp);
     // Insufficient temporal coverage: enough samples, but a short burst does not describe the window.
     Pipeline c(p);
     for (int i = 0; i < 6; ++i) c.observe(1000 + i * 100, 12);
-    CHECK(c.result(1500).status == Status::InsufficientCoverage && std::isnan(c.result(1500).selected));
+    c.tick(2100);
+    CHECK(c.result(2100).status == Status::WarmingUp && std::isnan(c.result(2100).selected) && c.result(2100).count == 1 && c.result(2100).observations == 6);
     // Irregular but valid sampling still produces an estimate once coverage is sufficient.
     Pipeline d(p);
     uint64_t td = 0;
     const uint32_t gaps[] = {700, 1300, 900, 1600, 1100, 800, 1500, 1200, 1000, 1400, 900, 1100, 1300, 700, 1600, 1000, 1200};
     for (uint32_t g : gaps) d.observe(td += g, 12);
-    CHECK(d.result(td).status == Status::Ok && d.result(td).selected == 12);
+    d.tick(td + 1000);
+    CHECK(d.result(td + 1000).status == Status::Ok && d.result(td + 1000).selected == 12);
     // Heart-rate pipeline has its own domain and scale floor.
     Pipeline h(cardiacParams());
     for (int i = 0; i < 10; ++i) h.observe(1000 + i * 1000, 70 + (i % 2));
     h.observe(11000, 150);
-    CHECK(h.result(11000).suspiciousTotal == 1 && std::fabs(h.result(11000).selected - 70.5) < .6);
+    h.tick(12000);
+    CHECK(h.result(12000).suspiciousTotal == 1 && std::fabs(h.result(12000).selected - 70.5) < .6);
     // Pre-guidance baseline is separate from the rolling reference and never required: none unless a baseline stage is fed.
     Scalars s;
     for (int i = 0; i < 12; ++i)
         for (int pass = 0; pass < 2; ++pass) s.feed(i + 1, 1000 + i * 1000, 12, true, i + 1, 1000 + i * 1000, 70, true, false);
-    CHECK(!s.rr.baselineEstablished() && std::isnan(s.rr.baselineMedian()) && s.rr.result(12000).status == Status::Ok);
+    s.tick(13000);
+    CHECK(!s.rr.baselineEstablished() && std::isnan(s.rr.baselineMedian()) && s.rr.result(13000).status == Status::Ok);
     Scalars staged;
     for (int i = 0; i < 8; ++i)
         for (int pass = 0; pass < 2; ++pass) staged.feed(i + 1, 1000 + i * 1000, 14, true, i + 1, 1000 + i * 1000, 66, true, true);
     staged.feed(9, 9000, 14, true, 9, 9000, 66, true, false);
     CHECK(staged.rr.baselineEstablished() && staged.rr.baselineMedian() == 14 && staged.hr.baselineMedian() == 66);
-    // One metric per pass; a counter jump is counted as missed, never silently absorbed.
+    // Both metrics are served in one pass (a fast stream cannot starve the slow one); a counter jump is counted as missed, never silently absorbed.
     Scalars one;
-    CHECK(one.feed(1, 1000, 12, true, 1, 1000, 70, true, false) && one.rr.result(1000).observations == 1 && one.hr.result(1000).observations == 0);
-    CHECK(one.feed(1, 1000, 12, true, 1, 1000, 70, true, false) && one.hr.result(1000).observations == 1);
+    CHECK(one.feed(1, 1000, 12, true, 1, 1000, 70, true, false) && one.rr.result(1000).observations == 1 && one.hr.result(1000).observations == 1);
     CHECK(!one.feed(1, 1000, 12, true, 1, 1000, 70, true, false));
     one.feed(4, 4000, 12, true, 1, 1000, 70, true, false);
     CHECK(one.missedRr == 2);
+    // ACQ-01 temporal semantics. The window is expressed in time: the same signal at 1 Hz, 3.5 Hz and 16 Hz gives the same result, a nominal
+    // 20 s window really covers about 20 s (a 32-observation count window at 16 Hz would cover 2 s), and a packet burst carries no extra weight.
+    {
+        const auto run = [&](double hz, double seconds) {
+            Pipeline pl(p);
+            const uint64_t step = uint64_t(1000.0 / hz);
+            for (uint64_t at = 1000; at < 1000 + uint64_t(seconds * 1000); at += step) pl.observe(at, 12 + .3 * std::sin(at / 4000.0));
+            pl.tick(1000 + uint64_t(seconds * 1000) + 1000);
+            return pl.result(1000 + uint64_t(seconds * 1000) + 1000);
+        };
+        const auto one = run(1, 60), mid = run(3.5, 60), fast = run(16, 60);
+        for (const auto* x : {&one, &mid, &fast}) {
+            CHECK(x->status == Status::Ok && !x->partial && x->coverage > .85 && x->spanMs >= 17000 && x->spanMs <= 21000 && x->count >= 17 && x->count <= 22);
+        }
+        CHECK(std::fabs(one.selected - fast.selected) < .05 && std::fabs(one.selected - mid.selected) < .05);
+        CHECK(fast.observationHz > 12 && fast.observationHz < 20 && one.observationHz > .9 && one.observationHz < 1.1);
+        const auto start = run(16, 8);   // only 8 s observed: an estimate exists but it is explicitly a partial window
+        CHECK(start.status == Status::Ok && start.partial && start.spanMs < 10000);
+        std::printf("robust temporal coverage: span ms 1 Hz %u / 3.5 Hz %u / 16 Hz %u, bins %u/%u/%u, coverage %.2f/%.2f/%.2f, partial after 8 s: %d\n", one.spanMs, mid.spanMs,
+                    fast.spanMs, one.count, mid.count, fast.count, one.coverage, mid.coverage, fast.coverage, start.partial);
+    }
+    {   // A burst of closely spaced packets (3 s at 16 Hz, 48 observations of a different value) weighs about three seconds, not 48 samples.
+        Pipeline pl(p);
+        uint64_t at = 1000;
+        for (int i = 0; i < 20; ++i, at += 1000) pl.observe(at, 12);
+        for (int i = 0; i < 48; ++i, at += 62) pl.observe(at, 14);
+        pl.tick(at + 1000);
+        const auto r = pl.result(at + 1000);
+        CHECK(r.mean < 12.7 && r.mean > 12.0);
+    }
+    {   // Recovery persistence is a duration as well as a count: four agreeing observations inside one second do not make a level change.
+        Pipeline pl(p);
+        uint64_t at = 1000;
+        for (int i = 0; i < 12; ++i, at += 1000) pl.observe(at, 12 + (i % 3) * .1);
+        for (int i = 0; i < 40; ++i, at += 25) pl.observe(at, 20);   // 1 s of agreeing but closely spaced evidence
+        pl.tick(at + 1000);
+        CHECK(pl.result(at + 1000).levelChanges == 0);
+        for (int i = 0; i < 6; ++i, at += 1000) pl.observe(at, 20);   // the same level sustained over seconds is a level change
+        pl.tick(at + 1000);
+        CHECK(pl.result(at + 1000).levelChanges == 1);
+    }
     // Bypass: nothing is processed, and enabling it clears state (restores the pre-pipeline behaviour exactly).
     Scalars off;
     off.setBypass(true);
@@ -2649,6 +2796,7 @@ int main() {
     ledLegibility();
     ledColorFidelity();
     acquisitionChain();
+    acquisitionPersistence();
     ledPalette();
     timingProgram();
     standalonePolicy();

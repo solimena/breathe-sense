@@ -64,6 +64,7 @@ struct LiveDiag {
     bool rawGood = false, candidate = false;
     Blocker blocker = Blocker::NoData, lastInterruption = Blocker::None;
     uint32_t dwellMs = 0, dwellResets = 0, interruptions = 0;
+    bs::acquisition::Status acq;   // persistent acquisition (ACQ-01): initial vs maintained, anomaly debounce, episode
     uint32_t renderHz = 0, renderFrames = 0, renderWrites = 0, renderOverruns = 0, renderMaxJitterUs = 0,
              renderMaxWriteUs = 0, renderFailures = 0, renderBlocked = 0, renderLateDark = 0, renderConsecutiveFailures = 0,
              drainLimited = 0;

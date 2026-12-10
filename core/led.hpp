@@ -51,8 +51,11 @@ constexpr double startupSeconds = 6;          // upper bound of the smooth ampli
 constexpr double ambientTauUp = 8, ambientTauDown = 2;   // seconds, first-order filters (slow up, faster bounded down)
 constexpr double ambientSlewUp = .02, ambientSlewDown = .25;   // max fraction change per second
 constexpr double ambientTau = ambientTauUp, ambientSlew = ambientSlewUp;   // legacy names
-constexpr uint32_t signalUpDwellMs = 8000;    // raw acquisition must hold this long before green
-constexpr uint32_t signalDownDwellMs = 4000;  // raw loss must hold this long before white
+// ACQ-01: acquisition persistence lives in acquisition::Tracker (two credible respiratory cycles to establish, debounced loss to
+// release), so the controller's colour state follows its input without a second dwell. The former 8 s / 4 s dwells were
+// redundant once complete cycles had been observed and would only delay or flicker the colour.
+constexpr uint32_t signalUpDwellMs = 0;
+constexpr uint32_t signalDownDwellMs = 0;
 
 // Experimental scalar path (white and pure green only). The ladder code is proportional to emitted light, while
 // perceived brightness grows compressively with luminance (Stevens exponent roughly 0.33-0.5), so a linear-in-light ramp is
