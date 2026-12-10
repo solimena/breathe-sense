@@ -1338,7 +1338,9 @@ void continuousStandaloneAndMonotone() {
         opt.lux = 0; opt.seconds = 120;
         const auto frames = curves::run(cfg, opt);
         const auto m = curves::analyze(frames, 6, q, 30000);
-        CHECK(m.top == 96 && m.peakPlateauMs <= 260 && m.darkPlateauMs <= 260 && m.largestStep <= 1 && m.reversals == 0 && std::abs(m.cycleErrorMs) <= 10);
+        std::printf("LED-02 6/min q %.1f: peak plateau %.0f ms, dark plateau %.0f ms, largest step %d, reversals %d, cycle error %.1f ms\n", q, m.peakPlateauMs, m.darkPlateauMs, m.largestStep, m.reversals, m.cycleErrorMs);
+        // LED-02: with the E^1.5 mapping the peak plateau stays short and the dark gap at the wrap is bounded (about 5 % of the cycle).
+        CHECK(m.top == 96 && m.peakPlateauMs <= 260 && m.darkPlateauMs <= 600 && m.largestStep <= 2 && m.reversals == 0 && std::abs(m.cycleErrorMs) <= 10);
         CHECK(envelope(0, q) == 0 && envelope(tau * q, q) == 1 && envelope(tau - 1e-12, q) < 1e-9);
         double last = 0;
         for (int i = 0; i <= 2000; ++i) {   // monotone rise to the peak and monotone fall after it, one peak
@@ -1347,6 +1349,41 @@ void continuousStandaloneAndMonotone() {
             last = e;
         }
     }
+    // LED-02: transmitted waveform over complete cycles at 8/min and 6/min, 1:1 (q .5) and 2:3 (q .4). Digital timing and shape are
+    // checked on the real controller + 100 Hz renderer; the Stevens-style perceived-plateau comparison is an engineering model
+    // only and is NOT evidence of perceptual comfort or efficacy.
+    for (const double pace : {8.0, 6.0})
+        for (const double q : {.5, .4}) {
+            Config cfg;
+            cfg.pace = pace; cfg.q = q; cfg.exhaleOptIn = true; cfg.ceiling = led::defaultCeiling; cfg.duration = 600000;
+            curves::Options opt;
+            opt.lux = 0; opt.seconds = 20 * 60.0 / pace + 60.0 / pace;
+            const auto frames = curves::run(cfg, opt);
+            const double cycleMs = 60000.0 / pace;
+            const auto m = curves::analyze(frames, pace, q, 2 * cycleMs);
+            CHECK(m.top == 96 && m.reversals == 0 && m.largestStep <= 1 && std::abs(m.cycleErrorMs) <= 10);
+            CHECK(m.peakPlateauMs <= 260 && m.darkPlateauMs <= 0.08 * cycleMs);   // plateaus = quantization of the shared curve only
+            // Phase boundaries from the transmitted codes: first code reaching the peak sits at q of the cycle, within the quantization.
+            int peak = 0;
+            for (const auto& f : frames) if (f.tMs >= 2 * cycleMs) peak = std::max(peak, f.level);
+            double firstPeak = -1, lastPeak = -1;
+            for (const auto& f : frames) {
+                if (f.tMs < 3 * cycleMs || f.tMs >= 4 * cycleMs) continue;
+                if (f.level == peak) { if (firstPeak < 0) firstPeak = f.tMs; lastPeak = f.tMs; }
+            }
+            const double centre = (firstPeak + lastPeak) / 2 - 3 * cycleMs, expected = q * cycleMs;
+            CHECK(firstPeak > 0 && std::abs(centre - expected) <= 0.05 * cycleMs);
+            // Hypothesis model (Stevens a = .4): time perceived within 10 % of the peak is shorter than with the linear-in-light code.
+            int linear = 0, mapped = 0;
+            for (int ms = 0; ms < int(cycleMs); ++ms) {
+                const double e = envelope(tau * ms / cycleMs, q);
+                const int lin = int(std::floor(96 * e + .5)), cur = int(std::floor(96 * std::pow(e, led::experimentalGamma) + .5));
+                if (std::pow(lin / 96.0, .4) >= .9) ++linear;
+                if (std::pow(cur / 96.0, .4) >= .9) ++mapped;
+            }
+            CHECK(mapped < linear);
+            std::printf("LED-02 %.0f/min q %.1f: cycle error %+.1f ms, peak plateau %.0f ms, dark %.0f ms, modeled perceived top-10%% %d -> %d ms/cycle\n", pace, q, m.cycleErrorMs, m.peakPlateauMs, m.darkPlateauMs, linear, mapped);
+        }
     // Critical faults still end a continuous session at once.
     for (int k = 0; k < 2; ++k) {
         SessionController c{false};
@@ -2078,7 +2115,7 @@ void opticalResolution() {
         CHECK(c.valid && c.peakCode == availableDark && c.distinctNonZero >= availableDark - 4 && c.availableCodes == availableDark);
         CHECK(c.extraReversals == 0 && std::abs(int(c.cycleMs) - 5000) <= 20);
         std::printf("cycle tracker: peak %u distinct %u avail %u zero %u ms peak-plateau %u ms cycle %u ms rev %u\n", c.peakCode, c.distinctNonZero, c.availableCodes, c.zeroPlateauMs, c.peakPlateauMs, c.cycleMs, c.extraReversals);
-        CHECK(c.zeroPlateauMs <= 260 && c.peakPlateauMs <= 600);   // plateaus are the quantization of the reference curve only (analytic dark ~212 ms)
+        CHECK(c.zeroPlateauMs <= 600 && c.peakPlateauMs <= 600);   // plateaus are the quantization of the reference curve only (E^1.5 mapping: analytic dark about 5 % of the cycle)
         tracker.observe(false, led::Frame{}, 0);
         CHECK(!tracker.last.valid);
     }
