@@ -35,6 +35,8 @@ Use PASS / FAIL / NOT RUN / N/A with reason; link CI run/commit and test or arti
 ## Planned consistency checks
 
 Candidates: links/anchors, requirement ID existence, named test references, configuration/schema compatibility and safety-invariant tests. Not implemented here; CI and classifier unchanged. Automation cannot certify semantic consistency or scientific validity. Manual conformity review mandatory; add useful checks in a separately reviewed task.
+| [ADR-006 (proposed)](../adr/ADR-006_BENCH_LED_PALETTE_AND_COMFORT_CEILING.md), [LED rendering](../product/LED_RENDERING_DESIGN.md) | core/led.*, core/breathe.*, core/radar.*, firmware/main.cpp, firmware/web.cpp, web/device-view.mjs, web/app.mjs | AC02–07, AC09, AC13–14 | tests/contract.cpp (ledCeilingAndAmbient, ledShape, ledPalette, ledStop, rendererParity, radarTiming, slowObservation, presenceAndRawDiagnostics, ambientEstimator, presenceMultiTargetAndReacquisition, radarInvalidFramesAndTiming, ledLumaBoundAndTransport, ledColorFidelity, acquisitionChain), tests/device-view.test.mjs, parity, browser; optics, PWM, self-illumination and renderer rate NOT RUN physically |
+
 
 ## Proposed robust estimation trace (2026-12-09)
 
@@ -49,3 +51,30 @@ Research planning only; not implementation coverage. Coordinate with [PR #26](ht
 
 All planned assertions/physical checks NOT RUN. No code or schema changes in the documentation PR. Reconcile concurrent traceability edits at merge and avoid duplicate issues.
 
+
+## Issues #20, #23, #24 increment (software verification only)
+
+| Requirement | Implementation | Verification (host/CI) | Not run |
+|---|---|---|---|
+| #20 pure green/white, scalar γ 0.75, boundary palette commit | `core/led.hpp`, `core/led.cpp`, `core/breathe.cpp` | `contract`: ledLegibility, ledPalette, ledColorFidelity, ledStop, rendererParity | Optical measurement, human legibility |
+| #20 ambient-adaptive map, no startup flash | `led::ambientFraction`, controller slews | `contract`: ledAmbientAdaptive | BH1750 self-illumination, flicker |
+| #23 one-shot standalone autostart, pending-start arbitration | `core/standalone.hpp` (`decide`, `StartupArbiter`), `firmware/standalone_nvs.hpp`, `firmware/main.cpp`, `/api/v1/standalone`, USB `disarm` | `contract`: standaloneAutostart, standaloneStartupOrchestration; `tests/firmware-policy.test.mjs` (Wi-Fi/NVS source guards) | NVS error paths, reset classification, STOP timing at boot, bounded dark first frame on hardware; recurring policy |
+| #24 fallback + 1:1 → 2:3 → 1:1 program | `Config::program`, controller | `contract`: timingProgram | Lab UI protocol comparison table, parity ABI inputs (not yet added) |
+
+All physical and clinical checks NOT RUN.
+
+## Product-behaviour remediation (owner test failure 2026-12-09; ADR-006 Amendment 4, ADR-007; software verification only)
+
+| Requirement | Implementation | Verification (host/CI) | Not run |
+|---|---|---|---|
+| Always-lit withdrawn; zero endpoint restored; laboratory floor and dithering default off | `Config::minimum`/`dither` defaults, `led::Renderer`, `scalarTarget` | `contract`: breathingCorrectness, laboratoryFloorOption, ledShape, rendererParity; AC-LED01, AC-LED04 | Optical smoothness, flicker, A/B on the LED |
+| Reference breathing model, one authoritative phase, no discarded time, wrap not clamp, snapshot ordering | `envelope()`, `SessionController::step` (full dt), `Renderer::evaluate` (skew, wrap), `ledTask` (snapshot before clock) | `contract`: breathingCorrectness (model cases, long-run phase, jitter, delayed/future snapshots) | Scheduler behaviour on the target |
+| Startup ramp bounded to the first inhalation; ambient cap raised at boundaries only | `led::startupGain(t, Ti)`, controller cap latch | `contract`: breathingCorrectness, ledAmbientAdaptive, ledCeilingAndAmbient | BH1750 self-illumination |
+| Colour fidelity, fallback, degradation never terminates; absence audit | controller (unchanged), `terminationSemantics` | `contract`: terminationSemantics, ledColorFidelity, ledPalette; AC-LED02 | Radar absence behaviour for a still person |
+| Recurring standalone USB startup, reset semantics, persistent policy, no restart | `core/standalone.hpp` v3, `StartupArbiter`, `firmware/main.cpp`, `firmware/standalone_nvs.hpp`, `/api/v1/standalone*`, USB `standalone*`; ADR-007 | `contract`: standalonePolicy, standaloneStartupOrchestration; `firmware-policy.test.mjs`; AC-SA01, AC-SA02 | Cold start, replug, reset classes, STOP, power restoration |
+| Persistent diagnostics, expected vs unexpected dark | `led::DarkLog`, `DarkCause`, `LiveDiag`, `web/device-view.mjs`; AC-LED03 | `device-view.test.mjs`, contract | Real cause of the earlier stop |
+| Power: idle polling removed, load/wake/heap/die-temperature telemetry, runbook | `firmware/main.cpp`, `web.cpp`, `ble.cpp`, `web/device-view.mjs`; [power audit](../hardware/POWER_THERMAL_AUDIT.md); AC-PWR01 | source guards, dashboard tests | Electrical power, enclosure temperature (AC-PWR02) |
+
+All physical, optical, thermal and clinical checks NOT RUN.
+| Final LED fluidity and dashboard remediation (ADR-006 Amendment 5): ladder quantization, single palette from two HEX constants, brightness constants, timing and cycle diagnostics, responsive dashboard | `core/led.hpp/.cpp`, `core/breathe.*`, `firmware/main.cpp`, `firmware/web.cpp`, `web/device.html`, `web/app.mjs`, `web/device-view.mjs`, `web/style.css` | `contract`: ledOpticalResolution, ledColorFidelity, rendererParity; `tools/led_profiles.cpp`; node `device-view`/`firmware-policy`; `tests/browser-dashboard.mjs`; physical results NOT RUN |
+| Robust vendor RR/HR conditioning (observational, bypassable, originals preserved) | `core/robust.hpp`, `core/radar.*` (additive raw accessors), `firmware/main.cpp`, `firmware/web.cpp`, `simulator/lab.*`, `web/robust-view.mjs`; [benchmark](../algorithms/ROBUST_SCALAR_BENCHMARK.md) | `robustScalars()` in contract, `robust-view.test.mjs`, dashboard and lab browser checks | Physical accuracy, on-device cost, renderer cadence (NOT RUN) |

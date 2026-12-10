@@ -1,4 +1,8 @@
+import { RobustHistory, conditionedText, defaultVisibility, summaryText } from './robust-view.mjs';
+import { acquisitionLines, compactDiagnostics, drawLedCurve, guidanceText, hexOk, mainChartIds, secondaryChartIds, duration, firmwareText, ledLines, ledText, powerLines, renderCharts, sessionElapsed, sessionLines, signalLabels, standaloneText, swatches } from './device-view.mjs';
 import { csv, modes, qualities, readSession, reasons, samples, show, summarize, validate } from './report.mjs';
+let diagRows = [];
+const robustHistory = new RobustHistory(), robustVisibility = { ...defaultVisibility };
 export const $ = id => document.getElementById(id);
 export function node(tag, text = '') {
   const el = document.createElement(tag);
@@ -13,18 +17,26 @@ export function download(name, text, type = 'application/json') {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-export function live(row, previous) {
+let lastLive = null;
+export function live(row, previous, diag = null) {
+  lastLive = { row, rows: previous, diag };
   $('state').textContent = modes[row[1]] ?? 'Unknown';
   if (row[2]) $('reason').textContent = reasons[row[2]];
   if ($('light')) $('light').style.backgroundColor = `rgb(${row.slice(14, 17).join(' ')})`;
+  const elapsed = diag ? sessionElapsed(diag, row[0]) : null;
+  const total = diag?.session?.duration_ms;
+  const continuous = diag?.session?.active && diag.session.continuous;
+  const remaining = continuous ? 'Continuous' : diag?.session?.active && Number.isFinite(elapsed) && total ? Math.max(0, total - elapsed) : null;
   const values = [
-    ['Time (s)', show(row[0] / 1000)], ['Guide breaths/min', show(row[3])],
-    ['Radar breaths/min', show(row[6])], ['Radar HR', show(row[8], 0)], ['BLE HR', show(row[9], 0)],
+    ['Guide breaths/min', show(row[3])], ['Estimated breaths/min', row.length === 40 ? show(row[38]) : show(row[6])],
+    ['Radar breaths/min (original)', show(row[6])], ['Conditioned breaths/min', diag?.robust ? conditionedText(diag.robust.rr) : '—'],
+    ['Radar HR (original)', show(row[8], 0)], ['Conditioned HR', diag?.robust ? conditionedText(diag.robust.hr, 0) : '—'], ['BLE HR', show(row[9], 0)],
     ['HR difference', Number.isFinite(row[8]) && Number.isFinite(row[9]) ? show(row[9] - row[8], 0) : '—'],
+    ['Elapsed', diag ? duration(elapsed) : show(row[0] / 1000) + ' s'], ['Remaining', remaining === null ? '—' : typeof remaining === 'string' ? remaining : duration(remaining)],
     ['Phase quality', qualities[row[20]]], ['BLE quality', qualities[row[21]]]
   ];
   if (row.length === 40) values.push(['Presence', ['Unknown', 'Present', 'Absent'][row[30]]],
-    ['Radar rate quality', qualities[row[28]]], ['Estimated breaths/min', show(row[38])], ['Lux', show(row[31], 0)],
+    ['Radar rate quality', qualities[row[28]]], ['Lux', show(row[31], 0)],
     ['Dropped / raw', `${row[32]} / ${row[33]}`], ['Malformed / gaps', `${row[34]} / ${row[35]}`],
     ['Radar revision', row[39] ? row[39].toString(16) : '—']);
   $('stats').replaceChildren(...values.map(([label, value]) => {
@@ -32,7 +44,11 @@ export function live(row, previous) {
     div.append(node('span', label), node('strong', value ?? '—'));
     return div;
   }));
-  plots($('plots'), previous);
+  if (row.length === 40 && document.body.dataset.mode === 'device') {
+    renderCharts($('plots-main'), previous, { diag: diagRows, robust: diag?.robust ? { history: robustHistory, info: diag.robust, visibility: robustVisibility } : null }, mainChartIds);
+    renderCharts($('plots-secondary'), previous, { diag: diagRows }, secondaryChartIds);
+  }
+  else plots($('plots'), previous);
 }
 
 const colors = ['#246c51', '#306d9c', '#c15037'];
@@ -214,6 +230,8 @@ if (document.body.dataset.mode === 'device') {
   let liveRows = [];
   const render = reportPanel(false);
   const showError = error => { $('message').textContent = error.message; };
+  const robustRender = () => { if (lastLive) live(lastLive.row, lastLive.rows, lastLive.diag); };
+  document.addEventListener('robustvisibility', robustRender);
   async function api(path, data) {
     const headers = { Authorization: 'Bearer ' + token };
     if (data) headers['X-BreatheSense'] = '1';
@@ -230,10 +248,71 @@ if (document.body.dataset.mode === 'device') {
       const row = JSON.parse(data.slice(6));
       liveRows.push(row);
       liveRows = liveRows.slice(-120);
-      live(row, liveRows);
+      live(row, liveRows, diag);
+      {
+        try { const next = await (await api('diag')).json(); if (next?.radar) {
+            diag = next;
+            robustHistory.ingestDiag(next.robust);
+            const phase = next.radar.estimate?.phase?.value;
+            diagRows.push([next.now_ms, Number.isFinite(phase) ? phase : NaN]);
+            diagRows = diagRows.slice(-120);
+          } } catch { /* older firmware or fixture: keep last */ }
+      }
+      renderDiag(row[0]);
+      if ($('tech-led').open) api('ledcurve').then(r => r.json()).then(curve => drawLedCurve($('led-curve'), curve)).catch(() => {});
+      if (updates % 30 === 0) api('standalone').then(standaloneShow).catch(() => {});   // policy state, refreshed every ~30 reads
       if (updates++ % 3 === 0) await discover();
     } catch (error) { showError(error); }
     finally { reading = false; }
+  }
+  let diag = null;
+  function renderDiag(rowNow) {
+    if (!diag?.radar) return;
+    const [title, why] = signalLabels[diag.radar.signal] ?? [String(diag.radar.signal), ''];
+    $('acq').textContent = `${title}${diag.radar.acquisition_good ? ' · signal acquired (green only means acquisition quality)' : ''}`;
+    $('acq-why').textContent = why;
+    const elapsed = sessionElapsed(diag, rowNow);
+    $('session-info').textContent = `${diag.session.active ? 'Session active' : 'No active session'} · session elapsed ${duration(elapsed)} · device uptime ${duration(diag.session.uptime_ms)}` +
+      (!diag.session.active && diag.session.terminated_at_ms ? ` · last ended: ${reasons[diag.session.termination_reason] ?? 'unknown'}` : '');
+    $('led-text').textContent = ledText(diag.led);
+    for (const [id, lines] of [['session-detail', sessionLines(diag, rowNow)], ['led-detail', ledLines(diag)], ['power-detail', powerLines(diag)]]) {
+      $(id).replaceChildren(...lines.map(([label, value]) => {
+        const div = node('div');
+        div.append(node('span', label), node('strong', value));
+        return div;
+      }));
+    }
+    $('guidance-text').textContent = guidanceText(diag);
+    const g = diag.led?.guidance;
+    if (hexOk(g?.white)) $('swatch-white').style.backgroundColor = g.white;
+    if (hexOk(g?.green)) $('swatch-green').style.backgroundColor = g.green;
+    $('acq-detail').replaceChildren(...acquisitionLines(diag).map(([label, value]) => {
+      const div = node('div');
+      div.append(node('span', label), node('strong', value));
+      return div;
+    }));
+    const sw = swatches(diag.led);
+    $('led-literal').style.backgroundColor = sw.literal;
+    $('led-hue').style.backgroundColor = sw.hue;
+    $('firmware').textContent = firmwareText(diag.firmware_report);
+    if (diag.robust) {
+      const r = diag.robust;
+      $('robust-info').textContent = `${r.bypassed ? 'Bypassed (diagnostic)' : 'Active'} · RR: ${summaryText(r.rr)} · HR: ${summaryText(r.hr)}`;
+      $('robust-toggle').textContent = r.bypassed ? 'Enable conditioning' : 'Bypass conditioning';
+      $('robust-toggle').setAttribute('aria-pressed', String(!!r.bypassed));
+      $('robust-detail').replaceChildren(...[['Pipeline cost', `${r.cost_us.last} µs last · ${r.cost_us.max} µs max per control pass`],
+        ['RR suspicious / out of domain / out of order', `${r.rr.suspicious_total} / ${r.rr.out_of_domain_total} / ${r.rr.out_of_order_total}`],
+        ['HR suspicious / out of domain / out of order', `${r.hr.suspicious_total} / ${r.hr.out_of_domain_total} / ${r.hr.out_of_order_total}`],
+        ['RR level changes accepted', String(r.rr.level_changes)], ['HR level changes accepted', String(r.hr.level_changes)],
+        ['RR reference (observed, rolling)', `${show(r.rr.reference)} · scaled MAD ${show(r.rr.mad, 2)}`], ['HR reference (observed, rolling)', `${show(r.hr.reference)} · scaled MAD ${show(r.hr.mad, 2)}`],
+        ['Pre-guidance baseline RR / HR', `${r.rr.baseline.established ? show(r.rr.baseline.median) : 'none (not required)'} / ${r.hr.baseline.established ? show(r.hr.baseline.median) : 'none (not required)'}`]
+      ].map(([label, value]) => { const div = node('div'); div.append(node('span', label), node('strong', value)); return div; }));
+    }
+    $('diag-list').replaceChildren(...compactDiagnostics(diag).map(([label, value]) => {
+      const div = node('div');
+      div.append(node('span', label), node('strong', value));
+      return div;
+    }));
   }
   async function history() {
     const list = await (await api('history')).json();
@@ -271,12 +350,21 @@ if (document.body.dataset.mode === 'device') {
     const data = { pace: $('pace').value };
     for (const id of ['consent', 'record', 'raw', 'evaluation']) data[id] = +$(id).checked;
     data.longExhale = +$('long-exhale').checked;
+    if ($('ceiling').value) data.ceiling = $('ceiling').value;
+    if ($('minimum').value) data.minimum = $('minimum').value;
+    data.dither = $('dither').checked ? '1' : '0';   // laboratory A/B only, default off
     api('start', data).then(() => {
       $('consent').checked = $('record').checked = $('raw').checked = false;
       $('message').textContent = 'Start accepted.';
     }).catch(showError);
   };
-  $('stop').onclick = () => api('stop', {}).catch(showError);
+  for (const id of ['stop', 'stop2']) $(id).onclick = () => api('stop', {}).catch(showError);
+  const standaloneShow = async response => { $('sa-status').textContent = standaloneText(await response.json()); };
+  $('sa-enable').onclick = () => api('standalone', { pace: $('sa-pace').value, consent: $('sa-consent').checked ? '1' : '0', risk: $('sa-risk').checked ? '1' : '0' })
+    .then(standaloneShow).catch(showError);
+  $('sa-disable').onclick = () => api('standalone/disable', {}).then(standaloneShow).catch(showError);
+  $('sa-default').onclick = () => api('standalone/default', {}).then(standaloneShow).catch(showError);
+  $('robust-toggle').onclick = () => api('robust', { mode: diag?.robust?.bypassed ? 'on' : 'off' }).catch(showError);
   $('discomfort').onclick = () => api('stop', { discomfort: 1 }).catch(showError);
   $('scan').onclick = () => api('ble', { command: 'scan' }).then(discover).catch(showError);
   $('forget').onclick = () => api('ble', { command: 'forget' }).then(discover).catch(showError);

@@ -97,6 +97,10 @@ Metric bleRate(uint64_t now) {
     return value;
 }
 
+// The BLE task sleeps (blocked on a notification, no polling wakeups) until a scan/selection/disable request arrives or,
+// once the stack has been explicitly initialized, polls at 10 Hz as before. The stack is never initialized by default.
+void wakeBle() { if (bleTask) xTaskNotifyGive(bleTask); }
+
 void bleDeactivate() {
     portENTER_CRITICAL(&lock);
     ++generation;
@@ -104,6 +108,7 @@ void bleDeactivate() {
     provider.disconnect();
     status = "disabled";
     portEXIT_CRITICAL(&lock);
+    wakeBle();
 }
 
 bool scanBle() {
@@ -111,6 +116,7 @@ bool scanBle() {
     const bool allowed = !scanning;
     if (allowed) request = limit + 1;
     portEXIT_CRITICAL(&lock);
+    if (allowed) wakeBle();
     return allowed;
 }
 
@@ -119,6 +125,7 @@ bool selectBle(unsigned id) {
     const bool allowed = id && id <= count && !scanning;
     if (allowed) request = id;
     portEXIT_CRITICAL(&lock);
+    if (allowed) wakeBle();
     return allowed;
 }
 
@@ -152,6 +159,7 @@ void runBle(void*) {
     uint64_t retryAt = 0;
     constexpr unsigned backoff[] = {1000, 2000, 4000, 8000, 15000};
     for (;;) {
+        ++wakesBle;
         portENTER_CRITICAL(&lock);
         const auto action = request;
         const auto permit = generation;
@@ -159,7 +167,7 @@ void runBle(void*) {
         if (action && action <= count) peer = candidates[action - 1].address;
         portEXIT_CRITICAL(&lock);
         if (action == limit + 2 && !client) {
-            vTaskDelay(pdMS_TO_TICKS(100));
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);   // nothing was ever initialized: sleep until the next request
             continue;
         }
         if (action && !client) {
@@ -237,7 +245,8 @@ void runBle(void*) {
                 changeStatus("connected");
             }
         }
-        vTaskDelay(pdMS_TO_TICKS(100));
+        if (client) vTaskDelay(pdMS_TO_TICKS(100));        // stack initialized by an explicit request: poll as before
+        else ulTaskNotifyTake(pdTRUE, portMAX_DELAY);       // default: no wakeups at all until a request arrives
     }
 }
 }

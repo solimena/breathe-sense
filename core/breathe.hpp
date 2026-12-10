@@ -4,11 +4,18 @@
 #include <cmath>
 #include <cstdint>
 
+#include "led.hpp"
+
 namespace bs {
 constexpr double pi = 3.14159265358979323846;
 constexpr double tau = 2 * pi;
 inline double missing() { return NAN; }
 inline double wrap(double radians) { return std::remainder(radians, tau); }
+
+// Measurement domain (breaths/min). The specified range stays 5-35 for controller gating and the
+// physical guide floor. The observation domain is extended downward so slow spontaneous breathing
+// (4 and 4.5/min, 15 and 13.3 s cycles) can be observed and explicitly labelled unverified.
+constexpr double specifiedRateMin = 5, observedRateMin = 3, observedRateMax = 35;
 
 enum class Quality { Missing, Unverified, Valid, Invalid, Stale };
 enum class Presence { Unknown, Present, Absent };
@@ -28,14 +35,30 @@ struct Estimate {
     Metric rate, phase;
     double filtered = missing();
     double cycleSeconds = missing();
+    double periodSpread = missing();   // median absolute deviation / median of recent cycle lengths
     uint32_t cycles = 0;
 };
+// Instantaneous estimator acquisition test used only to choose the bench colour. It never
+// authorizes control, adaptation or any claim of validated phase.
+inline bool signalAcquired(const Estimate& e, double spreadMax = .25) {
+    return std::isfinite(e.rate.value) && e.rate.quality != Quality::Invalid &&
+           e.rate.quality != Quality::Stale && e.rate.quality != Quality::Missing &&
+           e.rate.value >= observedRateMin && e.rate.value <= observedRateMax && e.cycles >= 3 &&
+           std::isfinite(e.periodSpread) && e.periodSpread <= spreadMax;
+}
 
 class RespiratoryEstimator {
 public:
     Estimate step(uint64_t now, double displacement, bool usable, bool calibrated);
-    void reset() { *this = {}; }
+    // Counters survive reset(): they are diagnostics of WHY cycles were not accepted (periods outside 60/35..60/5 s clear the history).
+    void reset() { const auto gap = gap_, shortCount = rejectedShort_, longCount = rejectedLong_; *this = {}; gap_ = gap; rejectedShort_ = shortCount; rejectedLong_ = longCount; }
+    uint32_t rejectedShort() const { return rejectedShort_; }   // period shorter than the fastest supported rate (false crossings)
+    uint32_t rejectedLong() const { return rejectedLong_; }     // period longer than the slowest supported rate (missed crossing)
+    // Gap beyond which consecutive samples are not bridged. Chosen from measured frame cadence.
+    void setGap(uint32_t ms) { gap_ = ms < 200 ? 200 : ms; }
+    uint32_t gap() const { return gap_; }
 private:
+    uint32_t gap_ = 700, rejectedShort_ = 0, rejectedLong_ = 0;
     uint64_t last_ = 0, crossing_ = 0;
     double drift_ = 0, filtered_ = 0;
     bool initialized_ = false, armed_ = false;
@@ -50,6 +73,25 @@ struct Config {
     uint32_t duration = 300000, baseline = 0, post = 0;
     uint32_t dwell = 30000, recovery = 10000, loss = 2000;
     bool adaptive = false, exhaleOptIn = false;
+    // Continuous standalone guidance (owner directive 2026-12-09 23:12): no deadline, never ended by absence, missing
+    // data or unreliable acquisition. Fixed guidance only (never adaptive). STOP, discomfort, faults and clock faults still end it.
+    bool continuous = false;
+    // Bench optical profile. Production keeps the binding blue/green policy. The ceiling is a
+    // gray-equivalent luminance code bounded independently of ambient compensation.
+    double ceiling = led::defaultCeiling;
+    // LABORATORY options (bench palette), both off by default after the owner rejected always-lit guidance
+    // (ADR-006 Amendment 4): `minimum` is an optional floor as a fraction of the permitted peak (0 = natural zero
+    // endpoint, otherwise labMinFraction-style 0.02..0.5), `dither` the renderer's temporal accumulation A/B.
+    double minimum = led::defaultMinFraction;
+    bool dither = false;
+    // Research-only open-loop timing program (issue #24, ADR-004 research): a preauthorized,
+    // deterministic 1:1 -> 2:3 -> 1:1 schedule at a CONSTANT frequency. Complete-cycle counts, not
+    // a response to any measurement. Needs exhaleOptIn and a controller built with research
+    // permission; the physical firmware controller refuses it (InvalidConfig).
+    struct TimingProgram {
+        bool enabled = false, repeat = false;
+        uint32_t balancedCycles = 6, exhaleCycles = 6;   // synthetic comparison candidates, not a dose
+    } program;
     bool valid() const;
 };
 
@@ -62,6 +104,8 @@ struct Input {
     double lux = missing();
     bool start = false, consent = false, stop = false, discomfort = false;
     bool fault = false, comfort = false, previousPace = false;
+    bool signalGood = false;   // instantaneous acquisition candidate; debounced in the controller
+    bool returnTiming = false; // research program: ramp back to the accepted 1:1 timing at <= .02 per cycle
 };
 
 struct Output {
@@ -71,6 +115,20 @@ struct Output {
     double pace = missing(), phase = missing(), target = missing();
     double previousTarget = missing(), error = missing(), brightness = 0;
     double brightnessCap = 0;
+    double colorMix = 0, ceilingLuma = 0, ambientLuma = 0, startupGain = 0;
+    bool signalGood = false;   // debounced acquisition quality (colour only; not validation)
+    // Debounce evidence: the raw instantaneous candidate, how long it has held its value, and how
+    // many times it was lost before the up-dwell completed.
+    bool signalCandidate = false;
+    // Experimental scalar path: requested and actual palette (the actual one changes only at a cycle
+    // boundary, at exact dark), the transmitted level and the number of lit codes available.
+    bool paletteRequestedGreen = false, paletteActualGreen = false, palettePending = false, legible = false;
+    uint32_t levelsAvailable = 0, level = 0;
+    double levelTarget = 0;   // fractional target in transmitted codes (requested), before quantization
+    // Research timing program stage (0 none, 1 balanced, 2 ramp to 2:3, 3 2:3, 4 ramp back, 5 returned/done) and completed cycles.
+    uint8_t programStage = 0;
+    uint32_t programCycles = 0;
+    uint32_t signalDwellMs = 0, signalDwellResets = 0;
     double inhaleFraction = missing(), requestedTiming = missing(), acceptedTiming = missing();
     std::array<uint8_t, 3> rgb{};
     bool active = false, closedLoop = false;
@@ -85,6 +143,8 @@ public:
     explicit SessionController(bool adaptiveAllowed, bool researchAllowed = false)
         : adaptiveAllowed_(adaptiveAllowed), researchAllowed_(researchAllowed) {}
     Output step(const Input& input, const Config& config, uint64_t now);
+    // Colour ladders (default: the guidance constants in core/led.hpp). Tests may substitute ladders of other HEX colours.
+    void setGuidance(const led::Ladder* white, const led::Ladder* green) { white_ = white ? white : &led::whiteLadder; green_ = green ? green : &led::greenLadder; }
 private:
     const bool adaptiveAllowed_, researchAllowed_;
     bool timingResearch_ = false;
@@ -96,7 +156,16 @@ private:
     bool ticked_ = false, absenceSeen_ = false, validSeen_ = false, invalidSeen_ = false;
     bool dwelling_ = false, active_ = false, comfort_ = false, recovering_ = false;
     double phase_ = 0, pace_ = 0, goal_ = 0, accepted_ = 0, previousAccepted_ = 0;
-    double color_ = 0, lux_ = 10;
+    double capApplied_ = 0;   // ambient-limited cap in effect: raised only at cycle boundaries, lowered at once
+    bool capValid_ = false;
+    uint64_t candidateSince_ = 0;
+    uint32_t dwellResets_ = 0;
+    bool paletteGreen_ = false, programActive_ = false, programReturn_ = false;
+    uint8_t programStage_ = 0;
+    uint32_t programStageCycles_ = 0, programCycles_ = 0, programStep_ = 0;
+    bool candidate_ = false, good_ = false;
+    const led::Ladder* white_ = &led::whiteLadder;
+    const led::Ladder* green_ = &led::greenLadder;
 };
 
 struct HrsMeasurement {

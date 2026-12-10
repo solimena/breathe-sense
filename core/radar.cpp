@@ -1,4 +1,5 @@
 #include "radar.hpp"
+#include <algorithm>
 #include <cstring>
 
 namespace bs {
@@ -21,7 +22,8 @@ float float32(const uint8_t* p) {
 }
 }
 
-RadarFrame RadarProvider::feed(uint8_t byte, uint64_t now) {
+RadarFrame RadarProvider::feed(uint8_t byte, uint64_t now, uint32_t uncertaintyMs) {
+    uncertainty_ = uncertaintyMs;
     if (size_ && now - lastByte_ > 100) {
         ++gaps;
         size_ = 0;
@@ -52,9 +54,17 @@ RadarFrame RadarProvider::feed(uint8_t byte, uint64_t now) {
     }
     lastId_ = id;
     lastType_ = type;
-    const auto scalar = [now](float value, double low, double high) -> Timed {
-        if (!std::isfinite(value) || value < low || value > high)
+    lastFrame_ = now;
+    // Vendor firmware reports 0 when it has no estimate; that is missing, not a measurement.
+    const auto scalar = [this, now](float value, double low, double high) -> Timed {
+        if (std::isfinite(value) && value == 0) {
+            ++scalarNoEstimate;
+            return {{missing(), Quality::Missing}, now};
+        }
+        if (!std::isfinite(value) || value < low || value > high) {
+            ++scalarOutOfRange;
             return {{missing(), Quality::Invalid}, now};
+        }
         return {{value, Quality::Unverified}, now};
     };
     switch (type) {
@@ -63,18 +73,45 @@ RadarFrame RadarProvider::feed(uint8_t byte, uint64_t now) {
         total = float32(data);
         breath = float32(data + 4);
         cardiac = float32(data + 8);
-        if (now != lastPhase_) {
-            estimate_ = estimator_.step(now, breath, presence(now) == Presence::Present, false);
-            if (lastPhase_ && now - lastPhase_ > 700) ++gaps;
+        ++waveformFrames;
+        raw_ = {total, breath, cardiac, now, uncertainty_, ++waveSeq_, true};
+        lastWaveFinite_ = std::isfinite(breath);
+        if (!lastWaveFinite_) {
+            // A non-finite sample is not a measurement and breaks continuity: the cycle history
+            // and published estimate are discarded, never carried through the invalid frame.
+            ++nonFinite;
+            estimator_.reset();
+            estimate_ = {};
+            estimate_.phase.quality = estimate_.rate.quality = Quality::Invalid;
+            ++estimatorResets;
+        } else if (lastPhase_ && now == lastPhase_) {
+            ++sameTick;
+        } else {
+            lastWave_ = now;
+            if (lastPhase_ && now - lastPhase_ > gapMs()) ++gaps;
+            if (!windowStart_) windowStart_ = now;
+            ++windowCount_;
+            if (now - windowStart_ >= 2000) {
+                hz_ = windowCount_ * 1000.0 / double(now - windowStart_);
+                windowCount_ = 0;
+                windowStart_ = now;
+                const double gap = 6000.0 / std::max(hz_, 1.0);
+                estimator_.setGap(static_cast<uint32_t>(std::clamp(gap, 700.0, 3000.0)));
+            }
+            const bool usable = presence(now) != Presence::Absent;
+            estimate_ = estimator_.step(now, breath, usable, false);
+            periodsRejectedShort = estimator_.rejectedShort();
+            periodsRejectedLong = estimator_.rejectedLong();
+            if (!usable) ++estimatorResets;
             lastPhase_ = now;
         }
         break;
     case 0x0a14:
-        if (length == 4) rate_ = scalar(float32(data), 5, 35);
+        if (length == 4) { rateRaw_ = float32(data); rate_ = scalar(rateRaw_, observedRateMin, observedRateMax); ++rateSeq_; }
         else ++malformed;
         break;
     case 0x0a15:
-        if (length == 4) heart_ = scalar(float32(data), 20, 250);
+        if (length == 4) { heartRaw_ = float32(data); heart_ = scalar(heartRaw_, 20, 250); ++heartSeq_; }
         else ++malformed;
         break;
     case 0x0a16:
@@ -83,13 +120,26 @@ RadarFrame RadarProvider::feed(uint8_t byte, uint64_t now) {
         break;
     case 0x0f09:
         if ((length == 1 || (length == 2 && data[1] == 0)) && data[0] <= 1) {
+            if (presenceSeen_) {
+                const uint64_t interval = now - lastPresence_;
+                if (!presenceIntervalMin || interval < presenceIntervalMin) presenceIntervalMin = interval;
+                if (interval > presenceIntervalMax) presenceIntervalMax = interval;
+            }
+            ++presenceFrames;
             lastPresence_ = now;
             presenceSeen_ = true;
             present_ = data[0];
+            if (!present_) multiAmbiguous_ = false;
         } else ++malformed;
         break;
     case 0x0a04:
-        if (length >= 4) { targets = le32(data); lastTargets_ = now; }
+        if (length >= 4) {
+            targets = le32(data);
+            lastTargets_ = now;
+            // More than one target is ambiguous until a later report says otherwise; it does not
+            // silently expire. Single-target evidence or an explicit Absent report clears it.
+            multiAmbiguous_ = targets > 1;
+        }
         else ++malformed;
         break;
     case 0xffff:
@@ -113,17 +163,69 @@ Metric RadarProvider::heart(uint64_t now) const {
 }
 Metric RadarProvider::distance(uint64_t now) const { return fresh(distance_, now, 5000); }
 Presence RadarProvider::presence(uint64_t now) const {
-    if (!presenceSeen_ || now - lastPresence_ > 5000 ||
-        (present_ && now - lastTargets_ <= 5000 && targets > 1)) return Presence::Unknown;
+    if (!presenceSeen_ || now - lastPresence_ > 5000 || (present_ && multiAmbiguous_)) return Presence::Unknown;
     return present_ ? Presence::Present : Presence::Absent;
 }
+// The estimator runs on every integrated sample regardless of presence messages. Presence only
+// gates the quality label: the controller still requires Valid, which hardware never produces.
 Estimate RadarProvider::estimate(uint64_t now) const {
-    if (!lastPhase_) return {};
-    if (now - lastPhase_ > 700 || presence(now) != Presence::Present) {
+    if (!lastPhase_ && lastWaveFinite_) return {};
+    if (!lastWaveFinite_) {
+        Estimate invalid;
+        invalid.phase.quality = invalid.rate.quality = Quality::Invalid;
+        return invalid;
+    }
+    if (now - lastPhase_ > gapMs()) {
         Estimate stale;
         stale.phase.quality = stale.rate.quality = Quality::Stale;
         return stale;
     }
+    if (presence(now) == Presence::Absent) {
+        Estimate invalid;
+        invalid.phase.quality = invalid.rate.quality = Quality::Invalid;
+        return invalid;
+    }
     return estimate_;
+}
+
+Diagnostics RadarProvider::diagnostics(uint64_t now) const {
+    Diagnostics d;
+    d.gapMs = gapMs();
+    d.waveformHz = hz_;
+    d.presenceSeen = presenceSeen_;
+    d.presenceFresh = presence(now) == Presence::Present;
+    d.multiTarget = present_ && multiAmbiguous_;
+    d.targetEvidenceAgeMs = lastTargets_ ? now - lastTargets_ : 0;
+    d.waveformAgeMs = raw_.any ? now - raw_.rxMs : 0;
+    d.presenceAgeMs = presenceSeen_ ? now - lastPresence_ : 0;
+    d.frameAgeMs = lastFrame_ ? now - lastFrame_ : 0;
+    const auto e = estimate(now);
+    d.cycles = e.cycles;
+    d.periodSpread = e.periodSpread;
+    const auto state = presence(now);
+    if (!raw_.any) d.signal = Signal::NoData;
+    else if (d.waveformAgeMs > gapMs()) d.signal = Signal::Stale;
+    else if (!lastWaveFinite_) d.signal = Signal::Invalid;
+    else if (state == Presence::Absent) d.signal = Signal::Absent;
+    else if (state == Presence::Unknown) d.signal = Signal::AmbiguousPresence;
+    else if (e.cycles < 3 || !std::isfinite(e.rate.value)) d.signal = Signal::WarmingUp;
+    else if (e.rate.value < specifiedRateMin || e.rate.value > observedRateMax) d.signal = Signal::UnsupportedRange;
+    else d.signal = e.rate.quality == Quality::Valid ? Signal::Ok : Signal::Unverified;
+    // Blockers: same order, but presence is split into its distinct causes and the estimate into
+    // warm-up, missing rate, out-of-domain rate and irregular period spread.
+    if (!raw_.any) d.blocker = Blocker::NoData;
+    else if (d.waveformAgeMs > gapMs()) d.blocker = Blocker::Stale;
+    else if (!lastWaveFinite_) d.blocker = Blocker::NonFinite;
+    else if (state == Presence::Absent) d.blocker = Blocker::Absent;
+    else if (present_ && multiAmbiguous_) d.blocker = Blocker::MultiTarget;
+    else if (!presenceSeen_) d.blocker = Blocker::PresenceNeverReported;
+    else if (state == Presence::Unknown) d.blocker = Blocker::PresenceExpired;
+    else if (e.cycles < 3) d.blocker = Blocker::Warming;
+    else if (!std::isfinite(e.rate.value)) d.blocker = Blocker::RateMissing;
+    else if (e.rate.value < observedRateMin || e.rate.value > observedRateMax) d.blocker = Blocker::RateOutOfDomain;
+    else if (!std::isfinite(e.periodSpread) || e.periodSpread > .25) d.blocker = Blocker::Irregular;
+    else d.blocker = Blocker::None;
+    d.acquisitionGood = d.blocker == Blocker::None && signalAcquired(e);
+    return d;
 }
 }

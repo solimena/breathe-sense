@@ -29,7 +29,7 @@ In ogni posizione, una sola persona nell'area, dispositivo fermo e torace rivolt
 
 **Hai acquistato autonomamente il kit Seeed?** Puoi costruire BreatheSense in autonomia grazie al progetto pubblico. Verifica il kit (114993387), prepara un computer e un cavo USB dati, scarica il pacchetto firmware corrispondente, salva il software originale, installa le quattro immagini verificate e completa i controlli di arresto al banco prima di una sessione con una persona. Segui la [guida di configurazione fai da te](../../hardware/DIY_SETUP.md); comandi completi e ripristino nel [manuale tecnico](../../C1_HARDWARE.md). Non è obbligatorio un tecnico; se non riesci a completare i controlli in sicurezza, usa il simulatore.
 
-**Per usare C1 oggi:** collega un alimentatore idoneo da 5 V/1 A all'ingresso USB previsto: il LED parte spento. A ogni accensione in cui serve l'accesso, usa la console USB a 115200 baud, digita `enable`, collegati alla rete Wi-Fi indicata, apri [http://192.168.4.1](http://192.168.4.1) e inserisci il codice separato. Mantieni private le credenziali. La console è un limite del prototipo, non dell'esperienza commerciale prevista. Dopo la verifica dell'arresto, scegli un ritmo confortevole, autorizza e premi Start. La registrazione richiede consenso separato. [P1, P3, S2–S3]
+**Per usare C1 oggi:** collega il kit a un alimentatore USB idoneo da 5 V/1 A. La luce resta spenta un attimo e poi inizia a respirare da sola: si intensifica quando inspiri, si spegne del tutto quando espiri e ricomincia subito. Non servono computer, Wi-Fi, password o pulsanti. La luce è bianca finché il sensore cerca il tuo respiro e diventa verde quando il segnale è stabile. La sessione dura cinque minuti, poi la luce si spegne. Per un'altra sessione scollega e ricollega il cavo. Dopo aver installato un nuovo software, scollega e ricollega una volta. Registrazione, pannello e fasce cardiache sono extra opzionali con consenso separato. Per il pannello digita `enable` nella console USB a 115200 baud, collegati al Wi-Fi indicato e inserisci il codice di accesso separato. [P1, P3, S2–S3]
 
 ## 4. Segui la luce solo se ti è confortevole
 
@@ -54,13 +54,21 @@ Respiri/min = cicli completi; bpm cardiaci = battiti/min. Radar e wearable sono 
 | Wearable assente | Verifica HRS e associazione autorizzata; puoi continuare senza. |
 | Disagio o capogiri | Interrompi, respira normalmente; per sintomi nuovi o gravi cerca assistenza medica appropriata. |
 
-Premi Stop nella pagina, usa `stop` nella console USB o scollega l'alimentazione. Nessuna ripresa automatica dopo reset. Grave mancanza d'aria, dolore toracico o svenimento nuovi richiedono valutazione medica urgente: non affidarti al dispositivo. [M1–M3, S1–S3, P1–P4]
+Premi Stop nella pagina, usa `stop` nella console USB o scollega l'alimentazione. Dopo un arresto, la fine del tempo o una perdita di segnale la luce resta spenta finché non ricolleghi l'alimentazione; un reset o un'interruzione non avvia mai da sola una sessione. Grave mancanza d'aria, dolore toracico o svenimento nuovi richiedono valutazione medica urgente: non affidarti al dispositivo. [M1–M3, S1–S3, P1–P4]
 
 ## 7. Report e simulazione senza hardware
 
 Se hai autorizzato la registrazione, consulta il report dopo la sessione distinguendo le sorgenti. Esporta o elimina i dati locali; i file esportati vanno cancellati separatamente. Non caricare dati fisiologici reali su GitHub o nel simulatore pubblico.
 
 [Apri il Virtual Lab](https://solimena.github.io/breathe-sense/): scegli Baseline to recovery e premi Run example. Usa solo dati sintetici, non misura il tuo corpo. [Guida simulatore](../../simulation/VIRTUAL_LAB_GUIDE.md). [P1, P4]
+
+## Limiti di questo prototipo
+
+- Solo un profilo da banco del proprietario parte da solo: 12 respiri al minuto, cinque minuti. Non per uso senza sorveglianza. Per il dispositivo un'interruzione di corrente equivale a un collegamento voluto; non lasciarlo su un'alimentazione con interruttore o incustodita. Scollegare è sempre il modo sicuro per fermarsi.
+- Se il radar segnala che non c'è nessuno per circa due secondi, la sessione termina. Se succede quando ti siedi dopo il collegamento, ricollega una volta seduto davanti al sensore.
+- Con poca luce ambiente la luce ha pochi livelli e può restare spenta circa un quinto di ogni respiro. È un limite del LED, non un guasto.
+- Verde significa segnale stabile, non calma o sicurezza; il ritmo non si adatta a te.
+- Calore, consumo e comfort della luce non sono ancora stati misurati su hardware reale. Non è un dispositivo medico né una diagnosi.
 
 ## Perché queste istruzioni?
 

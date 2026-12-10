@@ -29,7 +29,7 @@ In jeder Position nur eine Person im Messbereich, Gerät stabil, Brustkorb zum R
 
 **Seeed-Kit selbst gekauft?** BreatheSense lässt sich anhand des öffentlichen Projekts selbst aufbauen. Kit 114993387 prüfen, Computer und USB-Datenkabel bereithalten, passendes Firmwarepaket herunterladen, Originalsoftware sichern, vier geprüfte Images installieren und Stopp-Prüfungen am Prüfstand abschließen. [DIY-Anleitung](../../hardware/DIY_SETUP.md), vollständige Befehle und Wiederherstellung im [technischen Handbuch](../../C1_HARDWARE.md). Keine Fachperson zwingend nötig; wenn sichere Prüfungen nicht möglich sind, Simulator nutzen.
 
-**C1 heute:** geeignetes 5-V/1-A-Netzteil am vorgesehenen USB-Eingang anschließen; LED bleibt zunächst aus. Bei jedem Start mit benötigtem Zugang USB-Konsole mit 115200 Baud öffnen, `enable` eingeben, angezeigtes WLAN verbinden, [http://192.168.4.1](http://192.168.4.1) öffnen, separaten Zugangscode eingeben. Zugangsdaten privat halten. Die Konsole ist eine Prototypgrenze, nicht das geplante Kauferlebnis. Nach verifiziertem Stopp angenehmes Tempo wählen, autorisieren und Start drücken. Aufzeichnung braucht gesonderte Einwilligung. [P1, P3, S2–S3]
+**C1 heute:** Das Kit an ein geeignetes 5-V/1-A-USB-Netzteil anschließen. Das Licht bleibt kurz dunkel und beginnt dann von selbst zu atmen: Es wird beim Einatmen heller, wird beim Ausatmen ganz dunkel und beginnt sofort von vorn. Ein Computer, WLAN, Passwort oder Knopf ist nicht nötig. Das Licht ist weiß, solange der Sensor Ihre Atmung noch sucht, und wird grün, wenn das Signal stabil ist. Die Sitzung dauert fünf Minuten, danach geht das Licht aus. Für eine weitere Sitzung das Kabel trennen und neu anstecken. Nach dem Installieren neuer Software einmal trennen und neu anstecken. Aufzeichnung, Oberfläche und Herzfrequenzgeräte sind optionale Extras mit gesonderter Einwilligung. Für die Oberfläche in der USB-Konsole mit 115200 Baud `enable` eingeben, das angezeigte WLAN verbinden und den separaten Zugangscode eingeben. [P1, P3, S2–S3]
 
 ## 4. Dem Licht nur folgen, wenn es angenehm ist
 
@@ -54,13 +54,21 @@ Atemzüge/min sind vollständige Atemzyklen, Herzfrequenz (bpm) Herzschläge pro
 | Wearable fehlt | HRS und autorisierte Verbindung prüfen; ohne Wearable weiter möglich. |
 | Unwohlsein/Schwindel | Stoppen, normal atmen; bei neuen oder schweren Beschwerden medizinische Hilfe suchen. |
 
-Stop in der Oberfläche, `stop` in der USB-Konsole oder USB-Strom trennen. Kein automatischer Neustart nach Reset. Neue schwere Atemnot, Brustschmerz oder Ohnmacht erfordern dringende medizinische Abklärung; nicht auf das Gerät verlassen. [M1–M3, S1–S3, P1–P4]
+Stop in der Oberfläche, `stop` in der USB-Konsole oder USB-Strom trennen. Nach Stopp, Zeitende oder Signalverlust bleibt das Licht aus, bis die Stromversorgung neu verbunden wird; ein Reset oder Stromausfall startet nie von selbst eine Sitzung. Neue schwere Atemnot, Brustschmerz oder Ohnmacht erfordern dringende medizinische Abklärung; nicht auf das Gerät verlassen. [M1–M3, S1–S3, P1–P4]
 
 ## 7. Bericht und Simulation ohne Hardware
 
 Bei erlaubter Aufzeichnung Bericht nach der Sitzung ansehen, Quellen getrennt betrachten. Lokal exportieren oder löschen; exportierte Dateien separat löschen. Keine echten physiologischen Daten auf GitHub oder im öffentlichen Simulator hochladen.
 
 [Virtual Lab öffnen](https://solimena.github.io/breathe-sense/): Baseline to recovery wählen und Run example drücken. Nur synthetische Daten, keine Körpermessung. [Simulator-Anleitung](../../simulation/VIRTUAL_LAB_GUIDE.md). [P1, P4]
+
+## Grenzen dieses Prototyps
+
+- Nur ein Profil für den eigenen Prüfstand startet selbstständig: 12 Atemzüge pro Minute, fünf Minuten. Nicht für unbeaufsichtigten Betrieb. Eine Stromunterbrechung sieht für das Gerät wie ein absichtliches Anstecken aus; nicht an einer geschalteten oder unbeaufsichtigten Stromquelle lassen. Abstecken ist immer der sichere Weg zum Stoppen.
+- Meldet das Radar etwa zwei Sekunden lang, dass niemand da ist, endet die Sitzung. Passiert das beim Hinsetzen nach dem Anstecken, erneut anstecken, wenn Sie vor dem Sensor sitzen.
+- Bei wenig Raumlicht hat das Licht nur wenige Helligkeitsstufen und bleibt etwa ein Fünftel jedes Atemzugs dunkel. Das ist eine Grenze der LED, kein Fehler.
+- Grün bedeutet stabiles Signal, nicht Ruhe oder Sicherheit; das Tempo wird nicht an Sie angepasst.
+- Wärme, Stromverbrauch und Lichtkomfort wurden noch nicht an echter Hardware gemessen. Kein Medizinprodukt, keine Diagnose.
 
 ## Warum diese Hinweise?
 

@@ -12,7 +12,7 @@ Estimate RespiratoryEstimator::step(uint64_t now, double raw, bool usable, bool 
         out.rate.quality = out.phase.quality = Quality::Invalid;
         return out;
     }
-    if (!initialized_ || now < last_ || now - last_ > 700) {
+    if (!initialized_ || now < last_ || now - last_ > gap_) {
         reset();
         initialized_ = true;
         last_ = now;
@@ -34,24 +34,32 @@ Estimate RespiratoryEstimator::step(uint64_t now, double raw, bool usable, bool 
         const auto crossing = now - offset;
         if (crossing_ && crossing > crossing_) {
             const double seconds = (crossing - crossing_) / 1000.0;
-            if (seconds >= 60.0 / 35 && seconds <= 12) {
+            if (seconds >= 60.0 / observedRateMax && seconds <= 60.0 / observedRateMin) {
                 periods_[cursor_] = seconds;
                 cursor_ = (cursor_ + 1) % periods_.size();
                 count_ = std::min(count_ + 1, periods_.size());
                 ++cycles_;
                 out.cycleSeconds = seconds;
             } else {
+                if (seconds < 60.0 / observedRateMax) ++rejectedShort_; else ++rejectedLong_;
                 count_ = cursor_ = 0;
             }
         }
         crossing_ = crossing;
     }
     out.cycles = cycles_;
-    if (count_ < 3 || now - crossing_ > 12500) return out;
+    if (count_ < 3 || now - crossing_ > 22000) return out;
     auto sorted = periods_;
     for (size_t i = count_; i < sorted.size(); ++i) sorted[i] = std::numeric_limits<double>::infinity();
     std::sort(sorted.begin(), sorted.end());
     const double period = (sorted[(count_ - 1) / 2] + sorted[count_ / 2]) / 2;
+    {
+        std::array<double, 5> deviation{};
+        for (size_t i = 0; i < count_; ++i) deviation[i] = std::abs(sorted[i] - period);
+        for (size_t i = count_; i < deviation.size(); ++i) deviation[i] = std::numeric_limits<double>::infinity();
+        std::sort(deviation.begin(), deviation.end());
+        out.periodSpread = (deviation[(count_ - 1) / 2] + deviation[count_ / 2]) / 2 / period;
+    }
     if ((now - crossing_) / 1000.0 > 1.35 * period) return out;
     out.rate = {60 / period, calibrated ? Quality::Valid : Quality::Unverified};
     // Positive-going crossing is the synthetic calibration reference.
@@ -65,16 +73,36 @@ bool Config::valid() const {
            std::isfinite(max) && min >= 6 && max <= 30 && min <= pace && pace <= max &&
            min <= target && target <= max && step > 0 && step <= .5 &&
            rateTolerance > 0 && rateTolerance <= 1 && phaseTolerance > 0 && phaseTolerance <= pi / 4 &&
-           (q == .5 || (q == .4 && exhaleOptIn)) && duration > 0 && duration <= 600000 &&
-           uint64_t(baseline) + post < duration && dwell >= 30000 && recovery >= 10000 &&
-           loss > 0 && loss <= 2000;
+           std::isfinite(ceiling) && ceiling >= led::minCeiling && ceiling <= led::maxCeiling &&
+           std::isfinite(minimum) && (minimum == 0 || (minimum >= led::minFractionLow && minimum <= led::minFractionHigh)) &&
+           (q == .5 || (q == .4 && exhaleOptIn)) && (continuous ? !adaptive && baseline == 0 && post == 0 : duration > 0 && duration <= 600000) &&
+           (continuous || uint64_t(baseline) + post < duration) && dwell >= 30000 && recovery >= 10000 &&
+           loss > 0 && loss <= 2000 &&
+           (!program.enabled || (exhaleOptIn && q == .5 && program.balancedCycles >= 1 && program.balancedCycles <= 120 &&
+                                 program.exhaleCycles >= 1 && program.exhaleCycles <= 120));
 }
 
+// Optical breathing envelope (owner directive 2026-12-10): predominantly LINEAR in brightness with short smooth endpoint
+// transitions, replacing the cosine curve whose flat top read as a breath-hold invitation. Each half-cycle is a
+// trapezoidal-velocity ramp: the slope rises over the first `envelopeEdge` of the half-cycle, stays constant, and falls
+// over the last `envelopeEdge`, so the brightness (and its slope) is continuous, monotone, exactly 0 at the cycle
+// boundary and exactly 1 at the peak, with one peak per cycle and no hold. Shared by firmware, Virtual Lab (WASM) and tests.
+namespace {
+constexpr double envelopeEdge = .05;
+double smoothRamp(double s) {
+    const double w = envelopeEdge, v = 1 / (1 - w);
+    if (s <= 0) return 0;
+    if (s >= 1) return 1;
+    if (s < w) return v * s * s / (2 * w);
+    if (s > 1 - w) return 1 - v * (1 - s) * (1 - s) / (2 * w);
+    return v * (w / 2 + s - w);
+}
+}
 double envelope(double radians, double q) {
     double p = std::fmod(radians / tau, 1.0);
     if (p < 0) p += 1;
-    if (p < q) return (1 - std::cos(pi * p / q)) / 2;
-    return (1 + std::cos(pi * (p - q) / (1 - q))) / 2;
+    if (p < q) return smoothRamp(p / q);
+    return 1 - smoothRamp((p - q) / (1 - q));
 }
 
 Output SessionController::step(const Input& in, const Config& cfg, uint64_t now) {
@@ -82,7 +110,11 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
     out.previousMode = mode_;
     out.previousTarget = active_ ? goal_ : missing();
     const bool clockFault = ticked_ && (now < last_ || (active_ && now - last_ > 500));
-    const double dt = ticked_ && !clockFault ? std::min(0.1, (now - last_) / 1000.0) : 0;
+    // Phase integrates the FULL monotonic elapsed time between ticks. The former min(0.1, dt) discarded every
+    // millisecond of a late tick beyond 100 ms and so silently slowed a valid fixed cycle under scheduling jitter
+    // (confirmed defect, ADR-006 Amendment 4). Gaps beyond 500 ms while active are a clock fault (above), so the
+    // bound below only guards non-active ticks and cannot hide lost time in an active session.
+    const double dt = ticked_ && !clockFault ? std::min(0.5, (now - last_) / 1000.0) : 0;
     last_ = now;
     ticked_ = true;
 
@@ -91,7 +123,7 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
         absenceSeen_ = true;
         absent_ = now;
     }
-    const bool absence = absenceSeen_ && now - absent_ >= 2000;
+    const bool absence = absenceSeen_ && now - absent_ >= 2000 && !(active_ && config_.continuous);
     const auto elapsed = active_ && now >= start_ ? now - start_ : uint64_t{0};
     Reason stop = Reason::None;
     if (in.stop) stop = Reason::Stop;
@@ -99,25 +131,38 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
     else if (in.fault) stop = Reason::Fault;
     else if (clockFault) stop = Reason::Clock;
     else if (absence) stop = Reason::Absence;
-    else if (active_ && elapsed >= config_.duration) stop = Reason::Deadline;
+    else if (active_ && !config_.continuous && elapsed >= config_.duration) stop = Reason::Deadline;
     if (stop != Reason::None) {
         if (active_ || in.start) out.reason = stop;
         active_ = false;
         mode_ = Mode::Idle;
+        candidate_ = good_ = false;
+        paletteGreen_ = false;
+        programActive_ = false;
+        programStage_ = 0;
         return out;
     }
 
     if (!active_ && in.start) {
-        if (!in.consent || !cfg.valid() || (cfg.adaptive && !adaptiveAllowed_)) {
+        if (!in.consent || !cfg.valid() || (cfg.adaptive && !adaptiveAllowed_) || (cfg.program.enabled && !researchAllowed_ && !cfg.continuous)) {
             out.reason = Reason::InvalidConfig;
             return out;
         }
         config_ = cfg;
-        timingResearch_ = researchAllowed_ && cfg.adaptive && in.timingResearch;
+        programActive_ = (researchAllowed_ || cfg.continuous) && cfg.program.enabled;
+        timingResearch_ = researchAllowed_ && cfg.adaptive && in.timingResearch && !programActive_;
+        programStage_ = programActive_ ? 1 : 0;
+        programStageCycles_ = programCycles_ = programStep_ = 0;
+        programReturn_ = false;
+        paletteGreen_ = false;
         timing_ = requestedTiming_ = lastTimingRequest_ = cfg.q;
         active_ = true;
         start_ = now;
-        phase_ = color_ = 0;
+        phase_ = 0;
+        capValid_ = false;
+        candidate_ = good_ = false;
+        candidateSince_ = now;
+        dwellResets_ = 0;
         pace_ = goal_ = accepted_ = previousAccepted_ = cfg.pace;
         validSeen_ = invalidSeen_ = dwelling_ = comfort_ = recovering_ = false;
         mode_ = cfg.baseline ? Mode::Observe : (cfg.adaptive ? Mode::Acquire : Mode::Manual);
@@ -127,7 +172,7 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
     out.active = true;
     out.mode = mode_;
     if (elapsed < config_.baseline) return out;
-    if (elapsed >= config_.duration - config_.post) {
+    if (!config_.continuous && elapsed >= config_.duration - config_.post) {
         out.stage = 2;
         mode_ = out.mode = Mode::Autonomous;
         if (out.previousMode != mode_) out.reason = Reason::Stage;
@@ -205,6 +250,42 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
     }
     const bool boundary = phase_ >= tau && oldPhase < tau;
     if (boundary) phase_ -= tau;
+    if (programActive_ && in.returnTiming && !programReturn_) {
+        programReturn_ = true;   // cancel: only ever ramp back toward the accepted 1:1 timing
+        if (programStage_ <= 3) programStage_ = programStep_ ? 4 : 5;
+        programStageCycles_ = 0;
+    }
+    if (boundary && programActive_) {
+        // Cycle-boundary only: the phase is exactly zero where every q gives envelope zero, so the
+        // period (constant frequency), phase and envelope stay continuous. Ramp <= .02 per cycle.
+        ++programCycles_;
+        ++programStageCycles_;
+        const auto& program = config_.program;
+        const auto q = [&] { timing_ = programStep_ >= 5 ? .4 : .5 - .02 * programStep_; };
+        switch (programStage_) {
+        case 1:
+            if (programStageCycles_ >= program.balancedCycles) { programStage_ = 2; programStageCycles_ = 0; }
+            break;
+        case 2:
+            ++programStep_;
+            q();
+            if (programStep_ >= 5) { programStage_ = 3; programStageCycles_ = 0; }
+            break;
+        case 3:
+            if (programStageCycles_ >= program.exhaleCycles) { programStage_ = 4; programStageCycles_ = 0; }
+            break;
+        case 4:
+            --programStep_;
+            q();
+            if (programStep_ == 0) {
+                timing_ = .5;
+                programStage_ = program.repeat && !programReturn_ ? 1 : 5;
+                programStageCycles_ = 0;
+            }
+            break;
+        default: break;
+        }
+    }
     if (locked && valid) {
         const bool stable = std::abs(in.rate.value - pace_) <= config_.rateTolerance &&
                             std::abs(pace_ - goal_) < .001;
@@ -235,18 +316,54 @@ Output SessionController::step(const Input& in, const Config& cfg, uint64_t now)
         out.requestedTiming = lastTimingRequest_;
         out.acceptedTiming = requestedTiming_;
     }
-    // Invalid phase immediately selects blue. Fade to green only after validated lock.
-    color_ = locked ? std::min(1.0, color_ + dt / 2) : 0;
-    const double ambient = std::isfinite(in.lux) && in.lux >= 0 ? in.lux : 10;
-    lux_ += (ambient - lux_) * -std::expm1(-dt / 8);
-    const double cap = std::clamp(.07 + .027 * std::log1p(lux_), .07, .45);
-    out.brightnessCap = cap;
-    out.brightness = cap * std::pow(envelope(phase_, timing_), 2.2);
-    constexpr int blue[] = {155, 191, 221};
-    constexpr int green[] = {158, 217, 180};
-    for (size_t channel = 0; channel < 3; ++channel) {
-        out.rgb[channel] = std::lround(out.brightness *
-                                     (blue[channel] + color_ * (green[channel] - blue[channel])));
+    // Colour follows debounced acquisition quality (white <-> guidanceGreen), switching only at the cycle boundary.
+    // Continuing guidance during signal loss never changes the envelope, only the colour.
+    if (in.signalGood != candidate_) {
+        if (candidate_ && !good_) ++dwellResets_;
+        candidate_ = in.signalGood;
+        candidateSince_ = now;
+    }
+    if (!good_ && candidate_ && now - candidateSince_ >= led::signalUpDwellMs) good_ = true;
+    if (good_ && !candidate_ && now - candidateSince_ >= led::signalDownDwellMs) good_ = false;
+    out.signalCandidate = candidate_;
+    out.signalDwellMs = static_cast<uint32_t>(std::min<uint64_t>(now - candidateSince_, 0xffffffffu));
+    out.signalDwellResets = dwellResets_;
+    // Fixed brightness (owner directive 2026-12-09 23:27): the peak is the configured ceiling. Ambient light (BH1750)
+    // is diagnostic only and never influences the transmitted RGB. STOP, discomfort and faults end the session above.
+    const double ceiling = led::clampCeiling(config_.ceiling);
+    capApplied_ = ceiling;
+    capValid_ = true;
+    const double lumaCode = capApplied_;
+    // Startup ramp: bounded to the first inhalation so the first peak is the intended peak (see led::startupGain).
+    const double gain = led::startupGain(double(elapsed - config_.baseline) / 1000, 60.0 / pace_ * timing_);
+    out.ceilingLuma = ceiling;
+    out.ambientLuma = lumaCode;
+    out.startupGain = gain;
+    out.signalGood = good_;
+    out.programStage = programStage_;
+    out.programCycles = programCycles_;
+    const double env = envelope(phase_, timing_);
+    // White while acquisition is unreliable or unknown, guidanceGreen once reliable. The requested colour follows the
+    // debounced acquisition state; the actual colour changes only at a natural cycle boundary (exact dark), so no cycle
+    // is reset or held and no crossfade exists. After a quality loss white resumes no later than the next end-expiration
+    // (<= one period, up to 10 s at 6/min) after the 4 s loss debounce. STOP and every termination are handled above and
+    // never wait for a boundary.
+    {
+        if (boundary) paletteGreen_ = good_;
+        out.paletteRequestedGreen = good_;
+        out.paletteActualGreen = paletteGreen_;
+        out.palettePending = good_ != paletteGreen_;
+        const led::Ladder& ladder = paletteGreen_ ? *green_ : *white_;
+        const int top = led::scalarMaxLevel(ladder, lumaCode);
+        const int level = led::scalarLevel(ladder, env, gain, lumaCode, led::experimentalGamma, config_.minimum);
+        out.levelTarget = led::scalarTarget(ladder, env, gain, lumaCode, led::experimentalGamma, config_.minimum);
+        out.levelsAvailable = static_cast<uint32_t>(top);
+        out.legible = top >= led::minLegibleLevels;
+        out.level = static_cast<uint32_t>(level);
+        out.colorMix = paletteGreen_ ? 1 : 0;
+        out.brightnessCap = ladder.codeLuma > 0 ? lumaCode / ladder.codeLuma / 255 : 0;
+        out.brightness = level / 255.0;
+        out.rgb = led::scalarRgb(ladder, level);
     }
     out.mode = mode_;
     out.closedLoop = locked;

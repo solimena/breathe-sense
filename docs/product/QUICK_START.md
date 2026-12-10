@@ -5,11 +5,13 @@
 ![Six-panel illustrated quick start: position, power, authorize, gently follow, fallback, stop and review](../assets/quick-start-comic.svg)
 
 1. Choose a comfortable resting position with the radar facing the chest. Sitting and awake lying are pending validation; stationary standing is exploratory. See [placement options](../hardware/PLACEMENT_GUIDE.md); the manufacturer recommends sleep measurements.
-2. Connect the correct USB power input to a suitable 5 V supply. Startup remains idle.
-3. Connect to the documented local network/page. Choose a comfortable pace, authorize the session and optionally authorize recording.
-4. If comfortable, gently breathe in as light brightens and out as it dims. No forced depth or holding. You can ignore the guide.
-5. Blue means fixed guidance, including manual mode, temporary signal loss or recovery. Green is validated adaptive guidance only, never a sign that you are calm or safe.
-6. Stop anytime, including if uncomfortable. Use the authorized local stop or disconnect power. If recorded, view/export the report locally.
+2. Plug the kit into a suitable 5 V supply with a USB cable. In the owner-operated bench profile the light starts breathing by itself within a few seconds: no computer, Wi-Fi, password or button. (After flashing new software, unplug and replug once.)
+3. If comfortable, gently breathe in as the light brightens and out as it fades to dark. No forced depth or holding. You can ignore the guide.
+4. White means the sensor is still acquiring or the signal is unsteady; green means the signal is steady. Green is never a sign that you are calm or safe.
+5. The session lasts five minutes and ends with the light off. It does not restart until you unplug and replug the cable.
+6. Stop anytime, including if uncomfortable: unplug USB (or use the dashboard Stop). Recording and the dashboard are optional and need separate consent.
+
+**Limitations:** the self-start applies only to the owner-operated bench profile and is not for unattended use (a power interruption looks like a plug-in); a radar "nobody there" report for about two seconds ends the session; in a dark room the light has only a few brightness steps; heat and power use are not yet measured. See [ADR-007](../adr/ADR-007_RECURRING_STANDALONE_STARTUP.md).
 
 Do not use for emergencies, acute panic or exercise. New or severe symptoms require appropriate medical assessment. See the normative [user guide](USER_GUIDE.md). For current C1 setup, see the [hardware runbook](../C1_HARDWARE.md). The address is 192.168.4.1 after authorized AP activation; physical behavior remains to be verified.
 

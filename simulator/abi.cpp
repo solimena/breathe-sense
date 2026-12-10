@@ -3,11 +3,15 @@
 
 namespace {
 bs::Lab lab{1};
-double input[24]{};
+double input[24]{};  // [17] obsolete palette selector (read and ignored: one guidance palette, ADR-006 Amendment 5), [18] comfort ceiling code (0 default)
 }
 extern "C" {
 void lab_reset(unsigned seed) { lab.~Lab(); new (&lab) bs::Lab(seed ? seed : 1); }
 double* lab_input() { return input; }
+// Additive robust-scalar export (RR block, HR block, then bypass, window ms, algorithm, RR/HR baseline medians, threshold).
+const double* lab_robust() { return lab.robust(); }
+unsigned lab_robust_size() { return 2 * 16 + 6; }
+void lab_robust_bypass(unsigned on) { lab.setRobustBypass(on != 0); }
 const double* lab_step(unsigned delta) {
     bs::LabInput in;
     bs::Config cfg;
@@ -46,6 +50,16 @@ const double* lab_step(unsigned delta) {
     cfg.baseline = static_cast<unsigned>(input[14]);
     cfg.post = static_cast<unsigned>(input[15]);
     cfg.adaptive = input[16];
+    if (input[18] > 0) cfg.ceiling = input[18];
+    // Research-only open-loop timing program (issue #24): preauthorized by the explicit input, never measurement-driven.
+    if (input[19] >= 1) {
+        cfg.program.enabled = true;
+        cfg.exhaleOptIn = true;
+        if (input[20] >= 1) cfg.program.balancedCycles = static_cast<uint32_t>(input[20]);
+        if (input[21] >= 1) cfg.program.exhaleCycles = static_cast<uint32_t>(input[21]);
+        cfg.program.repeat = input[22] >= 1;
+        in.control.returnTiming = input[23] >= 1;
+    }
     return lab.tick(in, cfg, delta);
 }
 }

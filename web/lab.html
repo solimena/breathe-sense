@@ -130,6 +130,10 @@
       <div><h3>Radar displacement</h3><p>Raw and filtered values in relative units. They do not measure breath volume.</p><canvas id="displacement-chart" role="img" aria-label="Raw and filtered radar displacement in relative units"></canvas></div>
       <div><h3>Breathing phase</h3><p>Measured and guide positions in radians. Missing estimates leave gaps.</p><canvas id="phase-chart" role="img" aria-label="Measured and guide breathing phase in radians"></canvas></div>
     </div>
+    <h3>Robust vendor RR / HR conditioning (synthetic, observational)</h3>
+    <p>Simulated vendor scalars once per second, with motion artifacts, drawn with the same shared C++ pipeline the device runs. Conditioned values never reach the controller.</p>
+    <label><span><input id="robust-bypass" type="checkbox"> Bypass conditioning (diagnostic)</span></label>
+    <div id="robust-lab" class="diagnostic-charts"></div>
     <div class="row"><button id="trace" aria-describedby="trace-help">Export input trace</button><label>Import input trace <input type="file" id="import-trace" aria-describedby="trace-help" accept=".json,application/json"></label></div>
     <p id="trace-help">A trace saves synthetic inputs for replay. A report summarizes a recorded session and contains measurements and outcomes.</p>
   </details>

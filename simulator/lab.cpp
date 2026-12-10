@@ -10,6 +10,13 @@ double Lab::noise() {
     return seed_ / 2147483648.0 - 1;
 }
 
+double Lab::robustNoise() {
+    robustSeed_ ^= robustSeed_ << 13;
+    robustSeed_ ^= robustSeed_ >> 17;
+    robustSeed_ ^= robustSeed_ << 5;
+    return robustSeed_ / 2147483648.0 - 1;
+}
+
 const double* Lab::tick(const LabInput& ctl, const Config& config, uint32_t delta) {
     now_ += delta;
     const auto seconds = now_ / 1000.0;
@@ -44,6 +51,7 @@ const double* Lab::tick(const LabInput& ctl, const Config& config, uint32_t delt
     in.rate = estimate.rate;
     in.phase = estimate.phase;
     in.cycles = estimate.cycles;
+    in.signalGood = ctl.presence == Presence::Present && signalAcquired(estimate);
     in.lux = ctl.lux;
     in.presence = ctl.presence;
     output_ = controller_.step(in, config, now_);
@@ -60,6 +68,27 @@ const double* Lab::tick(const LabInput& ctl, const Config& config, uint32_t delt
         estimate.cycleSeconds, double(output_.previousMode), output_.previousTarget, rate_, output_.brightnessCap, output_.inhaleFraction,
         output_.requestedTiming, output_.acceptedTiming
     };
+    // Simulated vendor RR/HR scalar once per second (assumed cadence), with motion-driven artifacts and dropouts.
+    // Artifacts are explicit in the simulation so the pipeline's flags can be inspected; nothing here feeds the controller.
+    while (now_ >= robustNext_) {
+        robustNext_ += 1000;
+        const bool artifact = ctl.motion >= .6 && robustNoise() > 0;
+        const bool present = ctl.presence == Presence::Present && !ctl.drop;
+        ++robustSeq_;
+        scalarSeq_ = robustSeq_;
+        scalarRr_ = present ? rate_ + .25 * robustNoise() + (artifact ? 8 : 0) : 0;
+        scalarHr_ = present ? ctl.heart + 1.0 * robustNoise() + (artifact ? 30 : 0) : 0;
+        scalarTime_ = now_;
+    }
+    scalars_.feed(scalarSeq_, scalarTime_, scalarRr_, scalarRr_ > 0, scalarSeq_, scalarTime_, scalarHr_, scalarHr_ > 0, false);
+    robust::pack(scalars_.rr, now_, robustValues_.data());
+    robust::pack(scalars_.hr, now_, robustValues_.data() + robust::packedFields);
+    robustValues_[2 * robust::packedFields] = scalars_.bypass;
+    robustValues_[2 * robust::packedFields + 1] = scalars_.rr.params().windowMs;
+    robustValues_[2 * robust::packedFields + 2] = double(uint8_t(scalars_.rr.params().selected));
+    robustValues_[2 * robust::packedFields + 3] = scalars_.rr.baselineMedian();
+    robustValues_[2 * robust::packedFields + 4] = scalars_.hr.baselineMedian();
+    robustValues_[2 * robust::packedFields + 5] = scalars_.rr.params().threshold;
     return values_.data();
 }
 }

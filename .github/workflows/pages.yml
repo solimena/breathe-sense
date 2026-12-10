@@ -59,7 +59,7 @@ jobs:
           tools/build-web.sh
           node tests/parity.mjs
           node tests/report.mjs
-          node --test tests/lab-view.test.mjs
+          node --test tests/lab-view.test.mjs tests/device-view.test.mjs tests/firmware-policy.test.mjs
           test -s build/preview/index.html
           test -s build/preview/breathe-lab.wasm
           test -f build/preview/.nojekyll
