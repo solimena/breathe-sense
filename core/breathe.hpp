@@ -50,12 +50,15 @@ inline bool signalAcquired(const Estimate& e, double spreadMax = .25) {
 class RespiratoryEstimator {
 public:
     Estimate step(uint64_t now, double displacement, bool usable, bool calibrated);
-    void reset() { const auto gap = gap_; *this = {}; gap_ = gap; }
+    // Counters survive reset(): they are diagnostics of WHY cycles were not accepted (periods outside 60/35..60/5 s clear the history).
+    void reset() { const auto gap = gap_, shortCount = rejectedShort_, longCount = rejectedLong_; *this = {}; gap_ = gap; rejectedShort_ = shortCount; rejectedLong_ = longCount; }
+    uint32_t rejectedShort() const { return rejectedShort_; }   // period shorter than the fastest supported rate (false crossings)
+    uint32_t rejectedLong() const { return rejectedLong_; }     // period longer than the slowest supported rate (missed crossing)
     // Gap beyond which consecutive samples are not bridged. Chosen from measured frame cadence.
     void setGap(uint32_t ms) { gap_ = ms < 200 ? 200 : ms; }
     uint32_t gap() const { return gap_; }
 private:
-    uint32_t gap_ = 700;
+    uint32_t gap_ = 700, rejectedShort_ = 0, rejectedLong_ = 0;
     uint64_t last_ = 0, crossing_ = 0;
     double drift_ = 0, filtered_ = 0;
     bool initialized_ = false, armed_ = false;

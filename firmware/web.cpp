@@ -108,7 +108,7 @@ String robustJson(const RobustLive& r) {
 }
 String diagJson(const LiveDiag& d, const RobustLive& rb, const Snapshot& s) {
     String o;
-    o.reserve(6200);
+    o.reserve(9600);   // includes the robust block (about 3 kB with 16 records per metric)
     const auto& r = d.radar;
     char rev[16] = "null";
     if (d.revision) snprintf(rev, sizeof(rev), "\"%u.%u.%u\"", unsigned(d.revision >> 16 & 255), unsigned(d.revision >> 8 & 255), unsigned(d.revision & 255));
@@ -145,7 +145,7 @@ String diagJson(const LiveDiag& d, const RobustLive& rb, const Snapshot& s) {
         String(d.darkFrames[0]) + "," + String(d.darkFrames[1]) + "," + String(d.darkFrames[2]) + "," + String(d.darkFrames[3]) + "," +
         String(d.darkFrames[4]) + "," + String(d.darkFrames[5]) + "," + String(d.darkFrames[6]) + "," + String(d.darkFrames[7]) + "," +
         String(d.darkFrames[8]) + "]}}" +
-        ",\"timing\":" + timingJson() + ",\"cycle\":" + ledLevelsJson() +
+        ",\"robust\":" + robustJson(rb) + ",\"timing\":" + timingJson() + ",\"cycle\":" + ledLevelsJson() +
         ",\"power\":{\"cpu_mhz\":" + String(d.cpuMhz) + ",\"chip_temp_c\":" + num(d.chipTempC, 1) +
         ",\"chip_temp_note\":\"internal die temperature, not enclosure, radar or touch temperature\"" +
         ",\"control_busy_avg_us\":" + String(d.controlBusyAvgUs) + ",\"control_busy_max_us\":" + String(d.controlBusyMaxUs) +
@@ -176,7 +176,7 @@ String diagJson(const LiveDiag& d, const RobustLive& rb, const Snapshot& s) {
         ",\"vendor_rate\":" + metric(d.vendorRate) + ",\"vendor_heart\":" + metric(d.vendorHeart) +
         ",\"counters\":{\"waveform_frames\":" + String(d.waveformFrames) + ",\"presence_frames\":" + String(d.presenceFrames) +
         ",\"same_tick_samples\":" + String(d.sameTick) + ",\"non_finite\":" + String(d.nonFinite) + ",\"estimator_resets\":" +
-        String(d.estimatorResets) + ",\"scalar_no_estimate\":" + String(d.scalarNoEstimate) + ",\"scalar_out_of_range\":" +
+        String(d.estimatorResets) + ",\"periods_rejected_short\":" + String(d.periodsRejectedShort) + ",\"periods_rejected_long\":" + String(d.periodsRejectedLong) + ",\"scalar_no_estimate\":" + String(d.scalarNoEstimate) + ",\"scalar_out_of_range\":" +
         String(d.scalarOutOfRange) + ",\"malformed\":" + String(d.malformed) + ",\"gaps\":" + String(d.gaps) +
         ",\"duplicates\":" + String(d.duplicates) + ",\"presence_interval_min_ms\":" + ms(d.presenceIntervalMin) +
         ",\"presence_interval_max_ms\":" + ms(d.presenceIntervalMax) + "}" +

@@ -625,6 +625,8 @@ void controlTask(void*) {
         diag.sameTick = radar.sameTick;
         diag.nonFinite = radar.nonFinite;
         diag.estimatorResets = radar.estimatorResets;
+        diag.periodsRejectedShort = radar.periodsRejectedShort;
+        diag.periodsRejectedLong = radar.periodsRejectedLong;
         diag.scalarNoEstimate = radar.scalarNoEstimate;
         diag.scalarOutOfRange = radar.scalarOutOfRange;
         diag.malformed = radar.malformed;

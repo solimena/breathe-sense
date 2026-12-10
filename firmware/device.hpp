@@ -74,7 +74,7 @@ struct LiveDiag {
     Diagnostics radar;
     Estimate estimate;
     Metric vendorRate, vendorHeart;
-    uint32_t waveformFrames = 0, presenceFrames = 0, sameTick = 0, nonFinite = 0, estimatorResets = 0,
+    uint32_t waveformFrames = 0, presenceFrames = 0, sameTick = 0, nonFinite = 0, estimatorResets = 0, periodsRejectedShort = 0, periodsRejectedLong = 0,
              scalarNoEstimate = 0, scalarOutOfRange = 0, malformed = 0, gaps = 0, duplicates = 0, revision = 0;
     uint64_t presenceIntervalMin = 0, presenceIntervalMax = 0;
 };

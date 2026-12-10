@@ -65,3 +65,15 @@ Legacy issues require equivalent reviewed clarification before new implementatio
 - The Product Owner reviews unresolved risks, rights/CLA and applicable gate evidence. No autonomous approval or merge. Passing CI is software evidence, not medical or physical validation.
 
 This method reduces repeated context loading and redundant work, not requirements, review or verification. No quantitative savings are claimed until measured.
+
+## AI assistance and attribution
+
+AI tools operate as engineering assistants under human project ownership and governance. This applies equally to every AI-assisted development tool.
+
+AI assistance is disclosed centrally in the project documentation. Do not add automated AI signatures, promotional footers, private session URLs or AI co-author trailers to commits, pull requests, issues, source code or documentation.
+
+Keep engineering records factual, concise and focused on the project.
+
+Preserve legally required attribution, third-party notices and accurate provenance.
+
+Do not modify existing Git history without explicit Product Owner approval.

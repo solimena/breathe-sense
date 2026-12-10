@@ -41,6 +41,7 @@ Estimate RespiratoryEstimator::step(uint64_t now, double raw, bool usable, bool 
                 ++cycles_;
                 out.cycleSeconds = seconds;
             } else {
+                if (seconds < 60.0 / observedRateMax) ++rejectedShort_; else ++rejectedLong_;
                 count_ = cursor_ = 0;
             }
         }

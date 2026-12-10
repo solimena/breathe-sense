@@ -198,6 +198,7 @@ export function compactDiagnostics(diag) {
     ['Malformed / gaps / duplicate IDs', `${counters.malformed} / ${counters.gaps} / ${counters.duplicates}`],
     ['Non-finite / scalar 0 / scalar out of range', `${counters.non_finite} / ${counters.scalar_no_estimate} / ${counters.scalar_out_of_range}`],
     ['Estimator resets', String(counters.estimator_resets)],
+    ['Cycle periods rejected (too short = false crossings / too long = missed)', `${counters.periods_rejected_short ?? '—'} / ${counters.periods_rejected_long ?? '—'}`],
     ['Estimator cycles / spread', `${estimate?.cycles ?? '—'} / ${show(estimate?.period_spread, 2)}`],
     ['Raw sample time', `receive tick ${raw?.rx_ms} ms; interval since previous drain ${raw?.rx_uncertainty_ms} ms (not a verified bound on sample age; sample time not reconstructed)`],
     ['Drain-limited ticks (receive times may be older)', String(raw?.drain_limited ?? '—')],

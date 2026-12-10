@@ -101,7 +101,7 @@ public:
     // drainLimited: control ticks that stopped draining at the byte limit with data left in the UART
     // buffer. Receive times of the frames of such a tick can be older than the stated uncertainty.
     uint32_t drainLimited = 0;
-    uint32_t waveformFrames = 0, presenceFrames = 0, sameTick = 0, nonFinite = 0, estimatorResets = 0;
+    uint32_t waveformFrames = 0, presenceFrames = 0, sameTick = 0, nonFinite = 0, estimatorResets = 0, periodsRejectedShort = 0, periodsRejectedLong = 0;
     uint32_t scalarNoEstimate = 0, scalarOutOfRange = 0;
     uint64_t presenceIntervalMin = 0, presenceIntervalMax = 0;
 private:

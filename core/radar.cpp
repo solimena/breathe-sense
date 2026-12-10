@@ -100,6 +100,8 @@ RadarFrame RadarProvider::feed(uint8_t byte, uint64_t now, uint32_t uncertaintyM
             }
             const bool usable = presence(now) != Presence::Absent;
             estimate_ = estimator_.step(now, breath, usable, false);
+            periodsRejectedShort = estimator_.rejectedShort();
+            periodsRejectedLong = estimator_.rejectedLong();
             if (!usable) ++estimatorResets;
             lastPhase_ = now;
         }
