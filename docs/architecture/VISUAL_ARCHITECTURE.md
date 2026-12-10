@@ -43,11 +43,11 @@ The physical firmware, host test runner and browser/WASM use the same controller
 ## State and failure handling
 ```mermaid
 flowchart TD
- I["Idle / observe: LED off"] -->|Explicit start| A["Manual / acquire: blue"]
- A -->|Valid phase lock, adaptive authorized| G["Adapt / hold: green"]
- G -->|Invalid or stale signal| F["Fallback: blue, last accepted pace"]
+ I["Idle / observe: LED off"] -->|Explicit start| A["Manual / acquire"]
+ A -->|Valid phase lock, adaptive authorized| G["Adapt / hold (research)"]
+ G -->|Invalid or stale signal| F["Fallback: last accepted pace"]
  A -->|Signal unreliable| F
- F -->|Stable valid cycles| R["Recover: blue, bounded phase correction"]
+ F -->|Stable valid cycles| R["Recover: bounded phase correction"]
  R -->|Valid phase lock| G
  R -->|Signal lost| F
  G -->|Step conditions not met| G
@@ -57,15 +57,15 @@ flowchart TD
  G -.-> S
  F -.-> S
  R -.-> S
- classDef blue fill:#e0eefb,stroke:#487ca1,color:#183b55
+ classDef fixed fill:#f4f6f5,stroke:#6a8480,color:#233b45
  classDef green fill:#e2f2e8,stroke:#42866d,color:#214f3b
  classDef stop fill:#fce8e6,stroke:#b25450,color:#692a28
- class A,F,R blue
+ class A,F,R fixed
  class G green
  class S stop
 ```
 
-Green is restricted to validated adaptive mode with phase lock, after hardware gates. Blue is manual, fallback or recovery. Invalid measurements immediately freeze changes to pace; acquisition continues. STOP overrides the entire state machine, including fallback and fade. Explicit session authorization is required.
+These are logical control states, not LED colours. Physical adaptation remains locked; [UX_SPEC](../product/UX_SPEC.md) defines white/green acquisition colours. Invalid measurements freeze adaptive changes. STOP overrides all states; the ADR-007 continuous cold-start exception is the only automatic start.
 
 ## Telemetry
 ```mermaid

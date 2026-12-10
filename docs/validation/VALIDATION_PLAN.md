@@ -18,3 +18,17 @@ Purpose: choose the simplest robust estimation pipeline that improves accuracy r
 Use the existing proposed G1 engineering targets (RR MAE <=2/min, phase median absolute error <=pi/4, coverage >=90% in intended stationary conditions; optional HR MAE <=5 bpm). Freeze applicable targets, reference method, candidate parameters, comparison/latency tolerances and sample design before physical collection; do not change them post hoc. Additional robustness criterion: candidate must reduce held-out artifact error without masking sustained changes, hiding missingness or materially degrading coverage, phase latency or runtime safety. Quantitative trade-off limits remain pending reviewed benchmark design, not invented pass thresholds. If no candidate meets criteria, retain honest unverified/missing outputs and physical adaptive lock. All new comparative tests, resource measurements and G1/G2 checks are NOT RUN by this documentation change.
 
 Software benchmark of scalar candidate set A (synthetic, development/held-out seeds, NOT physical): [ROBUST_SCALAR_BENCHMARK.md](../algorithms/ROBUST_SCALAR_BENCHMARK.md). Physical comparison, on-device cost and renderer-cadence checks remain NOT RUN.
+
+## Embedded resource regression checks
+
+Compare the same target, configuration and workload against the last accepted baseline. Record build SHA, uptime and enabled services. Use cold boot, standalone steady state and applicable Wi-Fi/dashboard, BLE, recording and robust on/off workloads.
+
+| Dimension | Evidence |
+|---|---|
+| Static RAM | Target build/section report, persistent buffer deltas. |
+| Per-task stack | USB `memory` or authenticated `power.memory`; high-water marks in remaining bytes. LOW below 512 B is a warning, not a sufficient safety margin. |
+| Heap | Minimum/current free heap and largest free block, trends and fragmentation. |
+| Processing time | Worst-case and typical control, renderer and changed pipeline timing with scheduling context. |
+| Real-time cadence | Renderer frequency, interval percentiles/max, jitter, missed deadlines and control-loop gaps. |
+
+Preserve STOP, watchdog and stack protection. Host estimates are not target measurements. Mark unperformed checks NOT RUN. Physical margins need review; no universal safe threshold is established. See [stack regression evidence](../algorithms/ROBUST_SCALAR_BENCHMARK.md#memory-budget-and-the-stack-regression-at-9180cc0).
