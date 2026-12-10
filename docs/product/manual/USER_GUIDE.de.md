@@ -8,7 +8,7 @@
 
 ![Originales Seeed MR60BHA2-Kit](https://files.seeedstudio.com/wiki/mmwave-for-xiao/mr60/mr60bha2.jpg)
 
-Seeed Studio MR60BHA2-Kit (SKU 114993387). Das Radar schätzt Brustkorbbewegungen, die LED gibt einen Rhythmus vor, der Lichtsensor passt die Helligkeit an. Smartphone oder PC dienen der lokalen Bedienung. Ein kompatibler Brustgurt oder Wearable ist optional. [Fotos, Quellen und Bauteile](../../hardware/HARDWARE_PHOTOS.md). [M1, P1]
+Seeed Studio MR60BHA2-Kit (SKU 114993387). Das Radar schätzt Brustkorbbewegungen, die LED gibt einen Rhythmus vor, der Lichtsensor dient nur der Diagnose. Smartphone oder PC dienen der lokalen Bedienung. Ein kompatibler Brustgurt oder Wearable ist optional. [Fotos, Quellen und Bauteile](../../hardware/HARDWARE_PHOTOS.md). [M1, P1]
 
 ## 2. Eine bequeme Position wählen
 
@@ -29,13 +29,13 @@ In jeder Position nur eine Person im Messbereich, Gerät stabil, Brustkorb zum R
 
 **Seeed-Kit selbst gekauft?** BreatheSense lässt sich anhand des öffentlichen Projekts selbst aufbauen. Kit 114993387 prüfen, Computer und USB-Datenkabel bereithalten, passendes Firmwarepaket herunterladen, Originalsoftware sichern, vier geprüfte Images installieren und Stopp-Prüfungen am Prüfstand abschließen. [DIY-Anleitung](../../hardware/DIY_SETUP.md), vollständige Befehle und Wiederherstellung im [technischen Handbuch](../../C1_HARDWARE.md). Keine Fachperson zwingend nötig; wenn sichere Prüfungen nicht möglich sind, Simulator nutzen.
 
-**C1 heute:** Das Kit an ein geeignetes 5-V/1-A-USB-Netzteil anschließen. Das Licht bleibt kurz dunkel und beginnt dann von selbst zu atmen: Es wird beim Einatmen heller, wird beim Ausatmen ganz dunkel und beginnt sofort von vorn. Ein Computer, WLAN, Passwort oder Knopf ist nicht nötig. Das Licht ist weiß, solange der Sensor Ihre Atmung noch sucht, und wird grün, wenn das Signal stabil ist. Die Sitzung dauert fünf Minuten, danach geht das Licht aus. Für eine weitere Sitzung das Kabel trennen und neu anstecken. Nach dem Installieren neuer Software einmal trennen und neu anstecken. Aufzeichnung, Oberfläche und Herzfrequenzgeräte sind optionale Extras mit gesonderter Einwilligung. Für die Oberfläche in der USB-Konsole mit 115200 Baud `enable` eingeben, das angezeigte WLAN verbinden und den separaten Zugangscode eingeben. [P1, P3, S2–S3]
+**C1 heute:** Das Kit an ein geeignetes 5-V/1-A-USB-Netzteil anschließen. Das Licht bleibt kurz dunkel und beginnt dann von selbst zu atmen: Es wird beim Einatmen heller, wird beim Ausatmen ganz dunkel und beginnt sofort von vorn. Ein Computer, WLAN, Passwort oder Knopf ist nicht nötig. Das Licht ist weiß, solange der Sensor Ihre Atmung noch sucht, und wird grün, wenn das Signal stabil ist. Die autonome Führung läuft bei Stromversorgung auch ohne zuverlässiges Signal weiter. Bei Bedarf stoppen oder abstecken. Nach dem Installieren neuer Software einmal trennen und neu anstecken. Aufzeichnung, Oberfläche und Herzfrequenzgeräte sind optionale Extras mit gesonderter Einwilligung. Für die Oberfläche in der USB-Konsole mit 115200 Baud `enable` eingeben, das angezeigte WLAN verbinden und den separaten Zugangscode eingeben. [P1, P3, S2–S3]
 
 ## 4. Dem Licht nur folgen, wenn es angenehm ist
 
-![Licht wird heller und dunkler; grün adaptiv, blau fest, aus bei Stopp](../../assets/light-guide.svg)
+![Licht wird heller und dunkler; weiß bei Erfassung, grün bei erworbenem Signal, aus bei Stopp](../../assets/light-guide.svg)
 
-Bei zunehmendem Licht sanft einatmen, bei abnehmendem Licht ausatmen. Nicht ständig hinschauen, tiefer atmen, den Atem anhalten oder perfekt synchronisieren müssen. Es gibt kein für alle optimales Tempo. Blau: festes Tempo (manuell, Ersatzmodus oder Wiedererfassung). Grün: validierte adaptive Führung, kein Zeichen für Ruhe; am physischen C1 nicht verfügbar. Aus bei Stopp/Leerlauf: keine Führung (auch zwischen Atemzügen wird das Licht dunkler). Umgebungslicht beeinflusst die Helligkeit. Bei Unwohlsein Licht ignorieren, stoppen und normal atmen. [S2–S3, P1, P3]
+Bei zunehmendem Licht sanft einatmen, bei abnehmendem Licht ausatmen. Nicht ständig hinschauen, tiefer atmen, den Atem anhalten oder perfekt synchronisieren müssen. Es gibt kein für alle optimales Tempo. Weiß: fehlendes oder unsicheres Signal. Grün: Erfassungskriterien erfüllt. Beide Farben zeigen ein festes Tempo; die adaptive Führung bleibt am Gerät gesperrt. Aus bei Stopp/Leerlauf: keine Führung (auch zwischen Atemzügen wird das Licht dunkler). Umgebungslicht steuert die Helligkeit nicht. Bei Unwohlsein Licht ignorieren, stoppen und normal atmen. [S2–S3, P1, P3]
 
 ## 5. Messwerte und optionale Sensoren
 
@@ -49,7 +49,7 @@ Atemzüge/min sind vollständige Atemzyklen, Herzfrequenz (bpm) Herzschläge pro
 |---|---|
 | Keine Werte | Erfassungszeit abwarten, Richtung/Abstand prüfen, eine ruhige Person. Im Sitzen können Werte fehlen. |
 | Instabile Werte | Bewegte Objekte/Hindernisse entfernen, Gerät stabilisieren; keiner Zahl nachjagen. |
-| Blau | Festes Tempo, kein Alarm. Das reale C1 ist absichtlich nicht adaptiv. |
+| Weiß | Unsicheres Signal oder Erfassung; festes Tempo läuft weiter. |
 | Licht aus | Stopp/Leerlauf oder dunkle Phase prüfen, ggf. USB-Stromversorgung. Keine Sicherheitsbeurteilung. |
 | Wearable fehlt | HRS und autorisierte Verbindung prüfen; ohne Wearable weiter möglich. |
 | Unwohlsein/Schwindel | Stoppen, normal atmen; bei neuen oder schweren Beschwerden medizinische Hilfe suchen. |
@@ -64,9 +64,9 @@ Bei erlaubter Aufzeichnung Bericht nach der Sitzung ansehen, Quellen getrennt be
 
 ## Grenzen dieses Prototyps
 
-- Nur ein Profil für den eigenen Prüfstand startet selbstständig: 12 Atemzüge pro Minute, fünf Minuten. Nicht für unbeaufsichtigten Betrieb. Eine Stromunterbrechung sieht für das Gerät wie ein absichtliches Anstecken aus; nicht an einer geschalteten oder unbeaufsichtigten Stromquelle lassen. Abstecken ist immer der sichere Weg zum Stoppen.
-- Meldet das Radar etwa zwei Sekunden lang, dass niemand da ist, endet die Sitzung. Passiert das beim Hinsetzen nach dem Anstecken, erneut anstecken, wenn Sie vor dem Sensor sitzen.
-- Bei wenig Raumlicht hat das Licht nur wenige Helligkeitsstufen und bleibt etwa ein Fünftel jedes Atemzugs dunkel. Das ist eine Grenze der LED, kein Fehler.
+- Nur ein Profil für den eigenen Prüfstand startet selbstständig: standardmäßig 6 Atemzüge pro Minute, einstellbar, kontinuierlich. Nicht für unbeaufsichtigten Betrieb. Eine Stromunterbrechung sieht für das Gerät wie ein absichtliches Anstecken aus; nicht an einer geschalteten oder unbeaufsichtigten Stromquelle lassen. Abstecken ist immer der sichere Weg zum Stoppen.
+- Abwesenheit oder unsicheres Signal beenden die autonome Führung nicht. Zeitlich begrenzte manuelle und Forschungssitzungen behalten ihre Grenzen.
+- Die Helligkeitsgrenze ist fest; am Zyklusende wird die LED dunkel. Lichtkomfort und wahrgenommenes Timing werden noch untersucht.
 - Grün bedeutet stabiles Signal, nicht Ruhe oder Sicherheit; das Tempo wird nicht an Sie angepasst.
 - Wärme, Stromverbrauch und Lichtkomfort wurden noch nicht an echter Hardware gemessen. Kein Medizinprodukt, keine Diagnose.
 

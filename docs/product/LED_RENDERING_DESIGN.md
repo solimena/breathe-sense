@@ -1,5 +1,7 @@
 # C1.4 LED rendering: hardware-grounded implementation brief
 
+**Current baseline first:** [UX_SPEC](UX_SPEC.md) governs the merged C1 behaviour. A single writer at nominal 100 Hz evaluates the shared near-linear envelope; fixed ceiling 96 (range 4–255), no ambient compensation, exact zero endpoint, default no dithering, monotone RGB ladders and white/green boundary changes. The BH1750 is diagnostic only. All earlier design iterations and numerical results below are retained as historical engineering evidence, not active requirements. Optical timing and perceived reversals remain open. The [research journey](../RESEARCH_AND_ENGINEERING_JOURNEY.md) summarizes the decisions; do not reintroduce superseded designs.
+
 Status: proposed engineering design and bench validation; not measured optical safety or a physical adaptive unlock. Issue [#20](https://github.com/solimena/breathe-sense/issues/20). Existing normative safety, consent, physical color and auto-start policies remain binding until explicitly reviewed.
 
 ## Verified target

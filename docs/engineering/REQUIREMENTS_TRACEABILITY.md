@@ -1,5 +1,7 @@
 # Requirements traceability
 
+Rows describing earlier increments are historical evidence. Current semantics are defined by [UX_SPEC](../product/UX_SPEC.md), [SAFETY_SPEC](../safety/SAFETY_SPEC.md) and the current acceptance criteria; preserve requirement IDs and historical tests without treating superseded colour, ambient, duration or absence policies as active.
+
 Initial navigation matrix at `38712788006c60c750c69af9377c0d2fbb2ab6d2`. Maps existing requirement families to implementation and acceptance areas, not exhaustive line-by-line coverage or new test results. Exact meanings are in the source specifications and [acceptance matrix](../validation/ACCEPTANCE_CRITERIA.md). File groups are starting points for inspection, not claims that every line is verified.
 
 | Requirement / source | Implementation area | Acceptance IDs | Existing verification entry points |

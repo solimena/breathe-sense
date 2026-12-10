@@ -1,5 +1,5 @@
 # Engineering Bible v2.0 — 2026-12-08
-M0 normative proposal, pending owner review. Consolidates v1.0.1, ADR-001 v1.1.0 and later decisions; previous TFT, dual MCU and fail-dark-on-transient-radar-loss requirements are superseded. MUST = binding; SHOULD = recommended; MAY = optional. Numerical controller constants are proposed engineering defaults for simulation, not clinically validated prescriptions. Change via ADR.
+Consolidated specification baseline following merged PR #26; this documentation revision is subject to owner review. Consolidates v1.0.1, ADR-001 v1.1.0 and later decisions; previous TFT, dual MCU and fail-dark-on-transient-radar-loss requirements are superseded. MUST = binding; SHOULD = recommended; MAY = optional. Numerical controller constants are proposed engineering defaults for simulation, not clinically validated prescriptions. Change via ADR.
 
 ## Normative documents
 | Area | Document |
@@ -16,6 +16,12 @@ M0 normative proposal, pending owner review. Consolidates v1.0.1, ADR-001 v1.1.0
 | Virtual lab | [SIMULATION_SPEC](simulation/SIMULATION_SPEC.md), [PHYSIOLOGICAL_MODEL](simulation/PHYSIOLOGICAL_MODEL.md), [TEST_SCENARIOS](simulation/TEST_SCENARIOS.md) |
 | Verification | [VALIDATION_PLAN](validation/VALIDATION_PLAN.md), [ACCEPTANCE_CRITERIA](validation/ACCEPTANCE_CRITERIA.md) |
 | Delivery | [ROADMAP](ROADMAP.md), [ADR-002](adr/ADR-002_BASELINE.md) |
+
+## Current behaviour and resource discipline
+
+[UX_SPEC](product/UX_SPEC.md) defines the current light and [SAFETY_SPEC](safety/SAFETY_SPEC.md) the continuous standalone exception. Physical adaptation remains locked. Earlier ADR decisions remain historical where explicitly superseded.
+
+Functional modularity MUST include bounded and isolated computational resource use. Preserve stack, heap and real-time margins; keep diagnostic consumers independent of control and STOP. The [agent contract](../AGENTS.md) and [validation plan](validation/VALIDATION_PLAN.md#embedded-resource-regression-checks) govern verification. See the [research journey](RESEARCH_AND_ENGINEERING_JOURNEY.md) for the rationale.
 
 ## Release gates
 H0 hardware identity, pinout, original firmware and recovery. G1 physiological measurement validity, including seated rest, phase and confounders. G2 technical integration, stop and privacy. G3 clinical/benefit study separate from software release. H0/G1 + stop verification + approved protocol mandatory before real adaptive use; G2 before standalone release. No automatic approval. Manual guidance is voluntary and subject to verified stop. C1 builds and simulates all V1 capabilities; C2 physical validation and correction; C3 only as needed. Three cycles is a target, not a guarantee.

@@ -8,7 +8,7 @@
 
 ![Original Seeed MR60BHA2 kit](https://files.seeedstudio.com/wiki/mmwave-for-xiao/mr60/mr60bha2.jpg)
 
-Seeed Studio MR60BHA2 kit (SKU 114993387). The radar estimates chest motion; the RGB light suggests a rhythm; the ambient light sensor adjusts output. A phone or computer opens the local controls. A compatible heart-rate strap or wearable is optional. [Photo attribution and hardware details](../../hardware/HARDWARE_PHOTOS.md). [M1, P1]
+Seeed Studio MR60BHA2 kit (SKU 114993387). The radar estimates chest motion; the RGB light suggests a rhythm; the ambient light sensor is diagnostic only. A phone or computer opens the local controls. A compatible heart-rate strap or wearable is optional. [Photo attribution and hardware details](../../hardware/HARDWARE_PHOTOS.md). [M1, P1]
 
 ## 2. Choose a comfortable position
 
@@ -29,13 +29,13 @@ For every position, keep one person in the sensing area, the device steady and t
 
 **Bought the Seeed kit yourself?** You can build BreatheSense independently using the public project. Check the exact kit (114993387), use a data-capable USB cable and computer, download the matching firmware bundle, back up the original software, install the four verified images and complete the bench STOP checks before a participant session. Follow the [step-by-step DIY setup](../../hardware/DIY_SETUP.md); the full commands and recovery procedure are in the [hardware runbook](../../C1_HARDWARE.md). No professional installer is mandatory, but if you cannot complete the checks safely, use the simulator instead.
 
-**Using C1 today:** plug the kit into a suitable 5 V/1 A USB supply. The light stays dark for a moment, then starts breathing on its own: it brightens as you breathe in, fades completely to dark as you breathe out, and begins again at once. You do not need a computer, Wi-Fi, a password or a button. The light is white while the sensor is still finding your breathing and turns green when the signal is steady. The session lasts five minutes and then the light switches off. Unplug the cable and plug it in again to start another one. After installing new software, unplug and replug once. Recording, the dashboard and heart-rate devices are optional extras that need separate consent. For the dashboard, type `enable` in the USB console at 115200 baud, join the displayed Wi-Fi and enter the separate access code. [P1, P3, S2–S3]
+**Using C1 today:** plug the kit into a suitable 5 V/1 A USB supply. The light stays dark for a moment, then starts breathing on its own: it brightens as you breathe in, fades completely to dark as you breathe out, and begins again at once. You do not need a computer, Wi-Fi, a password or a button. The light is white while the sensor is still finding your breathing and turns green when the signal is steady. Standalone guidance continues while powered, even without a reliable signal. Stop or unplug whenever you wish. After installing new software, unplug and replug once. Recording, the dashboard and heart-rate devices are optional extras that need separate consent. For the dashboard, type `enable` in the USB console at 115200 baud, join the displayed Wi-Fi and enter the separate access code. [P1, P3, S2–S3]
 
 ## 4. Follow the light only if comfortable
 
-![Light grows then fades; green adaptive, blue fixed, dark stopped](../../assets/light-guide.svg)
+![Light grows then fades; white acquiring, green acquired, dark stopped](../../assets/light-guide.svg)
 
-As the light grows, gently breathe in; as it fades, gently breathe out. No need to look continuously, take deeper breaths, hold your breath or match perfectly. No single rate is best for everyone. Blue means a fixed rhythm (manual, fallback or recovery). Green would mean validated adaptive guidance, not that you are calm; it is unavailable on the physical C1 device. Dark at stop/idle means no guidance (the light also dims between breaths). The room light affects brightness. If uncomfortable, ignore the light, stop and resume natural breathing. [S2–S3, P1, P3]
+As the light grows, gently breathe in; as it fades, gently breathe out. No need to look continuously, take deeper breaths, hold your breath or match perfectly. No single rate is best for everyone. White means acquisition is missing or uncertain; green means the current acquisition criteria are met. Both use fixed pacing; physical adaptation remains locked. Dark at stop/idle means no guidance (the light also dims between breaths). Room light does not control brightness. If uncomfortable, ignore the light, stop and resume natural breathing. [S2–S3, P1, P3]
 
 ## 5. Understand measurements and optional sensors
 
@@ -49,7 +49,7 @@ Breaths/min counts complete breathing cycles. Heart rate (bpm) counts beats per 
 |---|---|
 | No readings | Allow acquisition time, check direction/distance, keep one stationary subject. Missing readings can persist in seated use. |
 | Unstable readings | Remove moving objects or barriers, stabilize the kit. Do not chase a displayed value. |
-| Blue light | Fixed pacing; not an alarm. C1 physical mode is intentionally fixed. |
+| White light | Acquiring or uncertain signal; fixed pacing continues. |
 | No light | Check whether the session is stopped/idle or in a dim phase; check USB power if needed. Never assume darkness is a safety assessment. |
 | Wearable missing | Confirm compatible HRS and authorized pairing; continue without it if desired. |
 | Uncomfortable or dizzy | Stop, breathe normally; seek appropriate medical help for new or severe symptoms. |
@@ -64,9 +64,9 @@ If recording was authorized, review the report after the session, keeping sensor
 
 ## Limitations of this prototype
 
-- Only an owner-operated bench profile starts by itself: 12 breaths per minute, five minutes. It is not for unattended use. A power interruption looks the same to the device as you plugging it in, so do not leave it on a switched or unattended supply. Unplugging is always the safe way to stop.
-- If the radar reports that nobody is there for about two seconds, the session ends. If that happens when you sit down after plugging in, unplug and plug in again once you are seated in view of the sensor.
-- With low room light the light is limited to a few brightness steps and can stay dark for about a fifth of each breath. This is a known limit of the LED, not a fault.
+- Only an owner-operated bench profile starts by itself: 6 breaths per minute by default, configurable, continuous. It is not for unattended use. A power interruption looks the same to the device as you plugging it in, so do not leave it on a switched or unattended supply. Unplugging is always the safe way to stop.
+- Absence or unreliable sensing does not stop standalone guidance. Timed manual/research sessions retain their own limits.
+- The ceiling is fixed and the LED reaches dark at the end of each cycle. Optical comfort and timing remain under investigation.
 - Green means the signal is steady. It does not mean you are calm or safe, and the pace is not adapted to you.
 - Heat, power use and the light's comfort have not been measured on real hardware yet. Nothing here is a medical device or a diagnosis.
 

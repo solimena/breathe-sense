@@ -30,7 +30,7 @@ The public site follows the latest successful main-branch [Pages deployment](htt
 
 One kit: XIAO ESP32-C6, 60 GHz radar, RGB LED, ambient light sensor, optional BLE heart-rate input and USB 5 V power. No additional MCU, display, required cloud or Home Assistant. Seated sensing remains experimental.
 
-## How it is intended to work
+## How the current research prototype works
 
 ```mermaid
 flowchart TD
@@ -38,8 +38,8 @@ flowchart TD
  H["Optional compatible HRS wearable"] -->|BLE| C
  P["USB-C 5 V supply"] --> C
  R -->|UART| C["XIAO ESP32-C6: acquisition, quality, safety and controller"]
- L["BH1750: ambient light"] --> C
- C -->|RGB| G["Light: fixed or validated adaptive guidance"]
+ L["BH1750: diagnostic illuminance"] --> C
+ C -->|RGB| G["Light: fixed guidance; physical adaptation locked"]
  C <-->|Authorized local Wi-Fi| B["Phone / PC: start, stop, live data, reports"]
  C --> S["Bounded local session storage"]
  T["STOP: global priority; no restart"] -.-> C
@@ -49,29 +49,26 @@ flowchart TD
  class T safe
 ```
 
-The participant chooses to start. The light provides a gentle rhythm. When validated signal quality is temporarily lost, fixed guidance can continue in blue while the radar keeps searching; green returns only after verified synchronization. Stop always overrides guidance. Neither color represents anxiety or a medical state.
+White indicates missing, uncertain or acquiring respiratory signal; green indicates current engineering acquisition criteria are met. Standalone keeps guiding at the same pace during loss and recovery. Neither colour indicates validated synchronisation, anxiety, calm or safety. STOP always overrides guidance. See [UX_SPEC](docs/product/UX_SPEC.md).
 
 [Illustrated quick start](docs/product/QUICK_START.md) · [Actual hardware and photos](docs/hardware/HARDWARE_PHOTOS.md) · [Visual architecture](docs/architecture/VISUAL_ARCHITECTURE.md)
 
 ### Product direction: power on, breathe naturally, unplug to stop
 
-The intended preconfigured device has no user buttons, screen or mandatory phone. Deliberately connecting USB power starts a voluntary session with no technical setup (the owner-operated bench profile of [ADR-007](docs/adr/ADR-007_RECURRING_STANDALONE_STARTUP.md): fixed 12/min, five minutes, white then green light that returns to zero after every exhalation; physical validation, power restoration ambiguity and thermal behaviour pending). Measurement acquisition starts immediately; actual pacing must respect validated signal quality, supported rates and participant comfort. The participant is free to ignore the light or unplug at any time. This is a proposed product experience, **not the current C1 firmware behavior**: C1 boots dark and requires explicit session authorization. Safe power-return behavior and physical validation remain prerequisites.
+The owner-operated [ADR-007](docs/adr/ADR-007_RECURRING_STANDALONE_STARTUP.md) bench profile starts continuous fixed guidance on eligible cold USB power-on: default 6 breaths/min, configurable, with gradual 1:1 and 2:3 timing transitions. No computer, Wi-Fi, phone or button is necessary. The user may ignore the light or unplug. Timed manual and research sessions are separate. This is not a released product; power-restoration ambiguity and independent validation remain open.
 
 ```mermaid
 flowchart TD
- A["Deliberate USB connection"] --> B["Initialize and observe"]
- B --> C{"Reliable, supported respiratory signal?"}
- C -->|No| D["Observe; do not impose an unvalidated pace"]
- C -->|Yes| E{"Stable spontaneous rhythm?"}
- E -->|Yes| F["Respect rhythm: no further slowing"]
- E -->|Change or uncertainty| G["Consider authorized, validated gentle guidance"]
- G --> H["Hold or return to autonomy"]
- F --> H
- D --> B
- S["Unplug, stop, deadline or fatal fault: dark"] -.-> B
- S -.-> F
- S -.-> G
- S -.-> H
+ A["Cold USB power-on"] --> B{"Eligible reset?"}
+ B -->|Yes| C["Continuous fixed guidance"]
+ B -->|No| I["Idle: dark"]
+ C --> D{"Acquisition criteria met?"}
+ D -->|No| W["White: keep guiding"]
+ D -->|Yes| G["Green: same pace"]
+ W --> D
+ G --> D
+ S["STOP / discomfort / critical or clock fault / unplug"] --> I
+ S -.-> C
 ```
 
 A stable respiratory rate is not a diagnosis of relaxation. If a person naturally breathes at 4/min, do not force a different rate or target 2/min. The current synthetic model can represent 4/min but its estimator cannot yet validate it; physical guidance at that rate is not approved. Report the limitation, not a fabricated calm state.
@@ -80,7 +77,9 @@ A stable respiratory rate is not a diagnosis of relaxation. If a person naturall
 
 A systematic review by [Jonauskaite and Mohr (2025)](https://doi.org/10.3758/s13423-024-02615-z), covering 132 publications and 42,266 participants, found that green, blue-green, blue and white are often associated with positive, lower-arousal emotions. [Wilms and Oberfeld (2018)](https://doi.org/10.1007/s00426-017-0880-8), in an LED-display experiment with 62 participants, found that hue, brightness and saturation jointly influence arousal. These findings support investigating a soft green cue, not a clinically proven calming color or a universally optimal RGB value.
 
-The proposed visual reference is **`#8FD9AA` (sRGB 143, 217, 170)**. Use a constant hue with smooth intensity changes, ambient-light compensation and a physically validated comfort cap. This is a design choice; sRGB values are not calibrated LED drive values. No color encodes anxiety, calm or medical safety. See the [product proposal and evidence](docs/product/POWER_ON_GREEN_GUIDANCE.md). The existing hardware gate and diagnostic color behavior remain binding until reviewed and implemented.
+The current palette is white `#FFFFFF` and green `#20FF40`, with a fixed configurable brightness ceiling. Ambient illuminance is diagnostic only. The owner approved the more distinguishable green; cue timing and optical comfort remain under investigation. RGB codes are not therapeutic doses. See [UX_SPEC](docs/product/UX_SPEC.md) and [colour research](docs/product/POWER_ON_GREEN_GUIDANCE.md).
+
+[Research & Engineering Journey](docs/RESEARCH_AND_ENGINEERING_JOURNEY.md) explains the evolution and lessons learned. [Robust scalar benchmark](docs/algorithms/ROBUST_SCALAR_BENCHMARK.md) compares mean, median and Hampel on synthetic data; conditioning remains observational, not a control input.
 
 ## Science and transparent evaluation
 

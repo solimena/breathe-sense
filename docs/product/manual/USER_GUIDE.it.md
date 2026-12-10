@@ -8,7 +8,7 @@
 
 ![Kit originale Seeed MR60BHA2](https://files.seeedstudio.com/wiki/mmwave-for-xiao/mr60/mr60bha2.jpg)
 
-Kit Seeed Studio MR60BHA2 (SKU 114993387). Il radar stima i movimenti del torace, il LED suggerisce il ritmo e il sensore ambientale regola la luminosità. Smartphone o PC per i controlli locali. Fascia cardio o wearable compatibile facoltativi. [Foto, attribuzione e componenti](../../hardware/HARDWARE_PHOTOS.md). [M1, P1]
+Kit Seeed Studio MR60BHA2 (SKU 114993387). Il radar stima i movimenti del torace, il LED suggerisce il ritmo e il sensore ambientale ha solo funzione diagnostica. Smartphone o PC per i controlli locali. Fascia cardio o wearable compatibile facoltativi. [Foto, attribuzione e componenti](../../hardware/HARDWARE_PHOTOS.md). [M1, P1]
 
 ## 2. Scegli una posizione comoda
 
@@ -29,13 +29,13 @@ In ogni posizione, una sola persona nell'area, dispositivo fermo e torace rivolt
 
 **Hai acquistato autonomamente il kit Seeed?** Puoi costruire BreatheSense in autonomia grazie al progetto pubblico. Verifica il kit (114993387), prepara un computer e un cavo USB dati, scarica il pacchetto firmware corrispondente, salva il software originale, installa le quattro immagini verificate e completa i controlli di arresto al banco prima di una sessione con una persona. Segui la [guida di configurazione fai da te](../../hardware/DIY_SETUP.md); comandi completi e ripristino nel [manuale tecnico](../../C1_HARDWARE.md). Non è obbligatorio un tecnico; se non riesci a completare i controlli in sicurezza, usa il simulatore.
 
-**Per usare C1 oggi:** collega il kit a un alimentatore USB idoneo da 5 V/1 A. La luce resta spenta un attimo e poi inizia a respirare da sola: si intensifica quando inspiri, si spegne del tutto quando espiri e ricomincia subito. Non servono computer, Wi-Fi, password o pulsanti. La luce è bianca finché il sensore cerca il tuo respiro e diventa verde quando il segnale è stabile. La sessione dura cinque minuti, poi la luce si spegne. Per un'altra sessione scollega e ricollega il cavo. Dopo aver installato un nuovo software, scollega e ricollega una volta. Registrazione, pannello e fasce cardiache sono extra opzionali con consenso separato. Per il pannello digita `enable` nella console USB a 115200 baud, collegati al Wi-Fi indicato e inserisci il codice di accesso separato. [P1, P3, S2–S3]
+**Per usare C1 oggi:** collega il kit a un alimentatore USB idoneo da 5 V/1 A. La luce resta spenta un attimo e poi inizia a respirare da sola: si intensifica quando inspiri, si spegne del tutto quando espiri e ricomincia subito. Non servono computer, Wi-Fi, password o pulsanti. La luce è bianca finché il sensore cerca il tuo respiro e diventa verde quando il segnale è stabile. La guida autonoma continua finché è alimentata, anche se il segnale non è affidabile. Interrompi o scollega quando vuoi. Dopo aver installato un nuovo software, scollega e ricollega una volta. Registrazione, pannello e fasce cardiache sono extra opzionali con consenso separato. Per il pannello digita `enable` nella console USB a 115200 baud, collegati al Wi-Fi indicato e inserisci il codice di accesso separato. [P1, P3, S2–S3]
 
 ## 4. Segui la luce solo se ti è confortevole
 
-![Luce che aumenta e diminuisce; verde adattivo, azzurro fisso, spento all'arresto](../../assets/light-guide.svg)
+![Luce che aumenta e diminuisce; bianco in acquisizione, verde acquisito, spento all'arresto](../../assets/light-guide.svg)
 
-Quando aumenta, inspira delicatamente; quando diminuisce, espira. Non serve guardarla continuamente, respirare più a fondo, trattenere il respiro o sincronizzarsi perfettamente. Non esiste un ritmo migliore per tutti. Azzurro: ritmo fisso (manuale, fallback o recupero). Verde: guida adattiva validata, non significa che sei calmo; non disponibile sul dispositivo fisico C1. Spento in arresto/attesa: nessuna guida (la luce si attenua anche tra i respiri). La luce ambientale influisce sulla luminosità. Se provi disagio, ignora la luce, interrompi e torna al respiro naturale. [S2–S3, P1, P3]
+Quando aumenta, inspira delicatamente; quando diminuisce, espira. Non serve guardarla continuamente, respirare più a fondo, trattenere il respiro o sincronizzarsi perfettamente. Non esiste un ritmo migliore per tutti. Bianco: segnale assente, incerto o in acquisizione. Verde: criteri di acquisizione soddisfatti. Entrambi indicano una guida fissa; l'adattività fisica resta disabilitata. Spento in arresto/attesa: nessuna guida (la luce si attenua anche tra i respiri). La luce ambientale non regola la luminosità. Se provi disagio, ignora la luce, interrompi e torna al respiro naturale. [S2–S3, P1, P3]
 
 ## 5. Misure e sensori facoltativi
 
@@ -49,7 +49,7 @@ Respiri/min = cicli completi; bpm cardiaci = battiti/min. Radar e wearable sono 
 |---|---|
 | Nessun dato | Attendi l'acquisizione, verifica orientamento/distanza e una sola persona ferma. Da seduti i dati possono restare assenti. |
 | Dati instabili | Elimina oggetti mobili o barriere e stabilizza il kit. Non inseguire un valore. |
-| Luce azzurra | Ritmo fisso, non allarme. C1 fisico è volutamente non adattivo. |
+| Luce bianca | Segnale incerto o in acquisizione; la guida fissa continua. |
 | Luce spenta | Verifica se la sessione è ferma/in attesa o in fase attenuata; controlla l'alimentazione. Non è un giudizio di sicurezza. |
 | Wearable assente | Verifica HRS e associazione autorizzata; puoi continuare senza. |
 | Disagio o capogiri | Interrompi, respira normalmente; per sintomi nuovi o gravi cerca assistenza medica appropriata. |
@@ -64,9 +64,9 @@ Se hai autorizzato la registrazione, consulta il report dopo la sessione disting
 
 ## Limiti di questo prototipo
 
-- Solo un profilo da banco del proprietario parte da solo: 12 respiri al minuto, cinque minuti. Non per uso senza sorveglianza. Per il dispositivo un'interruzione di corrente equivale a un collegamento voluto; non lasciarlo su un'alimentazione con interruttore o incustodita. Scollegare è sempre il modo sicuro per fermarsi.
-- Se il radar segnala che non c'è nessuno per circa due secondi, la sessione termina. Se succede quando ti siedi dopo il collegamento, ricollega una volta seduto davanti al sensore.
-- Con poca luce ambiente la luce ha pochi livelli e può restare spenta circa un quinto di ogni respiro. È un limite del LED, non un guasto.
+- Solo un profilo da banco del proprietario parte da solo: 6 respiri al minuto di default, configurabili, senza limite di durata. Non per uso senza sorveglianza. Per il dispositivo un'interruzione di corrente equivale a un collegamento voluto; non lasciarlo su un'alimentazione con interruttore o incustodita. Scollegare è sempre il modo sicuro per fermarsi.
+- L'assenza o la perdita del segnale non interrompono la guida autonoma. Le sessioni manuali e di ricerca a tempo mantengono i propri limiti.
+- Il limite di luminosità è fisso e il LED raggiunge lo zero alla fine del ciclo. Comfort e tempi percepiti restano da verificare.
 - Verde significa segnale stabile, non calma o sicurezza; il ritmo non si adatta a te.
 - Calore, consumo e comfort della luce non sono ancora stati misurati su hardware reale. Non è un dispositivo medico né una diagnosi.
 

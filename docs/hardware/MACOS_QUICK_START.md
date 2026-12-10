@@ -72,6 +72,8 @@ Close it with **Ctrl+]**. If you unplug USB while it is open, a serial disconnec
 | `standalone on 6` | Persistently enable automatic start at 6 breaths/min (pace 6–30) |
 | `standalone default` | Remove the stored policy; the built-in profile applies |
 | `power` | Print software load and timing counters (not an electrical measurement) |
+| `memory` | Stack high-water marks and heap diagnostics |
+| `robust off` / `robust on` | Diagnostic bypass / enable of observational scalar conditioning (not persistent) |
 | `stop` | Stop the running session |
 | `enable` | Start the private Wi-Fi access point for the dashboard (see below) |
 
