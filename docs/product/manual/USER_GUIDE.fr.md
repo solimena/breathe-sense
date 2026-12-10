@@ -8,7 +8,7 @@
 
 ![Kit Seeed MR60BHA2 original](https://files.seeedstudio.com/wiki/mmwave-for-xiao/mr60/mr60bha2.jpg)
 
-Kit Seeed Studio MR60BHA2 (SKU 114993387). Le radar estime les mouvements du thorax, la LED propose un rythme, le capteur de lumière ajuste la luminosité. Téléphone ou ordinateur pour les commandes locales. Ceinture cardiaque ou montre compatible facultative. [Photos, attribution et composants](../../hardware/HARDWARE_PHOTOS.md). [M1, P1]
+Kit Seeed Studio MR60BHA2 (SKU 114993387). Le radar estime les mouvements du thorax, la LED propose un rythme, le capteur de lumière sert uniquement au diagnostic. Téléphone ou ordinateur pour les commandes locales. Ceinture cardiaque ou montre compatible facultative. [Photos, attribution et composants](../../hardware/HARDWARE_PHOTOS.md). [M1, P1]
 
 ## 2. Choisir une position confortable
 
@@ -29,13 +29,13 @@ Dans chaque position, une seule personne dans la zone, appareil stable et thorax
 
 **Kit Seeed acheté séparément ?** Construire BreatheSense soi-même est possible avec le projet public. Vérifier le kit 114993387, préparer un ordinateur et un câble USB de données, télécharger le paquet correspondant, sauvegarder le logiciel d'origine, installer les quatre images vérifiées et terminer les essais d'arrêt au banc. [Guide de configuration DIY](../../hardware/DIY_SETUP.md), commandes et restauration dans le [manuel technique](../../C1_HARDWARE.md). Pas de technicien obligatoire; si les vérifications ne peuvent être réalisées en sécurité, utiliser le simulateur.
 
-**C1 aujourd'hui :** brancher le kit sur une alimentation USB adaptée 5 V/1 A. La lumière reste éteinte un instant, puis se met à respirer toute seule : elle s'intensifie à l'inspiration, s'éteint complètement à l'expiration et recommence aussitôt. Aucun ordinateur, Wi-Fi, mot de passe ni bouton n'est nécessaire. La lumière est blanche tant que le capteur cherche votre respiration et devient verte quand le signal est stable. La séance dure cinq minutes, puis la lumière s'éteint. Pour une autre séance, débranchez puis rebranchez le câble. Après l'installation d'un nouveau logiciel, débranchez et rebranchez une fois. Enregistrement, tableau de bord et capteurs cardiaques sont des options avec consentement distinct. Pour le tableau de bord, saisir `enable` dans la console USB à 115200 bauds, rejoindre le Wi-Fi affiché et entrer le code d'accès distinct. [P1, P3, S2–S3]
+**C1 aujourd'hui :** brancher le kit sur une alimentation USB adaptée 5 V/1 A. La lumière reste éteinte un instant, puis se met à respirer toute seule : elle s'intensifie à l'inspiration, s'éteint complètement à l'expiration et recommence aussitôt. Aucun ordinateur, Wi-Fi, mot de passe ni bouton n'est nécessaire. La lumière est blanche tant que le capteur cherche votre respiration et devient verte quand le signal est stable. Le guidage autonome continue tant que l'appareil est alimenté, même sans signal fiable. Arrêtez ou débranchez à tout moment. Après l'installation d'un nouveau logiciel, débranchez et rebranchez une fois. Enregistrement, tableau de bord et capteurs cardiaques sont des options avec consentement distinct. Pour le tableau de bord, saisir `enable` dans la console USB à 115200 bauds, rejoindre le Wi-Fi affiché et entrer le code d'accès distinct. [P1, P3, S2–S3]
 
 ## 4. Suivre la lumière seulement si c'est confortable
 
-![Lumière croissante puis décroissante; vert adaptatif, bleu fixe, éteint à l'arrêt](../../assets/light-guide.svg)
+![Lumière croissante puis décroissante; blanc en acquisition, vert acquis, éteint à l'arrêt](../../assets/light-guide.svg)
 
-Inspirer doucement quand la lumière augmente, expirer quand elle diminue. Inutile de la fixer continuellement, de respirer plus profondément, de retenir son souffle ou de se synchroniser parfaitement. Aucun rythme n'est optimal pour tout le monde. Bleu : rythme fixe (manuel, secours ou récupération). Vert : guidage adaptatif validé, pas un signe de calme; indisponible sur le C1 physique. Éteint à l'arrêt/au repos : pas de guidage (la lumière baisse également entre les cycles). La lumière ambiante influe sur la luminosité. En cas d'inconfort, ignorer la lumière, arrêter et reprendre une respiration naturelle. [S2–S3, P1, P3]
+Inspirer doucement quand la lumière augmente, expirer quand elle diminue. Inutile de la fixer continuellement, de respirer plus profondément, de retenir son souffle ou de se synchroniser parfaitement. Aucun rythme n'est optimal pour tout le monde. Blanc : signal absent, incertain ou en acquisition. Vert : critères d'acquisition remplis. Les deux indiquent un rythme fixe ; le guidage adaptatif physique reste désactivé. Éteint à l'arrêt/au repos : pas de guidage (la lumière baisse également entre les cycles). La lumière ambiante ne règle pas la luminosité. En cas d'inconfort, ignorer la lumière, arrêter et reprendre une respiration naturelle. [S2–S3, P1, P3]
 
 ## 5. Mesures et capteurs facultatifs
 
@@ -49,7 +49,7 @@ Respirations/min : cycles complets; fréquence cardiaque (bpm) : battements/min.
 |---|---|
 | Pas de données | Attendre l'acquisition, vérifier direction/distance, une personne immobile. Les données peuvent rester absentes en position assise. |
 | Données instables | Écarter objets mobiles/obstacles, stabiliser le kit; ne pas chercher à atteindre un chiffre. |
-| Lumière bleue | Rythme fixe, pas une alarme. C1 physique volontairement non adaptatif. |
+| Lumière blanche | Acquisition ou signal incertain ; le rythme fixe continue. |
 | Lumière éteinte | Vérifier arrêt/attente ou phase sombre, puis alimentation si nécessaire. Ce n'est pas une évaluation de sécurité. |
 | Montre absente | Vérifier HRS et connexion autorisée; poursuivre sans si souhaité. |
 | Inconfort ou vertiges | Arrêter, respirer normalement; consulter pour tout symptôme nouveau ou grave. |
@@ -64,9 +64,9 @@ Si l'enregistrement a été autorisé, consulter le rapport après la séance en
 
 ## Limites de ce prototype
 
-- Seul un profil de banc d'essai du propriétaire démarre seul : 12 respirations par minute, cinq minutes. Pas pour un usage sans surveillance. Pour l'appareil, une coupure de courant ressemble à un branchement volontaire ; ne le laissez pas sur une alimentation commutée ou sans surveillance. Débrancher reste le moyen sûr d'arrêter.
-- Si le radar indique que personne n'est présent pendant environ deux secondes, la séance se termine. Si cela arrive quand vous vous asseyez après le branchement, rebranchez une fois assis devant le capteur.
-- Avec peu de lumière ambiante, la lumière n'a que quelques niveaux et peut rester éteinte environ un cinquième de chaque respiration. C'est une limite de la LED, pas une panne.
+- Seul un profil de banc d'essai du propriétaire démarre seul : 6 respirations par minute par défaut, réglables, en continu. Pas pour un usage sans surveillance. Pour l'appareil, une coupure de courant ressemble à un branchement volontaire ; ne le laissez pas sur une alimentation commutée ou sans surveillance. Débrancher reste le moyen sûr d'arrêter.
+- L'absence ou la perte du signal n'arrête pas le guidage autonome. Les séances manuelles et de recherche minutées gardent leurs limites.
+- La limite de luminosité est fixe et la LED s'éteint à la fin du cycle. Le confort et la perception du rythme restent à étudier.
 - Vert signifie signal stable, pas calme ni sécurité ; le rythme n'est pas adapté à vous.
 - La chaleur, la consommation et le confort lumineux n'ont pas encore été mesurés sur du matériel réel. Ni dispositif médical ni diagnostic.
 

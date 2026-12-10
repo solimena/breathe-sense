@@ -35,3 +35,6 @@ Read ADR itself before relying on status. For licensing/distribution read [licen
 ## Test selection
 
 Use pinned toolchain and README/CI commands. Native changes: CMake and relevant CTest. Shared core/simulator: native, relevant replay and WASM parity. Web: relevant Node and browser tests. Firmware: target compile and relevant host tests. Include affected invariants and negative cases; full applicable CI remains required. Physical evidence is separate: see [C1 evidence](../C1_EVIDENCE.md) and [C1.2 record](../simulation/C1_2_VERIFICATION.md).
+
+- [Research & Engineering Journey](../RESEARCH_AND_ENGINEERING_JOURNEY.md): historical rationale, non-normative.
+- [Embedded resource regression checks](../validation/VALIDATION_PLAN.md#embedded-resource-regression-checks): runtime measurement contract.

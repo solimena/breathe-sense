@@ -26,11 +26,11 @@ Verify SHA-256 checksums, then use the four offsets and commands in [Install C1]
 
 ## 5. Connect the local page
 
-Reset the kit; the LED should be dark. Open a 115200-baud USB serial terminal with newline sending, type `enable` and note the displayed network/password and separate access code privately. Join that isolated Wi-Fi on the phone or computer, even if it says no internet, open [http://192.168.4.1](http://192.168.4.1), enter the access code. Credentials are renewed on activation after reset. Only one client is supported. This USB activation is a current C1 limitation.
+After flashing, unplug and reconnect the kit once for eligible cold standalone startup; a software reset is not an eligible auto-start. Open a 115200-baud USB serial terminal with newline sending, type `enable` and note the displayed network/password and separate access code privately. Join that isolated Wi-Fi on the phone or computer, even if it says no internet, open [http://192.168.4.1](http://192.168.4.1), enter the access code. Credentials are renewed on activation after reset. Only one client is supported. This USB activation is a current C1 limitation.
 
 ## 6. Check before using with a person
 
-Complete [Boot and STOP check](../C1_HARDWARE.md#boot-and-stop-check) and relevant hardware gates. On an empty bench confirm startup is dark, a deliberately authorized manual test pulses blue, STOP in dashboard and USB console stop the light, disconnecting power stops it, and reset never restarts a session. The formal stop latency and concurrent-load checks remain mandatory; this summary is not a replacement. No participant session until stop is verified. Do not unlock physical adaptive mode. If any check fails, return to the simulator.
+Complete [Boot and STOP check](../C1_HARDWARE.md#boot-and-stop-check) and relevant hardware gates. On an empty bench confirm eligible cold USB startup begins continuous white fixed guidance even without presence, STOP in dashboard and USB console stop the light, disconnecting power stops it, and ineligible resets never restart a session. Confirm green only when acquisition criteria hold. The formal stop latency and concurrent-load checks remain mandatory; this summary is not a replacement. No participant session until stop is verified. Do not unlock physical adaptive mode. If any check fails, return to the simulator.
 
 Now read the [user manual](../product/manual/README.md) for posture, sensor limits, light and optional recording. You can always use the [Virtual Lab](https://solimena.github.io/breathe-sense/) without hardware.
 
