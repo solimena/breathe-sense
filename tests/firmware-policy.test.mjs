@@ -78,3 +78,39 @@ test('CPU frequency is not reduced by default', () => {
   assert.doesNotMatch(main, /setCpuFrequencyMhz|esp_pm_configure/);
   assert.match(web, /!strcmp\(line, "cpu80"\)\) \{ setCpuFrequencyMhz\(80\)/);   // laboratory command, inactive sessions only
 });
+
+// BLE physiological ingestion (docs/architecture/BLE_INGEST_V1.md). SOURCE-LEVEL guards, not behavioural or hardware evidence.
+const ingest = read('firmware/ingest.cpp'), core = read('core/ingest.hpp');
+test('ingestion is isolated from control: no session, guidance, LED, STOP or radar state is touched', () => {
+  assert.doesNotMatch(ingest, /snapshot\(|stopRequest|guide\.|ledTask|renderTask|controlHandle|observations|rawFrames|beats\b|recordingSession|Config\b/);
+  assert.doesNotMatch(core, /#include\s+["<](breathe|led|radar|robust)/);
+  assert.doesNotMatch(read('core/breathe.cpp') + read('core/led.cpp') + read('core/radar.cpp') + read('firmware/ble.cpp'), /ingest/);
+  assert.match(web, /\/api\/v1\/ingest/);
+  assert.match(web, /if \(!authenticate\(true\)\) return;\n\s+reply\(ingestCommand/);   // enrollment commands need the write-protected dashboard authorization
+});
+test('the service is opt-in, bonded and authenticated; the NimBLE default passkey is never used', () => {
+  assert.match(ingest, /setSecurityAuth\(true, true, true\)/);                       // bonding + MITM + LE Secure Connections
+  assert.match(ingest, /BLE_HS_IO_DISPLAY_ONLY/);
+  assert.match(ingest, /value == 123456/);
+  for (const flag of ['WRITE_ENC', 'WRITE_AUTHEN', 'READ_ENC', 'READ_AUTHEN']) assert.match(ingest, new RegExp(flag));
+  // every write: ingestion enabled, exactly the enrolled identity, encrypted + authenticated + bonded
+  assert.match(ingest, /!enabled\.load\(\) \|\| !peer \|\| keyOf\(info\.getIdAddress\(\)\) != peer \|\| !info\.isEncrypted\(\) \|\| !info\.isAuthenticated\(\) \|\| !info\.isBonded\(\)/);
+  // scoped revocation: only the enrolled phone's bond is ever deleted, so unrelated HRS wearable bonds survive
+  assert.doesNotMatch(ingest, /deleteAllBonds/);
+  assert.match(ingest, /NimBLEDevice::deleteBond\(addressOf\(key\)\)/);
+  assert.match(ingest, /id != peerKey\.load\(\)\) NimBLEDevice::deleteBond\(info\.getIdAddress\(\)\)/);
+  // withdrawal is immediate: flags are cleared in the caller before the task runs, and any live link is dropped
+  assert.match(ingest, /if \(command == Forget \|\| command == Disable\) \{ enabled = false; enrolling = false; \}/);
+  assert.match(ingest, /case Disable:\s+saveEnabled\(false\);\s+dropLink\(\);/);
+  assert.match(ingest, /case Forget:[\s\S]*?revokePeer\(\);\s+dropLink\(\);/);
+  assert.match(ingest, /resetPeer\(\)/);                                              // replacement phone gets a fresh replay window
+  assert.match(ingest, /loadEnabled\(\) && startService\(\)/);                        // the stack is untouched without a persisted opt-in
+  assert.doesNotMatch(main, /startService|NimBLEDevice::init/);
+  assert.match(main, /xTaskCreate\(runIngest, "ing", 3584/);
+});
+test('the host callback only validates and stores, never blocks, and cannot be flooded', () => {
+  assert.match(ingest, /xSemaphoreTake\(mutex, pdMS_TO_TICKS\(20\)\)/);
+  assert.match(core, /bucketBurst/);
+  assert.match(core, /static_assert\(sizeof\(Ingestor\) <= 6144/);
+  assert.doesNotMatch(ingest, /vTaskDelay|delay\(/);
+});

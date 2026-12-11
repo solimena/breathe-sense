@@ -1,0 +1,37 @@
+name: BreatheSenseCompanion
+options:
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+configFiles:
+  Debug: Config/Signing.xcconfig
+  Release: Config/Signing.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  BreatheSenseIngest:
+    path: ../Packages/BreatheSenseIngest
+targets:
+  BreatheSenseCompanion:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    dependencies:
+      - package: BreatheSenseIngest
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: BreatheSense
+        UILaunchScreen: {}
+        UIBackgroundModes: [bluetooth-central]
+        NSHealthShareUsageDescription: BreatheSense reads your heart rate, HRV, oxygen saturation, respiratory rate, heartbeat series and ECG summary from Health and sends them over Bluetooth to your own BreatheSense device. Nothing is written to Health and nothing leaves your devices.
+        NSBluetoothAlwaysUsageDescription: Bluetooth is used to send your authorized Health observations to your enrolled BreatheSense device.
+        UIRequiredDeviceCapabilities: [healthkit, bluetooth-le]
+schemes:
+  BreatheSenseCompanion:
+    build:
+      targets:
+        BreatheSenseCompanion: all

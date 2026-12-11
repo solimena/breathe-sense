@@ -323,6 +323,7 @@ void routes() {
     server.on("/report.mjs", HTTP_GET, [] { stream("/report.mjs", "text/javascript"); });
     server.on("/device-view.mjs", HTTP_GET, [] { stream("/device-view.mjs", "text/javascript"); });
     server.on("/robust-view.mjs", HTTP_GET, [] { stream("/robust-view.mjs", "text/javascript"); });
+    server.on("/ingest-view.mjs", HTTP_GET, [] { stream("/ingest-view.mjs", "text/javascript"); });
     server.on("/api/v1/events", HTTP_GET, [] {
         if (!authenticate()) return;
         // Bounded single-event SSE response. Clients resume from snapshots without a backlog.
@@ -446,6 +447,25 @@ void routes() {
             reply(selectBle(server.arg("candidate").toInt()) ? 202 : 409);
         else reply(400);
     });
+    // BLE physiological ingestion (docs/architecture/BLE_INGEST_V1.md). Dashboard access and phone enrollment are separate
+    // authorizations: this route needs the dashboard bearer token, the phone needs the bonded passkey. Writes are
+    // rate-limited and origin-checked like every other control route.
+    server.on("/api/v1/ingest", HTTP_GET, [] {
+        if (!authenticate()) return;
+        const auto body = ingestStatus();
+        if (!body.length()) { reply(503); return; }
+        reply(200, body);
+    });
+    server.on("/api/v1/ingest/beats", HTTP_GET, [] {
+        if (!authenticate()) return;
+        const auto body = ingestBeats();
+        if (!body.length()) { reply(503); return; }
+        reply(200, body);
+    });
+    server.on("/api/v1/ingest", HTTP_POST, [] {
+        if (!authenticate(true)) return;
+        reply(ingestCommand(server.arg("command").c_str()) ? 202 : 400);
+    });
     server.onNotFound([] { reply(404); });
 }
 
@@ -480,6 +500,10 @@ void usbService(void*) {
                         Serial.println(standaloneConfigure(true, pace, true) ? "standalone enabled (persistent)" : "standalone enable failed (pace 6..30)");
                     }
                     else if (!strcmp(line, "standalone default")) Serial.println(standaloneClear() ? "standalone policy cleared: compiled-in profile applies" : "clear failed");
+                    if (!strncmp(line, "ingest ", 7)) {
+                        if (!strcmp(line + 7, "status")) ingestPrintStatus();
+                        else Serial.println(ingestCommand(line + 7) ? "ingest command accepted" : "ingest: enroll|cancel|forget|enable|disable|status");
+                    }
                     if (!strcmp(line, "robust off") || !strcmp(line, "robust on")) {
                         robustBypassRequest = !strcmp(line, "robust off");
                         Serial.println(robustBypassRequest ? "robust scalar pipeline bypassed (not persistent)" : "robust scalar pipeline enabled");

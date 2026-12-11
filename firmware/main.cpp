@@ -667,7 +667,7 @@ bool robustSnapshot(RobustLive& out) {
 }
 String memoryJson() {
     struct Entry { const char* name; TaskHandle_t handle; uint32_t size; };
-    const Entry tasks[] = {{"control", controlHandle, 6144}, {"led", renderTask, 4096}, {"lux", luxHandle, 3072}, {"hrs", bleTask, 6144},
+    const Entry tasks[] = {{"control", controlHandle, 6144}, {"led", renderTask, 4096}, {"lux", luxHandle, 3072}, {"hrs", bleTask, 6144}, {"ing", ingestTask, 3584},
                            {"usb", usbHandle, 3072}, {"web", webTask, 12288}};
     String o = "{\"heap_free\":" + String(esp_get_free_heap_size()) + ",\"heap_min_free\":" + String(esp_get_minimum_free_heap_size()) +
                ",\"heap_largest_block\":" + String(static_cast<uint32_t>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT))) + ",\"stacks\":[";
@@ -794,6 +794,7 @@ void setup() {
     }
     xTaskCreate(luxTask, "lux", 3072, nullptr, 2, &luxHandle);
     xTaskCreate(runBle, "hrs", 6144, nullptr, 2, &bleTask);
+    xTaskCreate(runIngest, "ing", 3584, nullptr, 2, &ingestTask);
     if (xTaskCreate(usbService, "usb", 3072, nullptr, 3, &usbHandle) != pdPASS) {
         fatal = true;
         return;

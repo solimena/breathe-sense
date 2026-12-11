@@ -53,6 +53,13 @@
 <div class="row"><button id="scan">Scan for 15 seconds</button><label>Sensor <select id="candidates"></select></label>
 <label><input id="subject" type="checkbox"> This sensor belongs to the session participant</label>
 <button id="connect">Connect selected</button><button id="forget">Forget</button></div></section>
+<section class="panel" id="ingest" hidden><h2>Phone observations (Bluetooth, HealthKit)</h2>
+<p>An enrolled iPhone sends authorized Health observations over Bluetooth Low Energy; Wi-Fi is not needed for this. Values are shown with their original measurement time. Nothing is estimated or filled in, and these values never control the light.</p>
+<p id="ingest-status" role="status">—</p><p id="ingest-passkey" role="status"></p>
+<div class="row"><button id="ingest-enroll">Enroll a phone (2 min)</button><button id="ingest-cancel">Cancel enrollment</button><button id="ingest-forget">Forget phone</button></div>
+<div class="stats wide" id="ingest-counters"></div>
+<p id="ingest-empty">Waiting: no observation has been received.</p>
+<div id="ingest-table" class="obs-list" aria-live="off"></div></section>
 <section class="panel" id="history" hidden><h2>Device history</h2><div class="row"><button id="refresh">Refresh</button><select id="sessions" aria-label="Saved session"></select>
 <button id="open-session">Open</button><button id="raw-export">Radar capture</button><button id="hrs-export">HRS capture</button><button id="delete">Delete from device</button></div></section>
 <section class="panel" id="report" hidden><h2>Session report</h2><div id="report-controls"></div><div id="report-body"></div></section>

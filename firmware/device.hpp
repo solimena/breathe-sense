@@ -120,7 +120,7 @@ extern std::atomic<bool> benchRequest;
 String standaloneStatus();
 bool standaloneConfigure(bool enabled, double pace, bool consent);
 bool standaloneClear();
-extern TaskHandle_t webTask, bleTask;
+extern TaskHandle_t webTask, bleTask, ingestTask;
 extern std::atomic<uint32_t> wakesUsb, wakesWeb, wakesBle;
 extern std::atomic<bool> robustBypassRequest;   // diagnostic bypass (USB `robust off|on`, /api/v1/robust); non-persistent, default on
 extern std::atomic<uint32_t> wifiStartedMs, httpActiveUntilMs, usbActiveUntilMs;   // WP-01 activity context for timing attribution
@@ -135,4 +135,9 @@ void bleDeactivate();
 bool scanBle();
 bool selectBle(unsigned id);
 String bleStatus();
+void runIngest(void*);
+bool ingestCommand(const char* text);   // enroll | cancel | forget | enable | disable
+String ingestStatus();
+String ingestBeats();                 // empty on memory pressure
+void ingestPrintStatus();
 }

@@ -1,0 +1,48 @@
+name: iOS companion
+on:
+  pull_request:
+    paths: ['ios/**', 'fixtures/ingest_vectors.json', 'core/ingest.hpp', '.github/workflows/ios.yml']
+  push:
+    branches: [main, 'develop/**']
+    paths: ['ios/**', 'fixtures/ingest_vectors.json', 'core/ingest.hpp', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Toolchain versions
+        run: |
+          xcodebuild -version
+          swift --version
+      - name: Codec and outbox unit tests (shared C++ vectors)
+        working-directory: ios/Packages/BreatheSenseIngest
+        run: swift test
+      - name: Generate the Xcode project
+        working-directory: ios/App
+        run: |
+          brew install xcodegen
+          xcodegen --version
+          xcodegen generate
+      - name: Build the app for the iOS Simulator (compile check, unsigned)
+        working-directory: ios/App
+        run: |
+          xcodebuild -project BreatheSenseCompanion.xcodeproj -scheme BreatheSenseCompanion \
+            -destination 'generic/platform=iOS Simulator' -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" build
+      - name: Package the generated project for the owner
+        run: |
+          mkdir -p build/ios
+          (cd ios && zip -qr ../build/ios/breathesense-ios-companion-source.zip App Packages -x 'Packages/**/.build/*' 'App/build/*' 'App/DerivedData/*')
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: breathesense-ios-companion-source
+          path: build/ios/
+          if-no-files-found: error
+          retention-days: 14

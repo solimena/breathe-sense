@@ -33,3 +33,4 @@ body[data-mode=device] .fields label,body[data-mode=device] .checks label{displa
 @media(max-width:480px){body[data-mode=device] .charts{grid-template-columns:minmax(0,1fr)}body[data-mode=device] .stats.cards{grid-template-columns:repeat(2,minmax(0,1fr))}body[data-mode=device] .stats strong{font-size:1.2rem}}
 
 .robust-chart{margin:.4rem 0 1rem}.robust-summary{font-size:.86rem;margin:.1rem 0 .3rem;overflow-wrap:anywhere}.robust-controls{display:flex;flex-wrap:wrap;gap:.2rem .9rem;font-size:.84rem}.robust-controls label{display:inline-flex;align-items:center;gap:.3rem;min-height:2rem}
+.obs{border-bottom:1px solid var(--edge);padding:.45rem 0;overflow-wrap:anywhere}.obs small{display:block;color:var(--muted)}
