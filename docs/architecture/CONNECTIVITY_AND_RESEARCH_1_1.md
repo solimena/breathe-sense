@@ -20,7 +20,13 @@ flowchart TD
  B --> P
  K -.-> P
  P["Physiological Integration Layer<br/>Capabilities · time · quality · provenance"]
- P -->|Existing validated respiratory inputs only| C["Biofeedback<br/>Existing C++ core / safety / LED"]
+ P --> X["Clock synchronization / alignment"]
+ P --> Q["Per-metric source arbitration<br/>Preferred valid wearable HR; radar fallback"]
+ X --> V
+ X --> A
+ Q --> T
+ Q --> A
+ P -->|Existing respiratory input path only, unchanged| C["Biofeedback<br/>Existing C++ core / safety / LED"]
  P --> V["Sensor Validation<br/>Agreement / coverage / latency"]
  P --> A["HRV Analytics<br/>Intervals / RSA / coupling"]
  P --> D["Local session recorder<br/>Consent / bounded storage"]
@@ -40,7 +46,7 @@ flowchart TD
  classDef core fill:#dceee9,stroke:#478674,color:#21493f
  classDef research fill:#f5f1e6,stroke:#a88b54,color:#584321
  class R,W,H,I,U,B,K source
- class P,C,D,T,F core
+ class P,X,Q,C,D,T,F core
  class V,A,L,E,S research
 ```
 
@@ -83,6 +89,75 @@ Keep independent traces, original measurement time and receive time, clock uncer
 
 Research questions: [cardiac evidence](../science/CARDIAC_EVIDENCE.md), [adaptive exhalation evidence](../science/ADAPTIVE_EXHALATION_EVIDENCE.md), [claim limits](../science/SCIENTIFIC_EVIDENCE.md). Examine RSA and candidate individual resonance using sufficiently reliable intervals; compare balanced and extended exhalation with controlled/counterbalanced protocols and subjective comfort. Synthetic-first; no physical adaptive unlock or new human study without reviewed protocol and applicable approvals. No diagnosis, anxiety detection, automatic clinical decisions or efficacy claims.
 
+## Timing, alignment and primary-source policy
+
+Owner direction: after explicit one-time enrollment, seek the authorized wearable at eligible power-on and prefer its valid observations per metric. Keep independent radar acquisition for research and diagnostics; persist data only with recording consent. This is a proposed design contract pending ARCH-01 reconciliation with normative specs and applicable ADR approval, not permission to unlock physical adaptation.
+
+```mermaid
+flowchart TD
+ R["Radar provider"] --> N["Immutable source observations<br/>Measurement support / reception / quality"]
+ W["Watch via iPhone or other wearable"] --> N
+ N --> S["ClockSynchronizer<br/>Offset / drift / uncertainty / boot epochs"]
+ S --> A["SignalAligner<br/>Bounded windows / missingness"]
+ N --> Q["SourceArbitrator<br/>Trust / subject / freshness / capability"]
+ Q --> M["Primary observation per metric<br/>HR: wearable when eligible"]
+ N --> L["Independent radar and wearable logging<br/>Opt-in recording"]
+ A --> V["Research comparison<br/>Raw / clock-aligned / optional lag-compensated"]
+ M --> D["Existing dashboard and observational analytics"]
+ V --> D
+ L --> D
+ R --> C["Existing respiratory controller / LED<br/>No new cardiac control path"]
+ classDef core fill:#dceee9,stroke:#478674,color:#21493f
+ classDef source fill:#e8eff7,stroke:#7389a5,color:#243f58
+ classDef research fill:#f5f1e6,stroke:#a88b54,color:#584321
+ class N,S,A,Q,M,D,C core
+ class R,W source
+ class L,V research
+```
+
+### Clock contract
+
+- Use ESP monotonic time within a boot epoch; every source identifies its own clock/epoch, sequence, measurement start/end or estimated instant, reception time, timing quality and uncertainty. Preserve original values and units. Never confuse repeated polled values with independent observations.
+- Standard HRS has no original measurement timestamp. Record reception and optional beat intervals with explicit uncertainty; do not infer exact beat time or continuous HRV from average BPM. Radar vendor estimates may also lack a measurement timestamp; retain packet reception and characterize internal window/lag.
+- For an optional timestamp-capable iPhone bridge, use four-timestamp request/response (T1 ESP send, T2 phone receive, T3 phone send, T4 ESP receive). Offset phone minus ESP = ((T2-T1)+(T3-T4))/2; RTT = (T4-T1)-(T3-T2). Use a robust offset/drift mapping, reject high-RTT outliers, track uncertainty including asymmetry, and invalidate mappings on clock discontinuity/reboot. Map HealthKit wall-clock sample intervals through an explicitly tracked bridge clock epoch. Phone–ESP sync does not remove Watch acquisition or OS delivery delay.
+- Candidate engineering parameters, not accepted constants: 8–16 initial exchanges, refresh every 30–60 seconds, bounded circular scalar windows. Size buffers after measuring actual sample cadence, filter support, heap and task budgets; no blocking work in radio callback or LED/control task.
+
+### Alignment and research evidence
+
+Three separately identified views: original measurements (or receive-time), clock-aligned matched windows, and optional research-only sensor-lag compensation. The latter uses cross-correlation only with sufficient valid overlap and signal variation, bounded plausible lag, identifiable stable peak and confidence; periodic ambiguity, constant signals, gaps or excessive uncertainty yield unavailable. Establish lag on independent calibration windows where feasible; disclose fitted parameters and evaluate on held-out windows. Do not use lag optimization to conceal error or rewrite raw or primary values. Report lag itself, unadjusted and adjusted agreement, comparable-window counts and coverage. Account for unequal sampling and existing robust-filter window support; no fabricated interpolation counted as measurement.
+
+The existing HR/respiratory charts remain the UI entry point. Show independently selectable traces, shared session axis, age, quality, source and timing uncertainty, visible gaps and source switches. Respiratory rate overlay requires a contemporaneous independent respiratory measurement; Apple Watch sleep respiratory rate is not a live daytime reference. Basic scalar alignment, arbitration and agreement may execute on ESP; high-rate waveform/spectral analysis can remain local on the companion/PC. Test known offset, drift, jitter, asymmetric RTT, resets, late/dropout samples, periodic ambiguity, filter delay and injected bias using deterministic fixtures.
+
+### Enrollment, boot and selection
+
+```mermaid
+stateDiagram-v2
+ [*] --> RadarOnly
+ RadarOnly --> SeekingPeer: eligible boot + prior opt-in
+ SeekingPeer --> RadarOnly: no authorized peer / bounded retry
+ SeekingPeer --> AwaitingData: authorized BLE connection
+ AwaitingData --> WearablePreferred: subject bound + valid fresh HR
+ AwaitingData --> RadarOnly: stale / disconnect / invalid identity
+ WearablePreferred --> RadarOnly: stale / disconnect / subject change / revoke
+ RadarOnly --> SeekingPeer: retry permitted
+ WearablePreferred --> RadarOnly: STOP / revoke / session invalidation
+```
+
+This diagram concerns wearable acquisition and observation priority, not guidance start or LED state. STOP always wins; acquisition lifecycle after STOP must respect approved session/consent policy. Pair once in authenticated enrollment, then reconnect only to authorized identities using supported bonding/privacy resolution; never trust a transient address or name. If identity cannot be verified, require explicit selection. Separate permission for acquisition, session, recording and sharing. No automatic new pairing or recording. Do not assume a paired Watch belongs to the radar subject; invalidate or require renewed binding on confirmed departure or ambiguity.
+
+Arbitration is per metric and deterministic: prefer authorized, same-subject, fresh and valid wearable HR, with entry/recovery hysteresis; immediately invalidate on trust loss or disconnection. Fall back to independently valid radar HR, else missing. Record transition reason, time, source and quality. Respiratory phase/presence and existing respiratory guidance remain unchanged; no silent averaging, no cardiac-driven pacing, no SpO2/HRV-based control. Missing beat intervals remain missing. Radar acquisition is independent of wearable availability.
+
+HRS phase: reuse existing client and an existing free compatible iPhone bridge (if verified), ESP central / phone peripheral. Extended bridge phase: prefer phone central / ESP peripheral for timestamp-capable ingestion when justified, subject to actual iOS background restoration tests. Boot reconnect is best effort; no promise that ESP startup launches an iOS app after force-quit, restarts a Watch session or produces continuous HealthKit data. No proprietary watchOS app.
+
+## Implementation sequence and validation gates
+
+1. In parallel with ARCH-01, run BIO-01 phase A on unmodified v1.0.0: start existing HRS bridge, scan/select with current dashboard, verify notifications, optional RR, independent traces, cadence, background behavior and restart limitations. Record actual firmware/app/OS versions; keep personal captures local. No flash required.
+2. ARCH-01: approve concrete versioned interfaces, security/consent/rearm decisions, test vectors, resource budget and CI/release-line rules. No runtime implementation before applicable decisions are approved.
+3. BLE-01 and BIO-01 phase B: shared BLE lifecycle/secure enrollment, boot reconnection, normalized observations and per-metric selection. Reuse stack, keep Wi-Fi compatibility; run host/CI then real ESP/iPhone tests and five resource checks.
+4. BLE-02 and VAL-01: reuse existing UI; provide receive-time overlay first, matched-window metrics and exports. Timestamp alignment and lag analysis only with supported evidence. Keep stable raw traces and scientific limitations.
+5. BIO-02: reuse-first extended HealthKit/clock bridge only after baseline limitations established; test on actual iOS. SCI-01/02 follow adequate data and approved research protocols; defer unsupported features explicitly rather than invent measurements.
+6. REL-01: review regression/physical evidence, release scope, docs and rollback; owner-approved merge/tag. No change to existing clinical/physical adaptive gates.
+
 ## Versioned documentation and branching
 
 ```mermaid
@@ -100,7 +175,7 @@ gitGraph
 
 Illustrative future history, not a claim that development or release commits already exist.
 
-- Stable documentation: [v1.0.0 docs](https://github.com/solimena/breathe-sense/tree/v1.0.0/docs), immutable by policy. `main` remains the stable line until reviewed release; if a stable fix is needed, merge to main separately and reconcile into development.
+- Stable documentation: [v1.0.0 docs](https://github.com/solimena/breathe-sense/tree/v1.0.0/docs), immutable by policy. `main` remains the stable 1.0.x line until reviewed release. Fix applicable legacy defects on stable first, then forward-port via a reviewed PR/cherry-pick or merge to development, with linked issue/PR and relevant CI on both lines. Do not backport 1.1-only features. Before promotion, retain `maintenance/1.0.x` at the final approved stable commit if continuing support; release future 1.0.x fixes there and forward-port to 1.1.x. Never move existing tags.
 - Unreleased code and docs evolve together on `develop/1.1.0`. Feature branches start from the current development tip and PRs target development. Documentation/specification, traceability and implementation are reviewed together. Use the development baseline when AGENTS.md refers to current main for reconciliation; stable main remains a separate release reference.
 - Before implementation, audit CI triggers/checks for development and feature PRs; preserve the full applicable suite and stable-only Pages publication. No accidental public deployment of unreleased UI. Optional preview must be explicitly separate and synthetic-only by default.
 - Before release: owner-reviewed integration PR into main, all applicable gates reported, tag and release notes; tag the exact approved commit. Future versioned documentation site can expose stable versions and clearly labeled Next, but is not a prerequisite.
@@ -113,7 +188,7 @@ Illustrative future history, not a claim that development or release commits alr
 | [ARCH-01 #31](https://github.com/solimena/breathe-sense/issues/31) | Architecture and contracts | baseline |
 | [BLE-01 #32](https://github.com/solimena/breathe-sense/issues/32) | Secure GATT dashboard | ARCH-01 |
 | [BLE-02 #33](https://github.com/solimena/breathe-sense/issues/33) | Reused dashboard / iPhone route | BLE-01 |
-| [BIO-01 #34](https://github.com/solimena/breathe-sense/issues/34) | HRS interoperability | ARCH-01 |
+| [BIO-01 #34](https://github.com/solimena/breathe-sense/issues/34) | HRS baseline, then enrollment and primary observations | Phase A: v1.0.0; phase B: ARCH-01 / BLE-01 contracts |
 | [VAL-01 #35](https://github.com/solimena/breathe-sense/issues/35) | Comparison and evidence | BIO-01 |
 | [BIO-02 #36](https://github.com/solimena/breathe-sense/issues/36) | Extended physiology import | ARCH-01 |
 | [SCI-01 #37](https://github.com/solimena/breathe-sense/issues/37) | HRV / RSA | BIO-01, BIO-02, VAL-01 |
