@@ -247,6 +247,7 @@ void handle(int command) {
             break;
     }
 }
+}   // anonymous namespace
 
 void runIngest(void*) {
     mutex = xSemaphoreCreateMutexStatic(&mutexStorage);
