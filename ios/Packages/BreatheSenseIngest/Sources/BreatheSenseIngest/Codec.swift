@@ -162,12 +162,18 @@ public struct ChunkFrame: Equatable, Codable {
     /// Splits a whole series into chunks no larger than the wire limit. Each chunk needs its own sequence number.
     public static func split(offsets: [UInt32], firstSeq: UInt32, liveness: Liveness, source: UInt32, sourceKind: SourceKind,
                              seriesStartMs: Int64, recvMs: Int64) -> [ChunkFrame] {
-        let size = Wire.maxChunkBeats
-        let total = max(1, (offsets.count + size - 1) / size)
-        return (0..<total).map { i in
-            ChunkFrame(seq: firstSeq &+ UInt32(i), liveness: liveness, source: source, sourceKind: sourceKind, seriesStartMs: seriesStartMs,
-                       recvMs: recvMs, index: UInt16(i), total: UInt16(total), offsets: Array(offsets[(i * size)..<min(offsets.count, (i + 1) * size)]))
+        let size: Int = Wire.maxChunkBeats
+        let total: Int = max(1, (offsets.count + size - 1) / size)
+        var chunks: [ChunkFrame] = []
+        for i in 0..<total {
+            let lower: Int = i * size
+            let upper: Int = min(offsets.count, lower + size)
+            let part: [UInt32] = Array(offsets[lower..<upper])
+            let seq: UInt32 = firstSeq &+ UInt32(i)
+            chunks.append(ChunkFrame(seq: seq, liveness: liveness, source: source, sourceKind: sourceKind, seriesStartMs: seriesStartMs,
+                                     recvMs: recvMs, index: UInt16(i), total: UInt16(total), offsets: part))
         }
+        return chunks
     }
 }
 
