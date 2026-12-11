@@ -122,7 +122,7 @@ try {
     await page.locator('#chart-rr input[data-series=original]').check();
     assert.ok((await page.locator('#stats').textContent()).includes('Conditioned breaths/min'), 'conditioned value in overview, original retained');
     // external (phone) observations: separate trace beside the radar trace, original UTC timestamp in the table, "waiting" never invented
-    await page.waitForFunction(() => document.querySelectorAll('#ingest-table tr').length >= 4);
+    await page.waitForFunction(() => document.querySelectorAll('#ingest-table .obs').length >= 4);
     const external = await page.evaluate(() => ({ hr: JSON.parse(document.querySelector('#chart-hr canvas').dataset.robust), table: document.getElementById('ingest-table').textContent,
       stats: document.getElementById('stats').textContent, panel: document.getElementById('ingest-status').textContent }));
     assert.ok(external.hr.series.external >= 1, `${width}px: external HR plotted on the shared chart`);

@@ -256,9 +256,11 @@ if (document.body.dataset.mode === 'device') {
       }));
       const rows = observationRows(ingestState);
       $('ingest-table').replaceChildren(...rows.map(r => {
-        const tr = node('tr');
-        for (const value of [r.measured, r.metric, r.value, r.cls, r.timing, r.source, r.phoneReceived, r.age, r.device]) tr.append(node('td', value));
-        return tr;
+        const entry = node('div');
+        entry.className = 'obs';
+        entry.append(node('strong', `${r.metric} ${r.value} · ${r.cls}`));
+        for (const line of [`Measured ${r.measured}`, `Timing ${r.timing} · source ${r.source}`, `Phone received ${r.phoneReceived} · ${r.age} · device ${r.device}`]) entry.append(node('small', line));
+        return entry;
       }));
       $('ingest-empty').hidden = rows.length > 0;
     } catch { ingestState = null; externalPoints = []; $('ingest-status').textContent = 'Ingestion status unavailable.'; }

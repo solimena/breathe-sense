@@ -59,7 +59,7 @@
 <div class="row"><button id="ingest-enroll">Enroll a phone (2 min)</button><button id="ingest-cancel">Cancel enrollment</button><button id="ingest-forget">Forget phone</button></div>
 <div class="stats wide" id="ingest-counters"></div>
 <p id="ingest-empty">Waiting: no observation has been received.</p>
-<div class="table"><table><thead><tr><th>Measured (UTC)</th><th>Metric</th><th>Value</th><th>Class</th><th>Timing</th><th>Source</th><th>Phone received</th><th>Age</th><th>Device</th></tr></thead><tbody id="ingest-table"></tbody></table></div></section>
+<div id="ingest-table" class="obs-list" aria-live="off"></div></section>
 <section class="panel" id="history" hidden><h2>Device history</h2><div class="row"><button id="refresh">Refresh</button><select id="sessions" aria-label="Saved session"></select>
 <button id="open-session">Open</button><button id="raw-export">Radar capture</button><button id="hrs-export">HRS capture</button><button id="delete">Delete from device</button></div></section>
 <section class="panel" id="report" hidden><h2>Session report</h2><div id="report-controls"></div><div id="report-body"></div></section>

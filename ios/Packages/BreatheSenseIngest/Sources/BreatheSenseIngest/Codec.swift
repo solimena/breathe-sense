@@ -79,9 +79,9 @@ struct Reader {
     var ok = true
     init(_ bytes: [UInt8]) { self.bytes = bytes }
     mutating func u8() -> UInt8 { if at < bytes.count { defer { at += 1 }; return bytes[at] }; ok = false; return 0 }
-    mutating func u16() -> UInt16 { let lo = UInt16(u8()); return lo | UInt16(u8()) << 8 }
-    mutating func u32() -> UInt32 { let lo = UInt32(u16()); return lo | UInt32(u16()) << 16 }
-    mutating func u64() -> UInt64 { let lo = UInt64(u32()); return lo | UInt64(u32()) << 32 }
+    mutating func u16() -> UInt16 { let lo = UInt16(u8()); let hi = UInt16(u8()); return lo | (hi << 8) }
+    mutating func u32() -> UInt32 { let lo = UInt32(u16()); let hi = UInt32(u16()); return lo | (hi << 16) }
+    mutating func u64() -> UInt64 { let lo = UInt64(u32()); let hi = UInt64(u32()); return lo | (hi << 32) }
     mutating func i64() -> Int64 { Int64(bitPattern: u64()) }
     mutating func f32() -> Float { Float(bitPattern: u32()) }
     var finished: Bool { ok && at == bytes.count }
@@ -184,8 +184,10 @@ public func decodeIncoming(_ data: Data) -> Incoming? {
     let bytes = [UInt8](data)
     guard bytes.count >= 4, bytes.count <= Wire.maxFrame else { return nil }
     let body = Array(bytes.dropLast(2))
-    guard crc16(body) == UInt16(bytes[bytes.count - 2]) | UInt16(bytes[bytes.count - 1]) << 8, bytes[0] == Wire.version,
-          let type = FrameType(rawValue: bytes[1]) else { return nil }
+    let low = UInt16(bytes[bytes.count - 2])
+    let high = UInt16(bytes[bytes.count - 1])
+    let expected: UInt16 = low | (high << 8)
+    guard crc16(body) == expected, bytes[0] == Wire.version, let type = FrameType(rawValue: bytes[1]) else { return nil }
     var r = Reader(body); r.at = 2
     switch type {
     case .helloAck:
@@ -206,7 +208,9 @@ public func decodeIncoming(_ data: Data) -> Incoming? {
 /// Four-timestamp offset estimate (NTP style): t1 phone send, t2 device receive, t3 device send, t4 phone receive.
 /// Returns the device-minus-phone offset in ms and the round-trip delay. The result is informational and never gates ingestion.
 public func clockOffset(t1: Int64, t2: UInt32, t3: UInt32, t4: Int64) -> (offsetMs: Double, delayMs: Double) {
-    let d = Double(t4 - t1) - Double(Int64(t3) - Int64(t2))
-    let o = (Double(Int64(t2)) - Double(t1) + Double(Int64(t3)) - Double(t4)) / 2
-    return (o, d)
+    let p1 = Double(t1), p4 = Double(t4)
+    let d2 = Double(t2), d3 = Double(t3)
+    let delay = (p4 - p1) - (d3 - d2)
+    let offset = ((d2 - p1) + (d3 - p4)) / 2
+    return (offset, delay)
 }
