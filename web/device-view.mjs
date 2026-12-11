@@ -135,7 +135,8 @@ export const chartSpecs = [
     { column: 3, label: 'Guide RR (authorized fixed pace)', color: '#b4472f', dash: [2, 3] }] },
   { id: 'chart-hr', robust: 'hr', title: 'Heart rate by source', unit: ' bpm', series: [
     { column: 8, label: 'Radar HR (vendor, unverified)' },
-    { column: 9, label: 'BLE HRS (receive time)', dash: [6, 3] }] },
+    { column: 9, label: 'BLE HRS (receive time)', dash: [6, 3] },
+    { source: 'external', column: 1, maxGap: 1, color: '#d9822b', label: 'External HR (phone, original timestamps; sparse points)' }] },
   { id: 'chart-raw', title: 'Raw vendor respiratory waveform', unit: '', series: [
     { column: 10, label: 'Raw — vendor breath phase, vendor units, not filtered' }] },
   { id: 'chart-filtered', title: 'Filtered respiratory waveform', unit: '', series: [
@@ -153,7 +154,7 @@ export function renderCharts(target, rows, extra = {}, ids = chartSpecs.map(spec
   const groups = chartSpecs.filter(spec => ids.includes(spec.id)).map(spec => {
     if (extra.robust && spec.robust && !extra.robust.info?.[spec.robust]?.bypassed && extra.robust.info?.[spec.robust]) {
       return renderRobustChart(target, spec.robust, { history: extra.robust.history, info: extra.robust.info[spec.robust], visibility: extra.robust.visibility,
-        rows, waveformColumn: spec.robust === 'rr' ? 38 : 9, guideColumn: 3 });
+        rows, waveformColumn: spec.robust === 'rr' ? 38 : 9, guideColumn: 3, external: extra.external ?? null });
     }
     const group = target.querySelector('#' + spec.id) ?? Object.assign(document.createElement('div'), { id: spec.id });
     if (!group.firstChild) {

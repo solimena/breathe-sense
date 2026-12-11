@@ -1,7 +1,9 @@
 import { RobustHistory, conditionedText, defaultVisibility, summaryText } from './robust-view.mjs';
 import { acquisitionLines, compactDiagnostics, drawLedCurve, guidanceText, hexOk, mainChartIds, secondaryChartIds, duration, firmwareText, ledLines, ledText, powerLines, renderCharts, sessionElapsed, sessionLines, signalLabels, standaloneText, swatches } from './device-view.mjs';
+import { counterLines, externalHeartRate, externalHeartText, observationRows, serviceText } from './ingest-view.mjs';
 import { csv, modes, qualities, readSession, reasons, samples, show, summarize, validate } from './report.mjs';
 let diagRows = [];
+let ingestState = null, externalPoints = [];
 const robustHistory = new RobustHistory(), robustVisibility = { ...defaultVisibility };
 export const $ = id => document.getElementById(id);
 export function node(tag, text = '') {
@@ -30,7 +32,7 @@ export function live(row, previous, diag = null) {
   const values = [
     ['Guide breaths/min', show(row[3])], ['Estimated breaths/min', row.length === 40 ? show(row[38]) : show(row[6])],
     ['Radar breaths/min (original)', show(row[6])], ['Conditioned breaths/min', diag?.robust ? conditionedText(diag.robust.rr) : '—'],
-    ['Radar HR (original)', show(row[8], 0)], ['Conditioned HR', diag?.robust ? conditionedText(diag.robust.hr, 0) : '—'], ['BLE HR', show(row[9], 0)],
+    ['Radar HR (original)', show(row[8], 0)], ['Conditioned HR', diag?.robust ? conditionedText(diag.robust.hr, 0) : '—'], ['BLE HR', show(row[9], 0)], ...(document.body.dataset.mode === 'device' ? [['External HR (phone)', externalHeartText(ingestState)]] : []),
     ['HR difference', Number.isFinite(row[8]) && Number.isFinite(row[9]) ? show(row[9] - row[8], 0) : '—'],
     ['Elapsed', diag ? duration(elapsed) : show(row[0] / 1000) + ' s'], ['Remaining', remaining === null ? '—' : typeof remaining === 'string' ? remaining : duration(remaining)],
     ['Phase quality', qualities[row[20]]], ['BLE quality', qualities[row[21]]]
@@ -45,7 +47,7 @@ export function live(row, previous, diag = null) {
     return div;
   }));
   if (row.length === 40 && document.body.dataset.mode === 'device') {
-    renderCharts($('plots-main'), previous, { diag: diagRows, robust: diag?.robust ? { history: robustHistory, info: diag.robust, visibility: robustVisibility } : null }, mainChartIds);
+    renderCharts($('plots-main'), previous, { diag: diagRows, robust: diag?.robust ? { history: robustHistory, info: diag.robust, visibility: robustVisibility } : null, external: externalPoints }, mainChartIds);
     renderCharts($('plots-secondary'), previous, { diag: diagRows }, secondaryChartIds);
   }
   else plots($('plots'), previous);
@@ -226,7 +228,7 @@ export function reportPanel(syntheticOnly, onAvailability = () => {}) {
 if (document.body.dataset.mode === 'device') {
   let token = '';
   let reading = false;
-  let updates = 0;
+  let updates = 0, ingestTick = 0;
   let liveRows = [];
   const render = reportPanel(false);
   const showError = error => { $('message').textContent = error.message; };
@@ -239,6 +241,27 @@ if (document.body.dataset.mode === 'device') {
       method: data ? 'POST' : 'GET', body: data ? new URLSearchParams(data) : undefined });
     if (!result.ok) throw new Error(`Device response ${result.status}`);
     return result;
+  }
+  async function readIngest() {
+    try {
+      ingestState = await (await api('ingest')).json();
+      externalPoints = externalHeartRate(ingestState);
+      $('ingest-status').textContent = serviceText(ingestState);
+      const service = ingestState.service;
+      $('ingest-passkey').textContent = service?.enrolling && service.passkey ? `Enter this code on the iPhone when asked: ${service.passkey}` : '';
+      $('ingest-counters').replaceChildren(...counterLines(ingestState).map(([label, value]) => {
+        const div = node('div');
+        div.append(node('span', label), node('strong', value));
+        return div;
+      }));
+      const rows = observationRows(ingestState);
+      $('ingest-table').replaceChildren(...rows.map(r => {
+        const tr = node('tr');
+        for (const value of [r.measured, r.metric, r.value, r.cls, r.timing, r.source, r.phoneReceived, r.age, r.device]) tr.append(node('td', value));
+        return tr;
+      }));
+      $('ingest-empty').hidden = rows.length > 0;
+    } catch { ingestState = null; externalPoints = []; $('ingest-status').textContent = 'Ingestion status unavailable.'; }
   }
   async function update() {
     if (!token || reading) return;
@@ -258,6 +281,7 @@ if (document.body.dataset.mode === 'device') {
             diagRows = diagRows.slice(-120);
           } } catch { /* older firmware or fixture: keep last */ }
       }
+      if (ingestTick++ % 3 === 0) await readIngest();
       renderDiag(row[0]);
       if ($('tech-led').open) api('ledcurve').then(r => r.json()).then(curve => drawLedCurve($('led-curve'), curve)).catch(() => {});
       if (updates % 30 === 0) api('standalone').then(standaloneShow).catch(() => {});   // policy state, refreshed every ~30 reads
@@ -338,7 +362,7 @@ if (document.body.dataset.mode === 'device') {
       await api('meta');
       $('code').value = '';
       $('onboarding').hidden = true;
-      for (const id of ['care', 'lab', 'history', 'report']) $(id).hidden = false;
+      for (const id of ['care', 'lab', 'ingest', 'history', 'report']) $(id).hidden = false;
       await history();
     } catch (error) {
       token = '';
@@ -370,6 +394,12 @@ if (document.body.dataset.mode === 'device') {
   $('forget').onclick = () => api('ble', { command: 'forget' }).then(discover).catch(showError);
   $('connect').onclick = () => api('ble', { command: 'select', candidate: $('candidates').value,
     subject: +$('subject').checked }).then(() => { $('subject').checked = false; return discover(); }).catch(showError);
+  for (const [id, command] of [['ingest-enroll', 'enroll'], ['ingest-cancel', 'cancel'], ['ingest-forget', 'forget']]) {
+    $(id).onclick = () => {
+      if (command === 'forget' && !window.confirm('Forget the enrolled phone? It must be enrolled again.')) return;
+      api('ingest', { command }).then(readIngest).catch(showError);
+    };
+  }
   $('refresh').onclick = () => history().catch(showError);
   const path = () => 'session?id=' + encodeURIComponent($('sessions').value);
   $('open-session').onclick = () => api(path()).then(r => r.text()).then(readSession).then(render).catch(showError);

@@ -22,3 +22,10 @@ __pycache__/
 /credentials*
 *.bin
 *.wasm
+
+# iOS companion: generated project and personal signing values
+ios/App/Config/Local.xcconfig
+ios/App/*.xcodeproj
+ios/App/Sources/Info.plist
+ios/App/Sources/*.entitlements
+ios/Packages/**/.build/

@@ -6,13 +6,14 @@ export const flags = { suspicious: 1, levelChange: 4, rapid: 8, outOfDomain: 16,
 export const algorithmNames = ['Rolling mean (comparison)', 'Rolling median', 'Hampel filter (median + MAD)'];
 export const statusNames = ['bypassed', 'warming up', 'ok', 'stale', 'insufficient coverage'];
 export const defaultVisibility = { original: true, selected: true, waveform: true, guide: true, markers: true, band: true,
-  mean: false, median: false, hampel: false, baseline: true };
+  mean: false, median: false, hampel: false, baseline: true, external: true };
 export const visibilityLabels = { original: 'Vendor original', selected: 'Conditioned (selected)', waveform: 'Waveform-derived RR', guide: 'Guide rate',
-  markers: 'Suspicious markers', band: 'Reference ± MAD band', mean: 'Mean', median: 'Median', hampel: 'Hampel', baseline: 'Pre-guidance baseline' };
+  markers: 'Suspicious markers', band: 'Reference ± MAD band', mean: 'Mean', median: 'Median', hampel: 'Hampel', baseline: 'Pre-guidance baseline', external: 'External HR (phone, original timestamps)' };
 export const styles = {
   original: { color: '#8c9699', width: 1 }, selected: { color: '#1f9d4a', width: 3.2 },
   mean: { color: '#c28a1d', width: 1.6, dash: [5, 3] }, median: { color: '#2f78b7', width: 1.6, dash: [5, 3] }, hampel: { color: '#7b5aa6', width: 1.6, dash: [5, 3] },
-  waveform: { color: '#2d6a8a', width: 1.6, dash: [7, 3] }, guide: { color: '#b4472f', width: 1.6, dash: [2, 3] }
+  waveform: { color: '#2d6a8a', width: 1.6, dash: [7, 3] }, guide: { color: '#b4472f', width: 1.6, dash: [2, 3] },
+  external: { color: '#d9822b', width: 1.6, dots: true }   // sparse measurements: drawn as points, never joined across gaps
 };
 
 // Record arrays arrive as [seq, t_ms, original, mean, median, hampel, reference, mad, flags, count, coverage].
@@ -61,22 +62,22 @@ export function chartModel(records, info = {}, visibility = defaultVisibility, e
     markers: records.filter(r => r.flags & (flags.suspicious | flags.outOfDomain | flags.outOfOrder)).map(r => ({
       t: r.t, v: r.original, kind: r.flags & flags.outOfOrder ? 'out_of_order' : r.flags & flags.outOfDomain ? 'out_of_domain' : 'suspicious' })),
     band: records.filter(r => derived(r) && finite(r.reference) && finite(r.mad)).map(r => ({ t: r.t, low: r.reference - k * Math.max(r.mad, eps), high: r.reference + k * Math.max(r.mad, eps) })),
-    waveform: extras.waveform ?? [], guide: extras.guide ?? [], baseline: finite(info.baseline?.median) ? info.baseline : null, visibility
+    waveform: extras.waveform ?? [], guide: extras.guide ?? [], external: extras.external ?? [], baseline: finite(info.baseline?.median) ? info.baseline : null, visibility
   };
   const shown = [];
-  for (const name of ['original', 'selected', 'mean', 'median', 'hampel', 'waveform', 'guide']) if (visibility[name]) shown.push(...model[name].map(p => p[1]));
+  for (const name of ['original', 'selected', 'mean', 'median', 'hampel', 'waveform', 'guide', 'external']) if (visibility[name]) shown.push(...model[name].map(p => p[1]));
   if (visibility.band) shown.push(...model.band.flatMap(b => [b.low, b.high]));
   const windowMs = extras.windowMs ?? 120000;
   const newest = Math.max(0, ...records.map(r => r.t).filter(finite), ...model.waveform.map(p => p[0]), ...model.guide.map(p => p[0]));
   const keep = ([t]) => t >= newest - windowMs;
-  for (const name of ['original', 'selected', 'mean', 'median', 'hampel', 'waveform', 'guide']) model[name] = model[name].filter(keep);
+  for (const name of ['original', 'selected', 'mean', 'median', 'hampel', 'waveform', 'guide', 'external']) model[name] = model[name].filter(keep);
   model.markers = model.markers.filter(m => m.t >= newest - windowMs);
   model.band = model.band.filter(b => b.t >= newest - windowMs);
   shown.length = 0;
-  for (const name of ['original', 'selected', 'mean', 'median', 'hampel', 'waveform', 'guide']) if (visibility[name]) shown.push(...model[name].map(p => p[1]));
+  for (const name of ['original', 'selected', 'mean', 'median', 'hampel', 'waveform', 'guide', 'external']) if (visibility[name]) shown.push(...model[name].map(p => p[1]));
   if (visibility.band) shown.push(...model.band.flatMap(b => [b.low, b.high]));
   model.range = shown.length ? { low: Math.min(...shown), high: Math.max(...shown) } : null;
-  model.times = [...model.original, ...model.selected].map(p => p[0]);
+  model.times = [...model.original, ...model.selected, ...model.external].map(p => p[0]);
   return model;
 }
 
@@ -108,7 +109,7 @@ export function drawRobustChart(canvas, model, { unit = '', width = 800, height 
   ctx.fillStyle = '#fbfcfb'; ctx.fillRect(0, 0, width, height);
   const vis = model.visibility;
   const summary = { series: {}, markers: model.markers.length, band: vis.band ? model.band.length : 0 };
-  for (const name of ['original', 'selected', 'mean', 'median', 'hampel', 'waveform', 'guide']) summary.series[name] = vis[name] ? model[name].length : 0;
+  for (const name of ['original', 'selected', 'mean', 'median', 'hampel', 'waveform', 'guide', 'external']) summary.series[name] = vis[name] ? model[name].length : 0;
   canvas.dataset.robust = JSON.stringify(summary);
   if (!model.range || model.times.length < 1) { ctx.fillStyle = '#263537'; ctx.font = '12px system-ui'; ctx.fillText('Waiting for readings', 330, 90); return; }
   const pad = Math.max(1, (model.range.high - model.range.low) * .12);
@@ -135,12 +136,13 @@ export function drawRobustChart(canvas, model, { unit = '', width = 800, height 
     const s = styles[name];
     if (!vis[name] || model[name].length < 1) return;
     ctx.strokeStyle = s.color; ctx.fillStyle = s.color; ctx.lineWidth = s.width; ctx.setLineDash(s.dash ?? []);
+    if (s.dots) { for (const [t, v] of model[name]) { ctx.beginPath(); ctx.arc(x(t), y(v), 3.6, 0, 6.3); ctx.fill(); } return; }
     ctx.beginPath();
     model[name].forEach(([t, v], i) => i && t - model[name][i - 1][0] <= 5000 ? ctx.lineTo(x(t), y(v)) : ctx.moveTo(x(t), y(v)));   // gaps stay gaps
     ctx.stroke(); ctx.setLineDash([]);
     if (model[name].length === 1) { ctx.beginPath(); ctx.arc(x(model[name][0][0]), y(model[name][0][1]), 2.5, 0, 6.3); ctx.fill(); }
   };
-  for (const name of ['guide', 'waveform', 'original', 'mean', 'median', 'hampel', 'selected']) stroke(name);   // selected is on top
+  for (const name of ['guide', 'waveform', 'original', 'mean', 'median', 'hampel', 'selected', 'external']) stroke(name);   // selected is on top
   if (vis.markers) {
     ctx.lineWidth = 1.8; ctx.strokeStyle = '#c0392b';
     for (const m of model.markers) {
@@ -154,7 +156,7 @@ export function drawRobustChart(canvas, model, { unit = '', width = 800, height 
 }
 
 // Builds (once) a titled chart with series visibility controls, a summary line and a legend; returns update(model, info, label).
-export function mountRobustChart(host, { id, title, unit, visibility, labels = visibilityLabels }) {
+export function mountRobustChart(host, { id, title, unit, visibility, labels = visibilityLabels, showExternal = false }) {
   let group = host.querySelector('#' + id);
   if (group && !group.classList.contains('robust-chart')) { group.remove(); group = null; }
   if (!group) {
@@ -165,6 +167,7 @@ export function mountRobustChart(host, { id, title, unit, visibility, labels = v
     const controls = Object.assign(document.createElement('div'), { className: 'robust-controls' });
     controls.setAttribute('role', 'group'); controls.setAttribute('aria-label', `${title} series visibility`);
     for (const name of Object.keys(visibilityLabels)) {
+      if (name === 'external' && !showExternal) continue;   // only the dashboard HR chart has an external source
       const label = document.createElement('label'), box = document.createElement('input');
       box.type = 'checkbox'; box.dataset.series = name; box.checked = !!visibility[name];
       box.addEventListener('change', () => { visibility[name] = box.checked; group.dispatchEvent(new CustomEvent('robustvisibility', { bubbles: true })); });
@@ -179,14 +182,14 @@ export function mountRobustChart(host, { id, title, unit, visibility, labels = v
 
 export const robustSpecs = {
   rr: { id: 'chart-rr', title: 'Respiratory rate — vendor originals and conditioned value', unit: ' /min', label: 'RR', labels: {} },
-  hr: { id: 'chart-hr', title: 'Heart rate — vendor originals and conditioned value', unit: ' bpm', label: 'HR', labels: { waveform: 'BLE HRS (comparison)', guide: 'Guide rate (not used for HR)' } }
+  hr: { id: 'chart-hr', title: 'Heart rate — vendor originals and conditioned value', unit: ' bpm', label: 'HR', labels: { waveform: 'BLE HRS (comparison)', external: 'External HR (phone, original timestamps; sparse points)', guide: 'Guide rate (not used for HR)' } }
 };
 // Shared by the dashboard and the Virtual Lab: renders one metric chart from the history and the latest block.
-export function renderRobustChart(host, metric, { history, info, visibility, rows = [], waveformColumn = null, guideColumn = null }) {
+export function renderRobustChart(host, metric, { history, info, visibility, rows = [], waveformColumn = null, guideColumn = null, external = null }) {
   const spec = robustSpecs[metric];
-  const handle = mountRobustChart(host, { ...spec, visibility, labels: { ...visibilityLabels, ...spec.labels } });
+  const handle = mountRobustChart(host, { ...spec, visibility, showExternal: metric === 'hr' && external !== null, labels: { ...visibilityLabels, ...spec.labels } });
   const series = column => column === null ? [] : rows.map(r => [r[0], r[column]]).filter(([, v]) => finite(v));
-  const model = chartModel(history[metric], info, visibility, { waveform: series(waveformColumn), guide: metric === 'rr' ? series(guideColumn) : [] });
+  const model = chartModel(history[metric], info, visibility, { waveform: series(waveformColumn), guide: metric === 'rr' ? series(guideColumn) : [], external: metric === 'hr' && external ? external.map(([t, v]) => [t, v]) : [] });
   drawRobustChart(handle.canvas, model, { unit: spec.unit });
   handle.summary.textContent = summaryText(info);
   handle.legend.textContent = legendText(info, spec.label);

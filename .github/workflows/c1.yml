@@ -55,7 +55,7 @@ jobs:
           tools/build-web.sh
           node tests/parity.mjs
           node tests/report.mjs
-          node --test tests/lab-view.test.mjs tests/device-view.test.mjs tests/firmware-policy.test.mjs tests/robust-view.test.mjs tests/robust-json.test.mjs
+          node --test tests/lab-view.test.mjs tests/device-view.test.mjs tests/firmware-policy.test.mjs tests/robust-view.test.mjs tests/robust-json.test.mjs tests/ingest-view.test.mjs
       - name: Compile ESP32-C6 and package
         if: steps.scope.outputs.build == 'true'
         run: |
