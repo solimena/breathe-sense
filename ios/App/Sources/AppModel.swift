@@ -11,10 +11,19 @@ struct MetricRow: Identifiable {
 struct RecentRow: Identifiable { let id = UUID(); let text: String }
 
 /// Glue between HealthKit, the persistent outbox and the BLE link. Everything runs on the main queue.
+///
+/// Consent model (two independent switches, see ConsentPolicy):
+///  - Collect from Health: HealthKit observers run and observations are queued locally for the enrolled device only.
+///  - Send to BreatheSense: queued observations may be written to the enrolled device.
+/// Stopping collection stops sending and discards what is queued unless the owner explicitly authorizes delivering it.
+/// Forgetting or replacing the device discards the queue and revokes sending consent; it must be granted again.
 final class AppModel: ObservableObject {
+    static let shared = AppModel()   // created at launch, also for background launches without a visible scene
+
     @Published var healthStatus = "Not requested"
+    @Published var backgroundStatus = "Not requested"
     @Published var bleStatus = "Starting"
-    @Published var collecting: Bool
+    @Published private(set) var policy = ConsentPolicy()
     @Published var discovered: [Discovered] = []
     @Published var enrolledName: String?
     @Published var rows = Metric.allCases.map { MetricRow(id: $0) }
@@ -22,9 +31,12 @@ final class AppModel: ObservableObject {
     @Published var queued = 0
     @Published var stats = OutboxStats()
     @Published var lastError: String?
+    @Published var storageError: String?
     @Published var syncText = "—"
+    /// Set while the owner must choose what happens to the queue when collection is stopped.
+    @Published var stopPrompt: Int?
 
-    let backlogSeconds: TimeInterval = 600     // first start looks back 10 minutes only: no bulk history
+    let backlogSeconds: TimeInterval = 600     // collection starts with the last 10 minutes only: no bulk history
     private let defaults = UserDefaults.standard
     private let outbox: Outbox
     private let health = HealthCollector()
@@ -33,24 +45,34 @@ final class AppModel: ObservableObject {
     private var lastSync = Date.distantPast
     private var syncTxn: UInt32 = 0, syncT1: Int64 = 0
 
+    var collecting: Bool { policy.mayCollect }
+    var transmitting: Bool { policy.transmitting }
+    var enrolled: Bool { ble.enrolledID != nil }
+
     init() {
-        let dir = (try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)) ?? FileManager.default.temporaryDirectory
-        outbox = Outbox(url: dir.appendingPathComponent("outbox-v1.json"))
-        collecting = defaults.bool(forKey: "collecting")
-        enrolledName = ble.enrolledName
+        let directory = (try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)) ?? FileManager.default.temporaryDirectory
+        outbox = Outbox(url: directory.appendingPathComponent("outbox-v2.json"))
+        if let data = defaults.data(forKey: "consent.v1"), let saved = try? JSONDecoder().decode(ConsentPolicy.self, from: data) { policy = saved }
+        // A queue that belongs to another (or no) device is never delivered to the enrolled one.
+        if outbox.bind(peer: ble.enrolledID?.uuidString) { policy.deviceChanged() }
         health.deliver = { [weak self] in self?.accept($0) }
-        health.onError = { [weak self] in self?.lastError = $0 }
+        health.onIssue = { [weak self] in self?.lastError = $0 }
+        health.onBackground = { [weak self] in self?.backgroundStatus = $0 }
+        health.onRevoked = { [weak self] in self?.healthRevoked($0) }
         ble.onStatus = { [weak self] in self?.refresh() }
         ble.onDiscovered = { [weak self] in self?.discovered = $0 }
         ble.onIncoming = { [weak self] in self?.incoming($0) }
         ble.onReady = { [weak self] _ in self?.sync() }
         ble.onLost = { [weak self] in self?.outbox.connectionLost(); self?.refresh() }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
-        if collecting { health.start(backlog: backlogSeconds); healthStatus = "Collecting (authorization is checked by iOS per type)" }
+        if policy.mayCollect { health.start(backlog: backlogSeconds); healthStatus = "Collecting" }
         refresh()
     }
 
-    // MARK: User actions
+    // MARK: Consent
+    private func save() {
+        if let data = try? JSONEncoder().encode(policy) { defaults.set(data, forKey: "consent.v1") }
+    }
     func authorize() {
         Task { @MainActor in
             do { try await health.requestAuthorization(); healthStatus = "Authorization requested. iOS never reveals denied types; types without samples stay at 'no data'." }
@@ -58,19 +80,61 @@ final class AppModel: ObservableObject {
         }
     }
     func setCollecting(_ on: Bool) {
-        collecting = on
-        defaults.set(on, forKey: "collecting")
-        if on { health.start(backlog: backlogSeconds); healthStatus = "Collecting" } else { health.stop(); healthStatus = "Stopped" }
+        if on {
+            policy.setCollecting(true); save()
+            health.start(backlog: backlogSeconds); healthStatus = "Collecting"
+        } else if outbox.count > 0 && policy.transmitting {
+            stopPrompt = outbox.count          // the owner decides: discard, or deliver once more
+        } else {
+            stopCollecting(drain: false)
+        }
+        refresh()
     }
+    /// Withdraws collection consent. Without `drain` every queued observation is discarded and no further frame is written.
+    func stopCollecting(drain: Bool) {
+        stopPrompt = nil
+        health.stop()
+        backgroundStatus = "Background delivery removed"
+        let outcome = policy.stopCollecting(pending: outbox.count, drain: drain)
+        if outcome == .discardPending { outbox.purge(); ble.clearPending() }
+        healthStatus = outcome == .keepForDrain ? "Stopped. Queued observations will be delivered once, then sending stops." : "Stopped"
+        save(); refresh()
+    }
+    func setTransmitting(_ on: Bool) {
+        guard !on || (policy.mayCollect && enrolled) else { return }
+        policy.setTransmitting(on)
+        if !on { ble.clearPending() }
+        save(); refresh()
+    }
+    private func healthRevoked(_ message: String) {
+        healthStatus = message
+        policy.stopCollecting(pending: outbox.count, drain: false)
+        outbox.purge(); ble.clearPending()
+        save(); refresh()
+    }
+
+    // MARK: BLE device
     func scan() { ble.startScan() }
-    func enroll(_ device: Discovered) { ble.enroll(device.id) }
-    func forgetDevice() { ble.forget(); enrolledName = nil; refresh() }
+    func enroll(_ device: Discovered) {
+        // A different device starts with an empty queue and without sending consent.
+        outbox.bind(peer: device.id.uuidString)
+        policy.deviceChanged(); save()
+        ble.clearPending()
+        ble.enroll(device.id)
+    }
+    func forgetDevice() {
+        ble.forget(); ble.clearPending()
+        outbox.bind(peer: nil)
+        policy.deviceChanged(); save()
+        enrolledName = nil; refresh()
+    }
 
     // MARK: HealthKit -> outbox
     private func ms(_ date: Date) -> Int64 { Int64((date.timeIntervalSince1970 * 1000).rounded()) }
     private func liveness(age: TimeInterval) -> Liveness { age <= 30 ? .live : age <= 900 ? .intermittent : .historical }
 
     private func accept(_ batch: [Collected]) {
+        guard policy.mayCollect, enrolled else { return }   // nothing is queued without collection consent and a destination
         let now = Date()
         for item in batch {
             switch item {
@@ -100,14 +164,20 @@ final class AppModel: ObservableObject {
 
     // MARK: Outbox -> BLE
     private func tick() {
-        if ble.isReady {
-            let now = Date()
+        let now = Date()
+        outbox.expire(now: now)
+        let deviceReady = ble.isReady && outbox.peer == ble.enrolledID?.uuidString
+        if policy.maySend(deviceReady: deviceReady) {
             while let next = outbox.next(now: now), let frame = next.frame(sendMs: ms(now)) {
                 outbox.markSent(next.seq, now: now)
                 ble.send(frame)
             }
             if now.timeIntervalSince(lastSync) > 60 { sync() }
-        } else if ble.enrolledID != nil && ble.phase == .idle { ble.reconnect() }
+        }
+        let before = policy
+        policy.drained(pending: outbox.count)
+        if policy != before { save() }
+        if ble.enrolledID != nil && ble.phase == .idle { ble.reconnect() }
         refresh()
     }
     private func sync() {
@@ -133,5 +203,7 @@ final class AppModel: ObservableObject {
         enrolledName = ble.enrolledName
         queued = outbox.count
         stats = outbox.stats
+        storageError = outbox.lastPersistError
+        objectWillChange.send()
     }
 }

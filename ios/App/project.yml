@@ -30,11 +30,6 @@ targets:
         NSHealthShareUsageDescription: BreatheSense reads your heart rate, HRV, oxygen saturation, respiratory rate, heartbeat series and ECG summary from Health and sends them over Bluetooth to your own BreatheSense device. Nothing is written to Health and nothing leaves your devices.
         NSBluetoothAlwaysUsageDescription: Bluetooth is used to send your authorized Health observations to your enrolled BreatheSense device.
         UIRequiredDeviceCapabilities: [healthkit, bluetooth-le]
-    entitlements:
-      path: Sources/BreatheSenseCompanion.entitlements
-      properties:
-        com.apple.developer.healthkit: true
-        com.apple.developer.healthkit.access: []
 schemes:
   BreatheSenseCompanion:
     build:

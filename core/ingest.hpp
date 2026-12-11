@@ -25,6 +25,9 @@ constexpr size_t maxFrame = 128;           // largest frame either side may send
 constexpr size_t ringCapacity = 32;        // accepted observations kept for the dashboard
 constexpr unsigned seqWindow = 64;         // sequence numbers remembered below the high-water mark
 constexpr unsigned maxChunkBeats = 16;
+constexpr unsigned maxSeriesChunks = 16;   // stored beats per series = 16 x 16 = 256; beyond that the loss is counted, never hidden
+constexpr unsigned seriesSlots = 2;        // most recent heartbeat series kept at full resolution
+constexpr unsigned maxSeriesBeats = maxSeriesChunks * maxChunkBeats;
 constexpr uint32_t liveWindowMs = 30000;   // age (send - measurement end) above which "live" is never claimed
 constexpr uint32_t recentWindowMs = 900000;
 constexpr int64_t minEpochMs = 1577836800000LL;   // 2020-01-01
@@ -234,8 +237,23 @@ struct Stored {
 };
 struct Counters {
     uint32_t frames = 0, accepted = 0, duplicates = 0, reclassified = 0, hellos = 0, syncs = 0, chunks = 0, beats = 0;
+    uint32_t peerResets = 0, seriesEvicted = 0, beatsNotStored = 0, chunkDuplicates = 0;
     uint32_t rejected[statusCount]{};
     uint32_t perMetric[8]{};
+};
+
+// One heartbeat series at full resolution: every received beat offset (ms since the series start, bit 31 = preceded by a gap)
+// in its original chunk position. Missing chunks stay missing (mask) and over-long series are flagged truncated.
+struct Series {
+    bool used = false, truncated = false;
+    uint8_t cls = Live, declared = Live, timing = 0, sourceKind = 0;
+    uint16_t total = 0, mask = 0;
+    uint32_t source = 0, espMs = 0, order = 0, notStored = 0;
+    int64_t startMs = 0, recvMs = 0, sendMs = 0;
+    uint8_t counts[maxSeriesChunks]{};
+    uint32_t offsets[maxSeriesBeats]{};
+    bool complete() const { return !truncated && total && total <= maxSeriesChunks && mask == uint16_t((1u << total) - 1); }
+    unsigned stored() const { unsigned n = 0; for (unsigned i = 0; i < maxSeriesChunks; ++i) if (mask >> i & 1) n += counts[i]; return n; }
 };
 
 class Ingestor {
@@ -256,6 +274,14 @@ public:
         return ring_[(stored_ - count + i) % ringCapacity];
     }
     uint32_t lastAcceptedEspMs() const { return lastEsp_; }
+    const Series& series(unsigned i) const { return series_[i]; }
+    // Explicit peer replacement or revocation: the new phone starts its own sequence space, so nothing of the previous
+    // peer's replay window, observations or series may remain. Counters survive for diagnostics.
+    void resetPeer() {
+        hello_ = false; seqInit_ = false; seen_ = 0; high_ = 0; session_ = 0; stored_ = 0; syncInit_ = false;
+        for (auto& s : series_) s = Series{};
+        ++c_.peerResets;
+    }
     bool anyAccepted() const { return c_.accepted > 0; }
 
     // Processes one received write. Always bounded and non-blocking. `reply` receives at most one frame; replyLen == 0
@@ -279,6 +305,42 @@ public:
         }
     }
 
+    // Full-resolution heartbeat intervals: every stored chunk with its original index, offsets in ms since the series start,
+    // and the indices (within the series) of beats that follow a gap. Missing chunks are simply absent: loss is explicit.
+    size_t beatsJson(char* out, size_t cap) const {
+        size_t n = 0;
+        auto add = [&](const char* fmt, auto... args) {
+            if (n >= cap) return;
+            const int w = std::snprintf(out + n, cap - n, fmt, args...);
+            if (w < 0 || size_t(w) >= cap - n) n = cap; else n += size_t(w);
+        };
+        add("%s", "{\"v\":1,\"series\":[");
+        bool firstSeries = true;
+        for (unsigned i = 0; i < seriesSlots; ++i) {
+            const Series& r = series_[i];
+            if (!r.used) continue;
+            add("%s{\"src\":\"%08x\",\"t0\":%lld,\"total\":%u,\"complete\":%s,\"truncated\":%s,\"not_stored\":%u,\"cls\":\"%s\",\"chunks\":[",
+                firstSeries ? "" : ",", r.source, static_cast<long long>(r.startMs), r.total, r.complete() ? "true" : "false",
+                r.truncated ? "true" : "false", r.notStored, className(r.cls));
+            firstSeries = false;
+            bool firstChunk = true;
+            for (unsigned c = 0; c < maxSeriesChunks; ++c) {
+                if (!(r.mask >> c & 1)) continue;
+                add("%s{\"i\":%u,\"off\":[", firstChunk ? "" : ",", c);
+                firstChunk = false;
+                for (unsigned b = 0; b < r.counts[c]; ++b) add("%s%u", b ? "," : "", r.offsets[c * maxChunkBeats + b] & 0x7FFFFFFFu);
+                add("%s", "],\"gap\":[");
+                bool firstGap = true;
+                for (unsigned b = 0; b < r.counts[c]; ++b)
+                    if (r.offsets[c * maxChunkBeats + b] & 0x80000000u) { add("%s%u", firstGap ? "" : ",", c * maxChunkBeats + b); firstGap = false; }
+                add("%s", "]}");
+            }
+            add("%s", "]}");
+        }
+        add("%s", "]}");
+        return n >= cap ? 0 : n;
+    }
+
     // JSON for the dashboard. Bounded by `cap`; returns the length written (0 on overflow).
     size_t json(char* out, size_t cap, uint32_t nowMs, bool bleConnected) const {
         size_t n = 0;
@@ -295,7 +357,16 @@ public:
         for (unsigned s = 1; s < statusCount; ++s) add("%s\"%s\":%u", s > 1 ? "," : "", statusName(s), c_.rejected[s]);
         add("%s", "},\"metrics\":{");
         for (unsigned m = 1; m <= 7; ++m) add("%s\"%s\":%u", m > 1 ? "," : "", metricName(m), c_.perMetric[m]);
-        add("%s", "}},\"obs\":[");
+        add("%s", "}},\"series\":[");
+        for (unsigned i = 0, first = 1; i < seriesSlots; ++i) {
+            const Series& r = series_[i];
+            if (!r.used) continue;
+            add("%s{\"src\":\"%08x\",\"t0\":%lld,\"total\":%u,\"mask\":%u,\"stored\":%u,\"not_stored\":%u,\"complete\":%s,\"truncated\":%s,"
+                "\"cls\":\"%s\",\"esp\":%u}", first ? "" : ",", r.source, static_cast<long long>(r.startMs), r.total, r.mask, r.stored(), r.notStored,
+                r.complete() ? "true" : "false", r.truncated ? "true" : "false", className(r.cls), r.espMs);
+            first = 0;
+        }
+        add("%s", "],\"obs\":[");
         for (unsigned i = 0; i < size(); ++i) {
             const Stored& o = at(i);
             add("%s{\"n\":%u,\"seq\":%u,\"m\":\"%s\",\"u\":\"%s\",\"v\":%.3f,\"t0\":%lld,\"d\":%u,\"cls\":\"%s\","
@@ -311,6 +382,8 @@ public:
 private:
     Counters c_;
     Stored ring_[ringCapacity];
+    Series series_[seriesSlots];
+    uint32_t seriesOrder_ = 0;
     unsigned stored_ = 0;
     uint32_t boot_ = 0, session_ = 0, high_ = 0, lastEsp_ = 0, acceptedN_ = 0;
     uint64_t seen_ = 0;           // bit i set: sequence (high_ - i) was accepted
@@ -421,8 +494,8 @@ private:
         if (!decode(d, n, k)) return reject(BadLength);
         if (!hello_) return ack(k.seq, NoHello, nowMs, reply, replyLen);
         if (k.metric != BeatSeries || k.cls > Historical || k.timing > TimingEstimated || k.sourceKind > SourceStrap ||
-            k.total == 0 || k.index >= k.total || k.count == 0)
-            return ack(k.seq, BadField, nowMs, reply, replyLen);
+            k.total == 0 || k.index >= k.total || k.count == 0 || (k.index + 1 < k.total && k.count != maxChunkBeats))
+            return ack(k.seq, BadField, nowMs, reply, replyLen);   // every chunk but the last is full, so a beat's position is index*16 + i
         uint32_t last = 0;
         for (unsigned i = 0; i < k.count; ++i) {
             const uint32_t off = k.offsets[i] & 0x7FFFFFFFu;
@@ -433,6 +506,50 @@ private:
         const Status seq = checkSeq(k.seq);
         if (seq == Duplicate) { ++c_.duplicates; replyLen = encode(AckFrame{k.seq, Duplicate, nowMs}, reply, maxFrame); return Duplicate; }
         if (seq != Ok) return ack(k.seq, seq, nowMs, reply, replyLen);
+
+        // Series identity is (source pseudonym, series start). Find it, or take a free / the oldest slot.
+        Series* slot = nullptr;
+        for (auto& s : series_) if (s.used && s.source == k.source && s.startMs == k.seriesStartMs) slot = &s;
+        if (slot && slot->total != k.total) return ack(k.seq, BadField, nowMs, reply, replyLen);   // inconsistent series
+        const bool stored = k.index < maxSeriesChunks;
+        if (slot && stored && (slot->mask >> k.index & 1)) {   // same chunk again under a new sequence number: keep the first, ack it
+            markSeq(k.seq);
+            ++c_.duplicates; ++c_.chunkDuplicates;
+            replyLen = encode(AckFrame{k.seq, Duplicate, nowMs}, reply, maxFrame);
+            return Duplicate;
+        }
+        if (slot && stored) {   // beat times must stay ordered across neighbouring chunks that are already present
+            if (k.index > 0 && slot->mask >> (k.index - 1) & 1 &&
+                (slot->offsets[(k.index - 1) * maxChunkBeats + maxChunkBeats - 1] & 0x7FFFFFFFu) > (k.offsets[0] & 0x7FFFFFFFu))
+                return ack(k.seq, BadRange, nowMs, reply, replyLen);
+            if (unsigned(k.index) + 1 < maxSeriesChunks && slot->mask >> (k.index + 1) & 1 &&
+                last > (slot->offsets[(k.index + 1) * maxChunkBeats] & 0x7FFFFFFFu))
+                return ack(k.seq, BadRange, nowMs, reply, replyLen);
+        }
+        if (!slot) {
+            for (auto& s : series_) if (!s.used) { slot = &s; break; }
+            if (!slot) {
+                slot = &series_[0];
+                for (auto& s : series_) if (s.order < slot->order) slot = &s;
+                ++c_.seriesEvicted;
+            }
+            *slot = Series{};
+            slot->used = true; slot->source = k.source; slot->startMs = k.seriesStartMs; slot->total = k.total;
+            slot->order = ++seriesOrder_;
+        }
+        slot->espMs = nowMs; slot->recvMs = k.recvMs; slot->sendMs = k.sendMs; slot->timing = k.timing; slot->sourceKind = k.sourceKind;
+        const uint8_t cls = derive(k.cls, k.sendMs - (k.seriesStartMs + int64_t(last)));
+        if (cls > slot->cls || !slot->mask) slot->cls = cls;   // a series is only as live as its oldest chunk
+        slot->declared = k.cls;
+        if (stored) {
+            slot->mask = uint16_t(slot->mask | (1u << k.index));
+            slot->counts[k.index] = k.count;
+            std::memcpy(&slot->offsets[k.index * maxChunkBeats], k.offsets, k.count * sizeof(uint32_t));
+        } else {
+            slot->truncated = true;
+            slot->notStored += k.count;
+            c_.beatsNotStored += k.count;
+        }
         Stored s;
         s.seq = k.seq; s.source = k.source; s.espMs = nowMs; s.durationMs = last; s.startMs = k.seriesStartMs;
         s.recvMs = k.recvMs; s.sendMs = k.sendMs; s.value = float(k.count);
@@ -463,5 +580,5 @@ private:
 };
 
 static_assert(sizeof(Stored) <= 64, "observation ring entry must stay small");
-static_assert(sizeof(Ingestor) <= 3072, "ingestor static footprint budget (docs/architecture/BLE_INGEST_V1.md)");
+static_assert(sizeof(Ingestor) <= 6144, "ingestor static footprint budget (docs/architecture/BLE_INGEST_V1.md)");
 }  // namespace bs::ingest

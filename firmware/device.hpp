@@ -137,6 +137,7 @@ bool selectBle(unsigned id);
 String bleStatus();
 void runIngest(void*);
 bool ingestCommand(const char* text);   // enroll | cancel | forget | enable | disable
-String ingestStatus();                 // empty on memory pressure
+String ingestStatus();
+String ingestBeats();                 // empty on memory pressure
 void ingestPrintStatus();
 }

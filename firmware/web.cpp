@@ -456,6 +456,12 @@ void routes() {
         if (!body.length()) { reply(503); return; }
         reply(200, body);
     });
+    server.on("/api/v1/ingest/beats", HTTP_GET, [] {
+        if (!authenticate()) return;
+        const auto body = ingestBeats();
+        if (!body.length()) { reply(503); return; }
+        reply(200, body);
+    });
     server.on("/api/v1/ingest", HTTP_POST, [] {
         if (!authenticate(true)) return;
         reply(ingestCommand(server.arg("command").c_str()) ? 202 : 400);

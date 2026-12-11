@@ -4,4 +4,7 @@
 PRODUCT_BUNDLE_IDENTIFIER = org.breathesense.companion
 DEVELOPMENT_TEAM =
 CODE_SIGN_STYLE = Automatic
+// HealthKit plus background delivery. If your team cannot provision background delivery, override in Local.xcconfig:
+//   CODE_SIGN_ENTITLEMENTS = Entitlements/CompanionForeground.entitlements
+CODE_SIGN_ENTITLEMENTS = Entitlements/Companion.entitlements
 #include? "Local.xcconfig"

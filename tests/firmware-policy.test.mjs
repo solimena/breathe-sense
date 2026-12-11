@@ -93,8 +93,17 @@ test('the service is opt-in, bonded and authenticated; the NimBLE default passke
   assert.match(ingest, /BLE_HS_IO_DISPLAY_ONLY/);
   assert.match(ingest, /value == 123456/);
   for (const flag of ['WRITE_ENC', 'WRITE_AUTHEN', 'READ_ENC', 'READ_AUTHEN']) assert.match(ingest, new RegExp(flag));
-  assert.match(ingest, /!info\.isEncrypted\(\) \|\| !info\.isAuthenticated\(\) \|\| !info\.isBonded\(\)/);
-  assert.match(ingest, /deleteAllBonds\(\);\s+\/\/ a single enrolled phone/);
+  // every write: ingestion enabled, exactly the enrolled identity, encrypted + authenticated + bonded
+  assert.match(ingest, /!enabled\.load\(\) \|\| !peer \|\| keyOf\(info\.getIdAddress\(\)\) != peer \|\| !info\.isEncrypted\(\) \|\| !info\.isAuthenticated\(\) \|\| !info\.isBonded\(\)/);
+  // scoped revocation: only the enrolled phone's bond is ever deleted, so unrelated HRS wearable bonds survive
+  assert.doesNotMatch(ingest, /deleteAllBonds/);
+  assert.match(ingest, /NimBLEDevice::deleteBond\(addressOf\(key\)\)/);
+  assert.match(ingest, /id != peerKey\.load\(\)\) NimBLEDevice::deleteBond\(info\.getIdAddress\(\)\)/);
+  // withdrawal is immediate: flags are cleared in the caller before the task runs, and any live link is dropped
+  assert.match(ingest, /if \(command == Forget \|\| command == Disable\) \{ enabled = false; enrolling = false; \}/);
+  assert.match(ingest, /case Disable:\s+saveEnabled\(false\);\s+dropLink\(\);/);
+  assert.match(ingest, /case Forget:[\s\S]*?revokePeer\(\);\s+dropLink\(\);/);
+  assert.match(ingest, /resetPeer\(\)/);                                              // replacement phone gets a fresh replay window
   assert.match(ingest, /loadEnabled\(\) && startService\(\)/);                        // the stack is untouched without a persisted opt-in
   assert.doesNotMatch(main, /startService|NimBLEDevice::init/);
   assert.match(main, /xTaskCreate\(runIngest, "ing", 3584/);
@@ -102,6 +111,6 @@ test('the service is opt-in, bonded and authenticated; the NimBLE default passke
 test('the host callback only validates and stores, never blocks, and cannot be flooded', () => {
   assert.match(ingest, /xSemaphoreTake\(mutex, pdMS_TO_TICKS\(20\)\)/);
   assert.match(core, /bucketBurst/);
-  assert.match(core, /static_assert\(sizeof\(Ingestor\) <= 3072/);
+  assert.match(core, /static_assert\(sizeof\(Ingestor\) <= 6144/);
   assert.doesNotMatch(ingest, /vTaskDelay|delay\(/);
 });

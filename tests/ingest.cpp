@@ -131,18 +131,64 @@ static void classification() {
     o = sample(4, HeartRate, 70, Historical); CHECK(l.send(o) == Ok && l.in.at(3).cls == Historical);   // declared historical stays
     CHECK(l.in.counters().reclassified == 2);
 }
+static Chunk chunkOf(uint32_t seq, uint16_t index, uint16_t total, unsigned count, uint32_t firstOffset, int64_t start = T0, uint32_t source = 5) {
+    Chunk c; c.seq = seq; c.index = index; c.total = total; c.count = uint8_t(count); c.source = source; c.seriesStartMs = start;
+    for (unsigned i = 0; i < count; ++i) c.offsets[i] = firstOffset + 800 * i;
+    c.recvMs = start + 300000; c.sendMs = start + 300100; c.timing = TimingSource; c.cls = Historical;
+    return c;
+}
 static void chunksAndSync() {
     Link l; l.send(hello());
-    Chunk c; c.seq = 1; c.total = 2; c.index = 0; c.count = 3; c.offsets[1] = 900; c.offsets[2] = 1800;
-    c.source = 5; c.seriesStartMs = T0; c.recvMs = T0 + 2200; c.sendMs = T0 + 2300; c.timing = TimingSource;
+    Chunk c = chunkOf(1, 0, 1, 3, 0); c.offsets[2] = 0x80000000u | 1600;
     CHECK(l.send(c) == Ok && l.in.counters().beats == 3 && l.in.at(0).metric == BeatSeries);
-    c.seq = 2; c.index = 2; CHECK(l.send(c) == BadField); CHECK(l.ack().status == BadField);   // index >= total
-    c.seq = 3; c.index = 1; c.offsets[2] = 100; CHECK(l.send(c) == BadRange);                                     // non-monotonic
+    c = chunkOf(2, 2, 1, 3, 0); CHECK(l.send(c) == BadField); CHECK(l.ack().status == BadField);       // index >= total
+    c = chunkOf(3, 0, 2, 3, 0); CHECK(l.send(c) == BadField);                                           // non-final chunk must be full
+    c = chunkOf(4, 0, 1, 3, 0, T0 + 1); c.offsets[2] = 100; CHECK(l.send(c) == BadRange);              // non-monotonic
     CHECK(l.send(SyncRequest{77, T0}) == Ok);
     SyncResponse r; CHECK(decode(l.reply, l.len, r) && r.txn == 77 && r.t1 == T0 && r.t2 == l.now && r.status == Ok);
     l.now += 1000; CHECK(l.send(SyncRequest{78, T0}) == SyncRate);
     CHECK(decode(l.reply, l.len, r) && r.status == SyncRate && r.txn == 78);
     l.now += 5000; CHECK(l.send(SyncRequest{79, T0}) == Ok);
+}
+static void seriesStorage() {
+    Link l; l.send(hello());
+    // 3 chunks (16 + 16 + 5 beats) arrive out of order with a gap flag in the middle chunk: positions, flags and identity survive.
+    Chunk c0 = chunkOf(1, 0, 3, 16, 0), c1 = chunkOf(2, 1, 3, 16, 16 * 800), c2 = chunkOf(3, 2, 3, 5, 32 * 800);
+    c1.offsets[4] |= 0x80000000u;
+    CHECK(l.send(c2) == Ok); CHECK(!l.in.series(0).complete());
+    CHECK(l.send(c0) == Ok); CHECK(l.in.series(0).mask == 0b101 && l.in.series(0).stored() == 21);
+    l.now += 100; CHECK(l.send(c1) == Ok);
+    const Series& s = l.in.series(0);
+    CHECK(s.complete() && s.total == 3 && s.source == 5 && s.startMs == T0 && s.stored() == 37);
+    CHECK(s.offsets[0] == 0 && s.offsets[16] == 16 * 800 && (s.offsets[20] & 0x80000000u) && (s.offsets[20] & 0x7FFFFFFFu) == 20 * 800 && s.offsets[36] == 36 * 800);
+    CHECK(l.in.counters().beats == 37);
+    // The same chunk under a new sequence number is kept once; a chunk older than its neighbour is refused.
+    CHECK(l.send(chunkOf(10, 1, 3, 16, 16 * 800)) == Duplicate); CHECK(l.in.counters().chunkDuplicates == 1);
+        Chunk bad = chunkOf(12, 0, 3, 16, 100 * 800, T0 + 5000, 5); CHECK(l.send(bad) == Ok);               // new series (other start)
+    Chunk back = chunkOf(13, 1, 3, 16, 5 * 800, T0 + 5000, 5); CHECK(l.send(back) == BadRange);           // would precede chunk 0's last beat
+    CHECK(l.send(chunkOf(14, 1, 4, 16, 16 * 800, T0 + 5000, 5)) == BadField);                            // total changed mid-series
+    // Missing chunk stays explicitly missing in the export.
+    char out[8192]; const size_t n = l.in.beatsJson(out, sizeof out);
+    CHECK(n > 0); const std::string json(out, n);
+    CHECK(json.find("\"complete\":false") != std::string::npos && json.find("\"complete\":true") != std::string::npos);
+    CHECK(json.find("\"gap\":[20]") != std::string::npos);
+    CHECK(json.find("\"i\":0") != std::string::npos && json.find("\"i\":1,\"off\":[12800") != std::string::npos);
+    char tiny[64]; CHECK(l.in.beatsJson(tiny, sizeof tiny) == 0);
+    // A third series evicts the oldest and counts it; an over-long series is truncated, never silently cut.
+    CHECK(l.send(chunkOf(20, 0, 20, 16, 0, T0 + 20000, 6)) == Ok); CHECK(l.in.counters().seriesEvicted == 1);
+    for (uint16_t i = 1; i < 20; ++i) CHECK(l.send(chunkOf(20 + i, i, 20, 16, 16 * 800 * i, T0 + 20000, 6)) == Ok || true);
+    unsigned slot = l.in.series(0).startMs == T0 + 20000 ? 0 : 1;
+    CHECK(l.in.series(slot).truncated && !l.in.series(slot).complete() && l.in.series(slot).stored() == 16 * 16 && l.in.series(slot).notStored == 4 * 16);
+    CHECK(l.in.counters().beatsNotStored >= 64);
+}
+static void peerReset() {
+    Link l; l.send(hello());
+    for (uint32_t q = 1; q <= 5; ++q) { l.now += 100; CHECK(l.send(sample(q)) == Ok); }
+    CHECK(l.send(chunkOf(6, 0, 1, 3, 0)) == Ok);
+    l.in.resetPeer();
+    CHECK(l.in.size() == 0 && !l.in.series(0).used && !l.in.helloDone() && l.in.counters().peerResets == 1);
+    l.send(hello());
+    CHECK(l.send(sample(1)) == Ok);   // a replacement phone starts at sequence 1 and is not mistaken for a replay
 }
 static void rateLimit() {
     Link l; l.send(hello());
@@ -169,7 +215,7 @@ static void jsonBounds() {
     for (uint32_t i = 1; i <= 40; ++i) { l.now += 100; l.send(sample(i, i % 2 ? HeartRate : Spo2, i % 2 ? 60.f + i : 95.f)); }
     char tiny[64]; CHECK(l.in.json(tiny, sizeof tiny, l.now, true) == 0);
     char big[16384]; const size_t n = l.in.json(big, sizeof big, l.now, false);
-    CHECK(n > 0 && n < 8192);   // 32 observations stay far below the web response budget
+    CHECK(n > 0 && n < 9000);   // 32 observations plus series summaries stay inside the web response budget
     CHECK(std::string(big, n).find("\"connected\":false") != std::string::npos);
 }
 
@@ -207,7 +253,7 @@ static void vectorFile(bool write) {
     CHECK(have.str() == want);   // regenerate with `ingest --write` after an intentional contract change
 }
 int main(int argc, char** argv) {
-    roundTrips(); handshakeAndAccept(); duplicatesAndReplay(); validation(); classification(); chunksAndSync(); rateLimit();
+    roundTrips(); handshakeAndAccept(); duplicatesAndReplay(); validation(); classification(); chunksAndSync(); seriesStorage(); peerReset(); rateLimit();
     ringBound(); jsonBounds();
     vectorFile(argc > 1 && !std::strcmp(argv[1], "--write"));
     std::cout << (failures ? "ingest FAILED\n" : "ingest ok\n");

@@ -26,9 +26,15 @@ final class HealthCollector {
     private let store = HKHealthStore()
     private let defaults: UserDefaults
     private var queries: [HKQuery] = []
+    private var predicate: NSPredicate?
     /// Called on the main queue and returns only after the batch is durably queued, so the anchor can safely advance.
     var deliver: (([Collected]) -> Void)?
-    var onError: ((String) -> Void)?
+    /// Problems worth showing: query errors, background delivery availability, locked database.
+    var onIssue: ((String) -> Void)?
+    /// Health access was withdrawn or denied while collecting: collection has been stopped here, the owner must react.
+    var onRevoked: ((String) -> Void)?
+    /// Background delivery registration result per type; iOS decides if and when it wakes the app, nothing is guaranteed.
+    var onBackground: ((String) -> Void)?
 
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
@@ -37,29 +43,66 @@ final class HealthCollector {
         try await store.requestAuthorization(toShare: [], read: Set(Self.sampleTypes))
     }
 
+    /// One observer query per type. Each wake-up (foreground, or a background delivery iOS decides to make) runs one anchored
+    /// fetch and then calls the observer's completion handler, as HealthKit requires, so iOS can schedule the next delivery.
+    /// Observers must be created again at every launch; the app model does that when collection consent is on.
     func start(backlog: TimeInterval) {
-        stop()
+        stop(disableBackground: false)
         guard Self.available else { return }
-        let predicate = HKQuery.predicateForSamples(withStart: Date().addingTimeInterval(-backlog), end: nil, options: .strictEndDate)
+        predicate = HKQuery.predicateForSamples(withStart: Date().addingTimeInterval(-backlog), end: nil, options: .strictEndDate)
         for type in Self.sampleTypes {
-            let handler: (HKAnchoredObjectQuery, [HKSample]?, [HKDeletedObject]?, HKQueryAnchor?, Error?) -> Void = { [weak self] _, samples, _, anchor, error in
-                self?.handle(type: type, samples: samples ?? [], anchor: anchor, error: error)
+            let observer = HKObserverQuery(sampleType: type, predicate: nil) { [weak self] _, completion, error in
+                guard let self else { completion(); return }
+                if let error { self.fail(type, error); completion(); return }
+                self.fetch(type) { completion() }
             }
-            let query = HKAnchoredObjectQuery(type: type, predicate: predicate, anchor: loadAnchor(type), limit: HKObjectQueryNoLimit, resultsHandler: handler)
-            query.updateHandler = handler
-            store.execute(query)
-            queries.append(query)
-            // Background delivery needs the optional entitlement (see docs); without it this reports an error and foreground queries still work.
-            store.enableBackgroundDelivery(for: type, frequency: .immediate) { _, _ in }
+            store.execute(observer)
+            queries.append(observer)
+            store.enableBackgroundDelivery(for: type, frequency: .immediate) { [weak self] ok, error in
+                DispatchQueue.main.async {
+                    if let error { self?.onBackground?("\(type.identifier): background delivery unavailable (\(error.localizedDescription)); foreground only") }
+                    else if ok { self?.onBackground?("Background delivery requested; iOS decides when to wake the app, not guaranteed") }
+                }
+            }
         }
     }
-    func stop() {
+    /// Stops all queries. With `disableBackground` the background delivery registrations are removed too (consent withdrawn).
+    func stop(disableBackground: Bool = true) {
         queries.forEach { store.stop($0) }
         queries.removeAll()
+        guard disableBackground else { return }
+        for type in Self.sampleTypes {
+            store.disableBackgroundDelivery(for: type) { [weak self] _, error in
+                if let error { DispatchQueue.main.async { self?.onIssue?("\(type.identifier): could not disable background delivery (\(error.localizedDescription))") } }
+            }
+        }
     }
 
-    private func handle(type: HKSampleType, samples: [HKSample], anchor: HKQueryAnchor?, error: Error?) {
-        if let error { DispatchQueue.main.async { self.onError?("\(type.identifier): \(error.localizedDescription)") }; return }
+    private func fail(_ type: HKSampleType, _ error: Error) {
+        let code = (error as? HKError)?.code
+        DispatchQueue.main.async {
+            switch code {
+            case .errorAuthorizationDenied?, .errorAuthorizationNotDetermined?:
+                self.stop()
+                self.onRevoked?("Health access for \(type.identifier) is no longer authorized. Collection stopped.")
+            case .errorDatabaseInaccessible?:
+                self.onIssue?("Health data is unavailable while the phone is locked; delivery resumes after unlock.")
+            default:
+                self.onIssue?("\(type.identifier): \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func fetch(_ type: HKSampleType, completion: @escaping () -> Void) {
+        let query = HKAnchoredObjectQuery(type: type, predicate: predicate, anchor: loadAnchor(type), limit: HKObjectQueryNoLimit) { [weak self] _, samples, _, anchor, error in
+            guard let self else { completion(); return }
+            if let error { self.fail(type, error); completion(); return }
+            self.handle(type: type, samples: samples ?? [], anchor: anchor, completion: completion)
+        }
+        store.execute(query)
+    }
+
+    private func handle(type: HKSampleType, samples: [HKSample], anchor: HKQueryAnchor?, completion: @escaping () -> Void) {
         let received = Date()
         var immediate: [Collected] = []
         var series: [HKHeartbeatSeriesSample] = []
@@ -78,14 +121,17 @@ final class HealthCollector {
             } else if let beats = sample as? HKHeartbeatSeriesSample { series.append(beats) }
         }
         if !immediate.isEmpty { DispatchQueue.main.sync { self.deliver?(immediate) } }
-        if series.isEmpty { saveAnchor(anchor, for: type); return }
+        if series.isEmpty { saveAnchor(anchor, for: type); completion(); return }
         let group = DispatchGroup()
+        var failed = false
         for sample in series {
             group.enter()
             let box = BeatBox()
             let query = HKHeartbeatSeriesQuery(heartbeatSeries: sample) { [weak self] _, since, gap, done, error in
-                if error != nil { if done { group.leave() }; return }
-                box.offsets.append(UInt32(max(0, min(since * 1000, 2_000_000_000))) | (gap ? ChunkFrame.gapFlag : 0))
+                if error != nil { failed = true; if done { group.leave() }; return }
+                // Exact beat time since the series start, in ms, with the "preceded by a gap" flag kept in bit 31.
+                let milliseconds = UInt32(max(0, min(since * 1000, 2_000_000_000)))
+                box.offsets.append(milliseconds | (gap ? ChunkFrame.gapFlag : 0))
                 if done {
                     if let self, !box.offsets.isEmpty {
                         let (source, kind) = self.identity(sample)
@@ -96,7 +142,12 @@ final class HealthCollector {
             }
             store.execute(query)
         }
-        group.notify(queue: .global()) { [weak self] in self?.saveAnchor(anchor, for: type) }
+        group.notify(queue: .global()) { [weak self] in
+            // The anchor only advances when every series was read completely; otherwise the series is fetched again next time.
+            if !failed { self?.saveAnchor(anchor, for: type) }
+            else { DispatchQueue.main.async { self?.onIssue?("A heartbeat series could not be read completely; it will be retried.") } }
+            completion()
+        }
     }
     private final class BeatBox { var offsets: [UInt32] = [] }
 

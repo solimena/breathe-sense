@@ -27,5 +27,4 @@ __pycache__/
 ios/App/Config/Local.xcconfig
 ios/App/*.xcodeproj
 ios/App/Sources/Info.plist
-ios/App/Sources/*.entitlements
 ios/Packages/**/.build/

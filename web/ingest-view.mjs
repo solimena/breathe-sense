@@ -37,12 +37,18 @@ export function serviceText(state) {
   if (s.lockout_ms) bits.push(`pairing locked for ${Math.ceil(s.lockout_ms / 1000)} s after repeated failures`);
   return bits.join(' · ');
 }
+// Completeness of the stored heartbeat series: missing chunks and truncation are stated, never hidden.
+export function seriesText(series = []) {
+  if (!series.length) return 'none received';
+  return series.map(r => `${r.stored} beats stored, ${r.complete ? 'complete' : 'incomplete'}${r.truncated ? `, truncated (${r.not_stored} beats not stored)` : ''}${r.complete ? '' : `, chunks ${r.mask.toString(2).split('').reverse().map((b, i) => (b === '1' ? i : null)).filter(x => x !== null).join('/') || 'none'} of ${r.total}`} · ${r.cls}`).join(' | ');
+}
 export function counterLines(state) {
   const c = state?.ingest?.counters;
   if (!c) return [];
   const rejected = Object.entries(c.rejected).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(', ') || 'none';
   return [['Frames / accepted', `${c.frames} / ${c.accepted}`], ['Duplicates / reclassified', `${c.duplicates} / ${c.reclassified}`],
     ['Rejected', rejected], ['Heartbeat chunks / beats', `${c.chunks} / ${c.beats}`],
+    ['Heartbeat series', seriesText(state.ingest.series)],
     ['Per metric', Object.entries(c.metrics).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(', ') || 'none received'],
     ['Peers rejected / pairings', `${state.service?.rejected_peers ?? '—'} / ${state.service?.pairings ?? '—'}`], ['Notify failures', String(state.service?.notify_failures ?? '—')]];
 }

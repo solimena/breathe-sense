@@ -34,6 +34,7 @@ std::atomic<uint32_t> enrollEndsMs{0}, connectedAtMs{0}, lockoutUntilMs{0}, auth
 std::atomic<uint32_t> passkey{0}, pairings{0}, rejectedPeers{0}, mtu{0}, writes{0};
 std::atomic<uint16_t> connHandle{0xFFFF};
 std::atomic<int> pendingCommand{0};
+std::atomic<uint64_t> peerKey{0};   // identity address of the one enrolled phone (0 = none); every write is checked against it
 enum Command { None = 0, Enroll = 1, Cancel = 2, Forget = 3, Enable = 4, Disable = 5 };
 char name[20] = "BreatheSense";
 
@@ -48,6 +49,44 @@ bool saveEnabled(bool value) {
     const bool ok = nvs_set_u8(handle, "enabled", value ? 1 : 0) == ESP_OK && nvs_commit(handle) == ESP_OK;
     nvs_close(handle);
     return ok;
+}
+uint64_t keyOf(const NimBLEAddress& address) {
+    uint64_t key = uint64_t(address.getType()) << 48 | 1ull << 56;   // bit 56 keeps a valid key non-zero
+    const uint8_t* value = address.getVal();
+    for (int i = 0; i < 6; ++i) key |= uint64_t(value[i]) << (8 * i);
+    return key;
+}
+NimBLEAddress addressOf(uint64_t key) {
+    uint8_t value[6];
+    for (int i = 0; i < 6; ++i) value[i] = uint8_t(key >> (8 * i));
+    return NimBLEAddress(value, uint8_t(key >> 48));
+}
+bool savePeer(uint64_t key) {
+    nvs_handle_t handle;
+    if (nvs_open(space, NVS_READWRITE, &handle) != ESP_OK) return false;
+    const esp_err_t result = key ? nvs_set_u64(handle, "peer", key) : nvs_erase_key(handle, "peer");
+    const bool ok = (result == ESP_OK || result == ESP_ERR_NVS_NOT_FOUND) && nvs_commit(handle) == ESP_OK;
+    nvs_close(handle);
+    return ok;
+}
+uint64_t loadPeer() {
+    nvs_handle_t handle;
+    uint64_t key = 0;
+    if (nvs_open(space, NVS_READONLY, &handle) != ESP_OK) return 0;
+    if (nvs_get_u64(handle, "peer", &key) != ESP_OK) key = 0;
+    nvs_close(handle);
+    return key;
+}
+// Terminates the current ingestion link, if any. Safe to call from any task.
+void dropLink() {
+    if (server && connected.load()) server->disconnect(connHandle.load());
+}
+// Removes only the enrolled phone's bond and replay state. Bonds of unrelated peers (heart-rate wearables) are never touched.
+void revokePeer() {
+    const uint64_t key = peerKey.exchange(0);
+    if (key && started.load()) NimBLEDevice::deleteBond(addressOf(key));
+    savePeer(0);
+    if (xSemaphoreTake(mutex, portMAX_DELAY) == pdTRUE) { ingestor.resetPeer(); xSemaphoreGive(mutex); }
 }
 bool loadEnabled() {
     nvs_handle_t handle;
@@ -87,20 +126,24 @@ class Server : public NimBLEServerCallbacks {
     void onMTUChange(uint16_t value, NimBLEConnInfo&) override { mtu = value; }
     uint32_t onPassKeyDisplay() override { return passkey.load(); }
     void onAuthenticationComplete(NimBLEConnInfo& info) override {
-        const bool secure = info.isEncrypted() && info.isAuthenticated();
-        if (secure && info.isBonded() && enrolling.load()) {
-            enrolling = false;
-            ++pairings;
+        const bool secure = info.isEncrypted() && info.isAuthenticated() && info.isBonded();
+        const uint64_t id = keyOf(info.getIdAddress());
+        if (secure && enrolling.exchange(false)) {                       // first phone to complete pairing inside the window wins
+            peerKey = id;
+            savePeer(id);
             saveEnabled(true);
             enabled = true;
-            passkey = newPasskey();   // the displayed code is single-use
+            ++pairings;
+            passkey = newPasskey();                                       // the displayed code is single-use
             NimBLEDevice::setSecurityPasskey(passkey.load());
             encrypted = true;
-        } else if (secure && info.isBonded() && NimBLEDevice::getNumBonds() > 0) {
-            encrypted = true;   // re-encryption of the already enrolled phone
+        } else if (secure && enabled.load() && id == peerKey.load()) {
+            encrypted = true;                                             // re-encryption of the enrolled phone
         } else {
             ++rejectedPeers;
             if (authFailures.fetch_add(1) + 1 >= failureLimit) lockoutUntilMs = static_cast<uint32_t>(clockMs()) + lockoutMs;
+            // Remove only the stranger's own bond (never the enrolled phone's, never an HRS peer's), then drop the link.
+            if (info.isBonded() && id != peerKey.load()) NimBLEDevice::deleteBond(info.getIdAddress());
             if (server) server->disconnect(info.getConnHandle());
         }
     }
@@ -108,8 +151,9 @@ class Server : public NimBLEServerCallbacks {
 
 class Write : public NimBLECharacteristicCallbacks {
     void onWrite(NimBLECharacteristic* characteristic, NimBLEConnInfo& info) override {
-        // Defence in depth on top of the ATT permissions (encrypted + authenticated + bonded).
-        if (!info.isEncrypted() || !info.isAuthenticated() || !info.isBonded()) {
+        // Checked on every write, on top of the ATT permissions: ingestion enabled, and exactly the enrolled phone over a bonded link.
+        const uint64_t peer = peerKey.load();
+        if (!enabled.load() || !peer || keyOf(info.getIdAddress()) != peer || !info.isEncrypted() || !info.isAuthenticated() || !info.isBonded()) {
             ++rejectedPeers;
             if (server) server->disconnect(info.getConnHandle());
             return;
@@ -167,8 +211,10 @@ void handle(int command) {
     switch (command) {
         case Enroll:
             if (!startService()) return;
-            NimBLEDevice::deleteAllBonds();                  // a single enrolled phone: enrolling replaces any previous one
-            if (server && connected.load()) server->disconnect(connHandle.load());
+            enabled = false;
+            revokePeer();                                    // replaces the previous phone only: its bond and replay state, nothing else
+            saveEnabled(false);
+            dropLink();
             authFailures = 0;
             lockoutUntilMs = 0;
             passkey = newPasskey();
@@ -178,42 +224,36 @@ void handle(int command) {
             Serial.printf("ingest enrollment open for %lu s; passkey %06lu\n", enrollWindowMs / 1000, static_cast<unsigned long>(passkey.load()));
             break;
         case Cancel:
-            enrolling = false;
             passkey = newPasskey();
             if (started.load()) NimBLEDevice::setSecurityPasskey(passkey.load());
             break;
         case Forget:
-            enrolling = false;
-            enabled = false;
             saveEnabled(false);
-            if (started.load()) {
-                NimBLEDevice::deleteAllBonds();
-                if (server && connected.load()) server->disconnect(connHandle.load());
-                NimBLEDevice::getAdvertising()->stop();
-            }
+            revokePeer();
+            dropLink();
+            if (started.load()) NimBLEDevice::getAdvertising()->stop();
             break;
-        case Enable:
-            if (NimBLEDevice::isInitialized() || startService()) {
-                if (NimBLEDevice::getNumBonds() == 0) return;   // nothing to reconnect to: enrollment is the only way in
-                enabled = true;
-                saveEnabled(true);
-            }
+        case Enable: {
+            const uint64_t peer = peerKey.load();
+            if (!peer || !(started.load() || startService()) || !NimBLEDevice::isBonded(addressOf(peer))) return;   // only an enrolled phone can be re-enabled
+            enabled = true;
+            saveEnabled(true);
             break;
+        }
         case Disable:
-            enrolling = false;
-            enabled = false;
             saveEnabled(false);
+            dropLink();
             if (started.load()) NimBLEDevice::getAdvertising()->stop();
             break;
     }
-}
 }
 
 void runIngest(void*) {
     mutex = xSemaphoreCreateMutexStatic(&mutexStorage);
     if (loadEnabled() && startService()) {
-        if (NimBLEDevice::getNumBonds() > 0) enabled = true;
-        else saveEnabled(false);
+        const uint64_t peer = loadPeer();
+        if (peer && NimBLEDevice::isBonded(addressOf(peer))) { peerKey = peer; enabled = true; }
+        else saveEnabled(false);   // opt-in without a matching bond is void: enrollment is the only way back in
     }
     for (;;) {
         const int command = pendingCommand.exchange(None);
@@ -224,6 +264,7 @@ void runIngest(void*) {
             passkey = newPasskey();
             NimBLEDevice::setSecurityPasskey(passkey.load());
         }
+        if (connected.load() && !enabled.load() && !enrolling.load()) dropLink();   // belt and braces for a disable/forget raced by a connect
         if (connected.load() && !encrypted.load() && now - connectedAtMs.load() > authDeadlineMs && server) {
             ++rejectedPeers;
             if (authFailures.fetch_add(1) + 1 >= failureLimit) lockoutUntilMs = now + lockoutMs;
@@ -248,6 +289,9 @@ bool ingestCommand(const char* text) {
     else if (!strcmp(text, "enable")) command = Enable;
     else if (!strcmp(text, "disable")) command = Disable;
     if (!command || !ingestTask) return false;
+    // Withdrawals take effect at once, before the task runs: the write callback sees the cleared flags immediately.
+    if (command == Forget || command == Disable) { enabled = false; enrolling = false; }
+    if (command == Cancel) enrolling = false;
     pendingCommand = command;
     xTaskNotifyGive(ingestTask);
     return true;
@@ -255,16 +299,16 @@ bool ingestCommand(const char* text) {
 
 // Authenticated JSON for GET /api/v1/ingest. Heap-allocated for the duration of the request only; null when memory is short.
 String ingestStatus() {
-    constexpr size_t capacity = 9216;
+    constexpr size_t capacity = 10240;
     char* buffer = static_cast<char*>(malloc(capacity));
     if (!buffer) return String();
     const uint32_t now = static_cast<uint32_t>(clockMs());
     const bool open = enrolling.load();
     int n = snprintf(buffer, capacity,
-                     "{\"service\":{\"started\":%s,\"enabled\":%s,\"enrolling\":%s,\"enroll_left_ms\":%lu,\"passkey\":%s,\"bonds\":%d,"
+                     "{\"service\":{\"started\":%s,\"enabled\":%s,\"enrolled\":%s,\"enrolling\":%s,\"enroll_left_ms\":%lu,\"passkey\":%s,\"bonds\":%d,"
                      "\"connected\":%s,\"encrypted\":%s,\"subscribed\":%s,\"mtu\":%lu,\"writes\":%lu,\"pairings\":%lu,"
                      "\"rejected_peers\":%lu,\"auth_failures\":%lu,\"lockout_ms\":%lu,\"notify_failures\":%lu,\"advertising\":%s,\"name\":\"%s\"},\"ingest\":",
-                     started.load() ? "true" : "false", enabled.load() ? "true" : "false", open ? "true" : "false",
+                     started.load() ? "true" : "false", enabled.load() ? "true" : "false", peerKey.load() ? "true" : "false", open ? "true" : "false",
                      open ? static_cast<unsigned long>(enrollEndsMs.load() - now) : 0ul,
                      open ? ("\"" + String(passkey.load()) + "\"").c_str() : "null", started.load() ? NimBLEDevice::getNumBonds() : 0,
                      connected.load() ? "true" : "false", encrypted.load() ? "true" : "false", notifySubscribed.load() ? "true" : "false",
@@ -280,6 +324,21 @@ String ingestStatus() {
     }
     String out;
     if (json) { buffer[n + json] = '}'; buffer[n + json + 1] = 0; out = buffer; }
+    free(buffer);
+    return out;
+}
+// Full-resolution heartbeat intervals of the latest series (explicit about missing chunks). Heap-allocated for one request only.
+String ingestBeats() {
+    constexpr size_t capacity = 9216;
+    char* buffer = static_cast<char*>(malloc(capacity));
+    if (!buffer) return String();
+    size_t json = 0;
+    if (mutex && xSemaphoreTake(mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+        json = ingestor.beatsJson(buffer, capacity);
+        xSemaphoreGive(mutex);
+    }
+    String out;
+    if (json) out = buffer;
     free(buffer);
     return out;
 }

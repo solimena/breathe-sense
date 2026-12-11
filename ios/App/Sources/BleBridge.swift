@@ -71,6 +71,8 @@ final class BleBridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate 
         peripheral = nil; enrolledID = nil; enrolledName = nil; queue.removeAll(); writing = false
         phase = .idle; detail = "Forgotten. Also remove it in iOS Settings > Bluetooth so the bond is deleted on the phone."
     }
+    /// Drops frames that were queued but not yet written (consent withdrawn). A write already handed to iOS cannot be recalled.
+    func clearPending() { if writing, !queue.isEmpty { queue = [queue[0]] } else { queue.removeAll() } }
     func send(_ frame: Data) {
         guard phase == .ready || phase == .handshaking else { return }
         queue.append(frame)
