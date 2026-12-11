@@ -2,6 +2,10 @@
 
 The Product Owner approves requirements, architectural decisions and merges. The [Engineering Bible](docs/ENGINEERING_BIBLE.md), its normative specifications and explicitly approved ADRs govern implementation. A task contract narrows reading and implementation scope, **never** requirement applicability. Proposals, issues, diagrams, examples, generated summaries and tests cannot override normative requirements. Report conflicts and obtain an approved resolution before implementing conflicting behavior.
 
+## Development-line routing (1.1.x)
+
+This branch is the unreleased 1.1.0 line. For 1.1 work packages, reconcile against the current development target `develop/1.1.0` rather than stable `main` wherever this contract refers to the current implementation baseline. Create feature branches from its current tip and target it with PRs. This routing clarification changes no normative safety, authorization or acceptance requirements. The stable 1.0.x line remains on main until promotion; applicable stable fixes must be forward-ported through separately reviewed PRs and verified on both lines. See the [unreleased architecture and maintenance rules](docs/architecture/CONNECTIVITY_AND_RESEARCH_1_1.md). Never publish development Pages or merge without owner approval.
+
 ## Engineering method
 
 BreatheSense applies specification-driven software engineering to AI-assisted development. The Product Owner owns the architecture and architectural decisions. ChatGPT supports research, specifications, task preparation, architectural documentation and independent review. Codex or Claude implements bounded tasks and focused tests. GitHub is the versioned source of truth; GitHub Actions runs comprehensive applicable verification; the Product Owner approves and merges. AI review does not replace human or independent scientific review.
